@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>अवकाश सूची — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div class="card-title">
+        <span>📅 विद्यालय अवकाश सूची (<span id="holidayCount">0</span>)</span>
+        <button type="button" class="btn btn-primary btn-sm" id="addHolidayBtn" style="display:none;">➕ नया अवकाश जोड़ें</button>
+      </div>
+      <div id="holidaysMount" class="loader-wrap">अवकाश सूची लोड हो रही है...</div>
+    </section>
+
+    <div id="appOnlyMount"></div>
+  </main>
+
+  <!-- Add Holiday Modal -->
+  <div class="modal-overlay" id="holidayModal">
+    <div class="modal-box" style="max-width:460px;">
+      <div class="modal-header">
+        <h3>➕ नया अवकाश जोड़ें</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeModalX">✕</button>
+      </div>
+      <form id="holidayForm" class="modal-body">
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="form-group">
+            <label for="hTitle">अवकाश का नाम *</label>
+            <input type="text" id="hTitle" required placeholder="उदा. दीपावली अवकाश / महाशिवरात्रि" />
+          </div>
+          <div class="form-group">
+            <label for="hStart">प्रारंभ दिनांक *</label>
+            <input type="date" id="hStart" required />
+          </div>
+          <div class="form-group">
+            <label for="hEnd">समाप्ति दिनांक *</label>
+            <input type="date" id="hEnd" required />
+          </div>
+          <div class="form-group">
+            <label for="hDesc">विवरण / सूचना</label>
+            <textarea id="hDesc" rows="2" placeholder="वैकल्पिक विवरण"></textarea>
+          </div>
+        </div>
+        <div id="hErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
+      </form>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="cancelModalBtn">रद्द करें</button>
+        <button type="submit" form="holidayForm" class="btn btn-primary btn-sm" id="saveHolidayBtn">💾 सहेजें</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      allocateNextEntityId,
+      saveSchoolEntityItem,
+      renderAppOnlyNoticeBox,
+      showToast,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
+    if (session) {
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
+        "अवकाश सूचना का बल्क SMS / WhatsApp नोटिफिकेशन Android App से भेजा जा सकता है।"
+      ]);
+
+      const addBtn = document.getElementById("addHolidayBtn");
+      if (session.role === "STANDARD_USER") {
+        addBtn.style.display = "inline-flex";
+      }
+
+      const modal = document.getElementById("holidayModal");
+      const form = document.getElementById("holidayForm");
+      const errBox = document.getElementById("hErrBox");
+      const saveBtn = document.getElementById("saveHolidayBtn");
+
+      const closeModal = () => modal.classList.remove("open");
+      document.getElementById("closeModalX").addEventListener("click", closeModal);
+      document.getElementById("cancelModalBtn").addEventListener("click", closeModal);
+      addBtn.addEventListener("click", () => {
+        form.reset();
+        const today = new Date().toISOString().slice(0, 10);
+        document.getElementById("hStart").value = today;
+        document.getElementById("hEnd").value = today;
+        errBox.style.display = "none";
+        modal.classList.add("open");
+      });
+
+      let holidaysList = [];
+
+      const renderHolidays = () => {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const sorted = [...holidaysList].sort((a, b) => String(a.startDate || a.date || "").localeCompare(String(b.startDate || b.date || "")));
+        document.getElementById("holidayCount").textContent = sorted.length;
+
+        const mount = document.getElementById("holidaysMount");
+        if (sorted.length === 0) {
+          mount.innerHTML = `<div class="empty-state">इस सत्र के लिए कोई अवकाश दर्ज नहीं है।</div>`;
+          return;
+        }
+
+        mount.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>दिनांक</th><th>अवकाश का नाम</th><th>विवरण</th><th>स्थिति</th></tr>
+              </thead>
+              <tbody>
+                ${sorted.map((h) => {
+                  const st = String(h.startDate || h.date || "");
+                  const en = String(h.endDate || st);
+                  const isUpcoming = en >= todayIso;
+                  return `
+                    <tr>
+                      <td><strong>${escapeHtml(st)}</strong>${en && en !== st ? ` से ${escapeHtml(en)}` : ""}</td>
+                      <td><strong>${escapeHtml(h.title || h.name || "-")}</strong></td>
+                      <td>${escapeHtml(h.description || "-")}</td>
+                      <td><span class="badge ${isUpcoming ? "badge-success" : "badge-warn"}">${isUpcoming ? "आगामी" : "पूर्ण"}</span></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      };
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errBox.style.display = "none";
+        const title = document.getElementById("hTitle").value.trim();
+        const startDate = document.getElementById("hStart").value;
+        const endDate = document.getElementById("hEnd").value || startDate;
+        if (!title || !startDate) {
+          errBox.textContent = "कृपया अवकाश का नाम और दिनांक दर्ज करें।";
+          errBox.style.display = "block";
+          return;
+        }
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = "सहेजा जा रहा है...";
+        try {
+          const targetId = await allocateNextEntityId(session, "maxHolidayId", holidaysList);
+          const payload = {
+            id: targetId,
+            sessionId: Number(session.activeSessionId || 1),
+            currentSessionId: Number(session.activeSessionId || 1),
+            title,
+            startDate,
+            endDate,
+            description: document.getElementById("hDesc").value.trim(),
+            updatedAt: Date.now()
+          };
+          await saveSchoolEntityItem(session, "holidays", targetId, payload);
+          holidaysList.push(payload);
+          closeModal();
+          renderHolidays();
+          showToast("नया अवकाश Firebase में जुड़ गया ✓");
+        } catch (err) {
+          errBox.textContent = err.message || "त्रुटि आई।";
+          errBox.style.display = "block";
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "💾 सहेजें";
+        }
+      });
+
+      const loadHolidays = async (force = false) => {
+        try {
+          holidaysList = await fetchSchoolEntity(session, "holidays", force).catch(() => []);
+          renderHolidays();
+        } catch (err) {
+          document.getElementById("holidaysMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      initAppShell(session, "holidays", "अवकाश सूची", () => loadHolidays(true));
+      await loadHolidays(false);
+    }
+  </script>
+</body>
+</html>
