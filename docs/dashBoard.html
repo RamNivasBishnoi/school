@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>डैशबोर्ड — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card" id="welcomeCard">
+      <div class="card-title">
+        <span id="schoolTitle">🏫 विद्यालय डैशबोर्ड</span>
+        <span class="badge badge-primary" id="roleBadge">ADMIN</span>
+      </div>
+      <div id="schoolMetaText" style="font-size:13px;color:var(--text-muted);">Firebase से डेटा लोड हो रहा है...</div>
+    </section>
+
+    <section class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card">
+        <div class="kpi-label">सक्रिय विद्यार्थी</div>
+        <div class="kpi-value" id="kpiStudents">--</div>
+        <div class="kpi-sub" id="kpiStudentsSub">कुल रिकॉर्ड</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">सक्रिय अध्यापक</div>
+        <div class="kpi-value" id="kpiTeachers">--</div>
+        <div class="kpi-sub" id="kpiTeachersSub">कुल स्टाफ</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">कुल कक्षाएं</div>
+        <div class="kpi-value" id="kpiClasses">--</div>
+        <div class="kpi-sub">सक्रिय सत्र</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">आज की उपस्थिति</div>
+        <div class="kpi-value" id="kpiAttendance">--</div>
+        <div class="kpi-sub" id="kpiAttendanceSub">आज के रिकॉर्ड</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">सत्र फीस संग्रह</div>
+        <div class="kpi-value" id="kpiFees">--</div>
+        <div class="kpi-sub" id="kpiFeesSub">प्राप्त रसीदें</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>⚡ त्वरित मॉड्यूल</span>
+        <button type="button" class="btn btn-primary btn-sm" id="openLiveNotifBtn">🔔 लाइव शिक्षक नोटिफिकेशन</button>
+      </div>
+      <div class="module-grid">
+        <a href="./students.html" class="module-tile">
+          <span class="tile-ico">🎓</span>
+          <span>विद्यार्थी</span>
+          <span class="tile-sub">सूची, नया जोड़ें व एडिट</span>
+        </a>
+        <a href="./teachers.html" class="module-tile">
+          <span class="tile-ico">👩‍🏫</span>
+          <span>अध्यापक</span>
+          <span class="tile-sub">स्टाफ जोड़ें व एडिट करें</span>
+        </a>
+        <a href="./classes.html" class="module-tile">
+          <span class="tile-ico">🏫</span>
+          <span>कक्षाएं व विषय</span>
+          <span class="tile-sub">कक्षा वार संख्या व विषय</span>
+        </a>
+        <a href="./attendance.html" class="module-tile">
+          <span class="tile-ico">✅</span>
+          <span>उपस्थिति</span>
+          <span class="tile-sub">हाजिरी लगाएं व देखें</span>
+        </a>
+        <a href="./homework.html" class="module-tile">
+          <span class="tile-ico">📚</span>
+          <span>गृहकार्य जांच</span>
+          <span class="tile-sub">होमवर्क चेक व अपडेट</span>
+        </a>
+        <a href="./money.html" class="module-tile">
+          <span class="tile-ico">💰</span>
+          <span>फीस व वेतन</span>
+          <span class="tile-sub">कलेक्शन, बकाया व सैलरी</span>
+        </a>
+        <a href="./exams.html" class="module-tile">
+          <span class="tile-ico">📝</span>
+          <span>परीक्षा व बोर्ड</span>
+          <span class="tile-sub">अंक सूची व बोर्ड रिज़ल्ट</span>
+        </a>
+        <a href="./rbseMap.html" class="module-tile">
+          <span class="tile-ico">🗺️</span>
+          <span>RBSE 2011 नक्शा</span>
+          <span class="tile-sub">जिला, तहसील, गाँव व विद्यालय</span>
+        </a>
+        <a href="./periods.html" class="module-tile">
+          <span class="tile-ico">🕒</span>
+          <span>कालांश प्रबंधक</span>
+          <span class="tile-sub">समय सारणी व प्रिंट</span>
+        </a>
+        <a href="./holidays.html" class="module-tile">
+          <span class="tile-ico">📅</span>
+          <span>अवकाश सूची</span>
+          <span class="tile-sub">सत्र की छुट्टियां</span>
+        </a>
+        <button type="button" class="module-tile" id="tileLiveNotifBtn" style="text-align:left;cursor:pointer;font-family:inherit;">
+          <span class="tile-ico">🔔</span>
+          <span>लाइव नोटिफिकेशन</span>
+          <span class="tile-sub">अध्यापकों को अलर्ट व स्टेटस</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>🌐 RBSE बोर्ड एग्जाम रिज़ल्ट (सीधा वेब पेज)</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <a href="./rbseMap.html" class="btn btn-soft btn-sm">🗺️ 2011 गाँव नक्शा खोलें</a>
+          <a id="openBoardDirectBtn" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">नई टैब में खोलें ↗</a>
+        </div>
+      </div>
+      <p style="margin:0 0 10px 0;font-size:13px;color:var(--text-muted);">
+        वेब वर्जन में बोर्ड रिज़ल्ट सीधे आधिकारिक वेब पेज पर दिखाया जाता है। ऑटो-वेरिफिकेशन केवल Android App में उपलब्ध है।
+      </p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <button type="button" class="btn btn-soft btn-sm" id="toggleBoardEmbedBtn">यहीं पर बोर्ड पेज लोड करें</button>
+      </div>
+      <div id="boardEmbedWrap" style="display:none;">
+        <iframe id="boardIframe" class="board-iframe" title="RBSE Board Results" loading="lazy"></iframe>
+      </div>
+    </section>
+
+    <div id="appOnlyMount"></div>
+  </main>
+
+  <!-- Non-Outside-Dismissible Teacher Live Notification Modal (Send + Sent History with Expiry & Seen Timestamps) -->
+  <div class="modal-overlay" id="liveNotifModal" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:680px;">
+      <div class="modal-header">
+        <h3>🔔 लाइव शिक्षक नोटिफिकेशन</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeLiveNotifModalBtn">✕ बंद करें</button>
+      </div>
+      <div class="modal-body">
+        <div class="vt-tabs">
+          <button type="button" class="vt-tab-btn active" id="tabSendBtn">📤 नया भेजें</button>
+          <button type="button" class="vt-tab-btn" id="tabHistoryBtn">📜 भेजे गए (<span id="sentCountBadge">0</span>)</button>
+        </div>
+
+        <!-- Compose Tab -->
+        <div id="notifComposePane">
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">1️⃣ किसको भेजना है?</label>
+            <div class="vt-chip-row">
+              <button type="button" class="vt-chip active" data-target="ALL_TEACHERS">👥 सभी अध्यापक</button>
+              <button type="button" class="vt-chip" data-target="SINGLE_TEACHER">👤 चुने हुए अध्यापक</button>
+            </div>
+            <div id="teacherPickerWrap" style="display:none;margin-top:8px;">
+              <div class="vt-teacher-select-list" id="teacherCheckGrid"></div>
+            </div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">2️⃣ विषय / कार्य श्रेणी</label>
+            <div class="vt-chip-row">
+              <button type="button" class="vt-chip vt-cat-chip active" data-cat="ATTENDANCE">✅ आज की हाजिरी</button>
+              <button type="button" class="vt-chip vt-cat-chip" data-cat="EXAM_MARKS">📝 परीक्षा अंक</button>
+              <button type="button" class="vt-chip vt-cat-chip" data-cat="HOMEWORK">📚 गृहकार्य जांच</button>
+              <button type="button" class="vt-chip vt-cat-chip" data-cat="CUSTOM_NOTICE">📢 विशेष सूचना</button>
+            </div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">3️⃣ अलर्ट मोड</label>
+            <div class="vt-chip-row">
+              <button type="button" class="vt-chip vt-alert-chip active" data-alert="RING_AND_VIBRATE">🔔 रिंग + वाइब्रेट</button>
+              <button type="button" class="vt-chip vt-alert-chip" data-alert="VIBRATE_ONLY">📳 केवल वाइब्रेट</button>
+              <button type="button" class="vt-chip vt-alert-chip" data-alert="RING_ONLY">🔊 केवल रिंग</button>
+              <button type="button" class="vt-chip vt-alert-chip" data-alert="SILENT">🔕 साइलेंट</button>
+            </div>
+          </div>
+
+          <div style="margin-bottom:12px;">
+            <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px;">4️⃣ वैधता समय (Expiry Duration)</label>
+            <div class="vt-chip-row" id="expiryChipRow">
+              <button type="button" class="vt-chip vt-exp-chip active" data-exp="0">♾️ हमेशा सक्रिय</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="10">10 मिनट</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="15">15 मिनट</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="30">30 मिनट</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="60">1 घंटा</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="120">2 घंटे</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="240">4 घंटे</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="720">12 घंटे</button>
+              <button type="button" class="vt-chip vt-exp-chip" data-exp="1440">24 घंटे</button>
+            </div>
+          </div>
+
+          <div class="form-grid" style="margin-bottom:10px;">
+            <div class="form-group">
+              <label for="notifTitleInp">शीर्षक (Title)</label>
+              <input type="text" id="notifTitleInp" value="आज की कक्षा हाजिरी अपडेट करें" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:12px;">
+            <label for="notifMsgInp">संदेश (Message)</label>
+            <textarea id="notifMsgInp" rows="3">कृपया आज की अपनी कक्षा की विद्यार्थी उपस्थिति (Attendance) अभी ऐप/वेब पोर्टल पर अपडेट करें।</textarea>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-block" id="sendLiveNotifBtn">🚀 अभी लाइव नोटिफिकेशन भेजें</button>
+        </div>
+
+        <!-- History Tab -->
+        <div id="notifHistoryPane" style="display:none;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">नोटिफिकेशन स्थिति व अध्यापक देखा गया विवरण (Seen Timestamps)</span>
+            <button type="button" class="btn btn-soft btn-sm" id="refreshHistoryBtn">↻ ताज़ा करें</button>
+          </div>
+          <div id="notifHistoryList" class="loader-wrap">डेटा लोड हो रहा है...</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="footerCloseLiveNotifBtn">बंद करें</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      renderAppOnlyNoticeBox,
+      fetchTeacherLiveNotifications,
+      sendTeacherLiveNotification,
+      deleteTeacherLiveNotification,
+      isNotificationExpired,
+      formatNotifDateTime,
+      getNotifCategoryMeta,
+      showToast,
+      escapeHtml,
+      BOARD_RESULTS_URL
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER"]);
+    if (session) {
+      document.getElementById("schoolTitle").textContent = `🏫 ${session.schoolName}`;
+      document.getElementById("roleBadge").textContent = session.role;
+      document.getElementById("schoolMetaText").innerHTML = `
+        <strong>यूज़र:</strong> ${escapeHtml(session.displayName)} (${escapeHtml(session.username)}) &nbsp;|&nbsp;
+        <strong>सत्र:</strong> ${escapeHtml(session.activeSessionName)} &nbsp;|&nbsp;
+        <strong>कोड:</strong> ${escapeHtml(session.schoolCodeNumber || "-")}
+        ${session.schoolAddress ? `<br>📍 ${escapeHtml(session.schoolAddress)}` : ""}
+      `;
+
+      const openBtn = document.getElementById("openBoardDirectBtn");
+      openBtn.href = BOARD_RESULTS_URL;
+
+      const toggleBtn = document.getElementById("toggleBoardEmbedBtn");
+      const embedWrap = document.getElementById("boardEmbedWrap");
+      const iframe = document.getElementById("boardIframe");
+      toggleBtn.addEventListener("click", () => {
+        const showing = embedWrap.style.display !== "none";
+        if (showing) {
+          embedWrap.style.display = "none";
+          toggleBtn.textContent = "यहीं पर बोर्ड पेज लोड करें";
+        } else {
+          if (!iframe.src) iframe.src = BOARD_RESULTS_URL;
+          embedWrap.style.display = "block";
+          toggleBtn.textContent = "बोर्ड पेज छुपाएं";
+        }
+      });
+
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"));
+
+      let cachedTeachersList = [];
+      let selectedTargetMode = "ALL_TEACHERS";
+      let selectedCategory = "ATTENDANCE";
+      let selectedAlertMode = "RING_AND_VIBRATE";
+      let selectedExpiryMin = 0;
+
+      const CATEGORY_DEFAULTS = {
+        ATTENDANCE: {
+          title: "आज की कक्षा हाजिरी अपडेट करें",
+          msg: "कृपया आज की अपनी कक्षा की विद्यार्थी उपस्थिति (Attendance) अभी अपडेट करें।"
+        },
+        EXAM_MARKS: {
+          title: "परीक्षा के प्राप्तांक तुरंत भरें",
+          msg: "कृपया हो चुकी परीक्षाओं के अपने विषय के लंबित अंक पोर्टल/ऐप पर शीघ्र दर्ज करें।"
+        },
+        HOMEWORK: {
+          title: "लंबित गृहकार्य जांच पूर्ण करें",
+          msg: "कृपया 7 कार्य दिवसों से लंबित विद्यार्थियों की गृहकार्य जांच शीघ्र अपडेट करें।"
+        },
+        CUSTOM_NOTICE: {
+          title: "आवश्यक विद्यालय सूचना",
+          msg: ""
+        }
+      };
+
+      const notifModal = document.getElementById("liveNotifModal");
+      const renderTeacherChecks = () => {
+        const grid = document.getElementById("teacherCheckGrid");
+        const active = cachedTeachersList.filter((t) => t.isActive !== false && String(t.status || "ACTIVE").toUpperCase() === "ACTIVE");
+        if (active.length === 0) {
+          grid.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:6px;">कोई सक्रिय अध्यापक नहीं मिला।</div>`;
+          return;
+        }
+        grid.innerHTML = active.map((t) => `
+          <label class="vt-teacher-check">
+            <input type="checkbox" class="notif-teacher-cb" value="${Number(t.id)}" data-name="${escapeHtml(t.fullName || t.name || `अध्यापक #${t.id}`)}" />
+            <span>${escapeHtml(t.fullName || t.name || `अध्यापक #${t.id}`)}</span>
+          </label>
+        `).join("");
+      };
+
+      const renderSentHistory = async (force = true) => {
+        const box = document.getElementById("notifHistoryList");
+        box.innerHTML = `<div class="loader-wrap">डेटा लोड हो रहा है...</div>`;
+        try {
+          const list = await fetchTeacherLiveNotifications(session, force);
+          document.getElementById("sentCountBadge").textContent = list.length;
+          if (list.length === 0) {
+            box.innerHTML = `<div class="empty-state">अभी तक कोई लाइव नोटिफिकेशन नहीं भेजा गया है।</div>`;
+            return;
+          }
+          box.innerHTML = list.map((n) => {
+            const expired = isNotificationExpired(n);
+            const meta = getNotifCategoryMeta(n.category);
+            const seenEntries = Object.values(n.seenByTeachers || {}).sort((a, b) => Number(b.seenAtMs || 0) - Number(a.seenAtMs || 0));
+            const targetText = n.targetMode === "ALL_TEACHERS"
+              ? "सभी अध्यापक"
+              : (n.targetTeacherNames?.length ? n.targetTeacherNames.join(", ") : `${n.targetTeacherIds?.length || 0} अध्यापक`);
+            const expLine = Number(n.expiresAtMs || 0) > 0
+              ? `वैधता: ${formatNotifDateTime(n.expiresAtMs)} तक (${n.expiryMinutes || 0} मि.)`
+              : "वैधता: स्थायी";
+            return `
+              <div class="vt-notif-card ${expired ? "expired" : (n.category === "ATTENDANCE" ? "urgent" : "")}">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                  <div>
+                    <span class="badge ${meta.badge}">${meta.icon} ${escapeHtml(meta.label)}</span>
+                    <span class="badge ${expired ? "badge-danger" : "badge-success"}">${expired ? "⏳ अवधि समाप्त" : "⏰ सक्रिय"}</span>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm del-notif-btn" data-id="${escapeHtml(n.id)}" style="min-height:30px;padding:3px 9px;color:var(--danger);border-color:var(--danger);">🗑️ हटाएं</button>
+                </div>
+                <div style="font-weight:800;font-size:14.5px;margin-top:6px;color:var(--text);">${escapeHtml(n.title)}</div>
+                <div style="font-size:13px;color:var(--text);margin-top:3px;white-space:pre-wrap;">${escapeHtml(n.message)}</div>
+                <div style="font-size:11.5px;color:var(--text-muted);margin-top:6px;">
+                  <strong>लक्ष्य:</strong> ${escapeHtml(targetText)} &nbsp;|&nbsp;
+                  <strong>समय:</strong> ${escapeHtml(n.createdAtDisplay)} &nbsp;|&nbsp;
+                  <strong>${escapeHtml(expLine)}</strong>
+                </div>
+                <div class="vt-seen-box">
+                  <strong>👁️ देखा गया (${seenEntries.length} अध्यापक):</strong>
+                  ${seenEntries.length === 0
+                    ? `<span style="color:var(--text-muted);"> अभी तक किसी अध्यापक ने नहीं देखा।</span>`
+                    : `<div class="vt-seen-list">${seenEntries.map((s) => `<span class="vt-seen-chip">✓ ${escapeHtml(s.teacherName)} • ${escapeHtml(s.seenAtDisplay)}</span>`).join("")}</div>`
+                  }
+                </div>
+              </div>
+            `;
+          }).join("");
+
+          box.querySelectorAll(".del-notif-btn").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const id = btn.getAttribute("data-id");
+              btn.disabled = true;
+              try {
+                await deleteTeacherLiveNotification(session, id);
+                showToast("नोटिफिकेशन हटाया गया ✓");
+                await renderSentHistory(true);
+              } catch (e) {
+                showToast(`त्रुटि: ${e.message}`);
+                btn.disabled = false;
+              }
+            });
+          });
+        } catch (err) {
+          box.innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      const switchNotifTab = (tab) => {
+        const isCompose = tab === "compose";
+        document.getElementById("tabSendBtn").classList.toggle("active", isCompose);
+        document.getElementById("tabHistoryBtn").classList.toggle("active", !isCompose);
+        document.getElementById("notifComposePane").style.display = isCompose ? "block" : "none";
+        document.getElementById("notifHistoryPane").style.display = isCompose ? "none" : "block";
+        if (!isCompose) renderSentHistory(true);
+      };
+
+      const openLiveNotifModal = () => {
+        renderTeacherChecks();
+        notifModal.classList.add("open");
+        switchNotifTab("compose");
+        fetchTeacherLiveNotifications(session, true)
+          .then((list) => { document.getElementById("sentCountBadge").textContent = list.length; })
+          .catch(() => {});
+      };
+
+      document.getElementById("openLiveNotifBtn").addEventListener("click", openLiveNotifModal);
+      document.getElementById("tileLiveNotifBtn").addEventListener("click", openLiveNotifModal);
+      document.getElementById("closeLiveNotifModalBtn").addEventListener("click", () => notifModal.classList.remove("open"));
+      document.getElementById("footerCloseLiveNotifBtn").addEventListener("click", () => notifModal.classList.remove("open"));
+      // Explicitly do NOT close #liveNotifModal on backdrop outside click!
+      document.getElementById("tabSendBtn").addEventListener("click", () => switchNotifTab("compose"));
+      document.getElementById("tabHistoryBtn").addEventListener("click", () => switchNotifTab("history"));
+      document.getElementById("refreshHistoryBtn").addEventListener("click", () => renderSentHistory(true));
+
+      document.querySelectorAll("[data-target]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedTargetMode = btn.getAttribute("data-target");
+          document.querySelectorAll("[data-target]").forEach((b) => b.classList.toggle("active", b === btn));
+          document.getElementById("teacherPickerWrap").style.display = selectedTargetMode === "SINGLE_TEACHER" ? "block" : "none";
+        });
+      });
+
+      document.querySelectorAll(".vt-cat-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedCategory = btn.getAttribute("data-cat");
+          document.querySelectorAll(".vt-cat-chip").forEach((b) => b.classList.toggle("active", b === btn));
+          const def = CATEGORY_DEFAULTS[selectedCategory];
+          if (def) {
+            document.getElementById("notifTitleInp").value = def.title;
+            document.getElementById("notifMsgInp").value = def.msg;
+          }
+        });
+      });
+
+      document.querySelectorAll(".vt-alert-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedAlertMode = btn.getAttribute("data-alert");
+          document.querySelectorAll(".vt-alert-chip").forEach((b) => b.classList.toggle("active", b === btn));
+        });
+      });
+
+      document.querySelectorAll(".vt-exp-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedExpiryMin = Number(btn.getAttribute("data-exp") || 0);
+          document.querySelectorAll(".vt-exp-chip").forEach((b) => b.classList.toggle("active", b === btn));
+        });
+      });
+
+      document.getElementById("sendLiveNotifBtn").addEventListener("click", async () => {
+        const title = document.getElementById("notifTitleInp").value.trim();
+        const message = document.getElementById("notifMsgInp").value.trim();
+        if (!title || !message) {
+          showToast("कृपया शीर्षक और संदेश दोनों भरें।");
+          return;
+        }
+        const targetIds = [];
+        const targetNames = [];
+        if (selectedTargetMode === "SINGLE_TEACHER") {
+          document.querySelectorAll(".notif-teacher-cb:checked").forEach((cb) => {
+            targetIds.push(Number(cb.value));
+            targetNames.push(cb.getAttribute("data-name") || "");
+          });
+          if (targetIds.length === 0) {
+            showToast("कृपया कम से कम एक अध्यापक चुनें।");
+            return;
+          }
+        }
+        const sendBtn = document.getElementById("sendLiveNotifBtn");
+        sendBtn.disabled = true;
+        sendBtn.textContent = "भेजा जा रहा है...";
+        try {
+          await sendTeacherLiveNotification(session, {
+            title,
+            message,
+            category: selectedCategory,
+            targetMode: selectedTargetMode,
+            targetTeacherIds: targetIds,
+            targetTeacherNames: targetNames,
+            alertMode: selectedAlertMode,
+            expiryMinutes: selectedExpiryMin
+          });
+          showToast("लाइव नोटिफिकेशन भेजा गया ✓");
+          switchNotifTab("history");
+        } catch (err) {
+          showToast(`त्रुटि: ${err.message}`);
+        } finally {
+          sendBtn.disabled = false;
+          sendBtn.textContent = "🚀 अभी लाइव नोटिफिकेशन भेजें";
+        }
+      });
+
+      const loadDashboard = async (force = false) => {
+        try {
+          const todayIso = new Date().toISOString().slice(0, 10);
+          const [students, teachers, classes, attendance, fees] = await Promise.all([
+            fetchSchoolEntity(session, "students", force).catch(() => []),
+            fetchSchoolEntity(session, "teachers", force).catch(() => []),
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchSchoolEntity(session, "attendance", force).catch(() => []),
+            fetchSchoolEntity(session, "fee_payments", force).catch(() => [])
+          ]);
+          cachedTeachersList = teachers;
+
+          const activeStudents = students.filter((s) => s.isActive !== false && String(s.status || "ACTIVE").toUpperCase() !== "INACTIVE");
+          const activeTeachers = teachers.filter((t) => t.isActive !== false && String(t.status || "ACTIVE").toUpperCase() === "ACTIVE");
+
+          document.getElementById("kpiStudents").textContent = activeStudents.length;
+          document.getElementById("kpiStudentsSub").textContent = `कुल ${students.length} (सक्रिय ${activeStudents.length})`;
+
+          document.getElementById("kpiTeachers").textContent = activeTeachers.length;
+          document.getElementById("kpiTeachersSub").textContent = `कुल ${teachers.length} स्टाफ`;
+
+          document.getElementById("kpiClasses").textContent = classes.length;
+
+          const todayAtt = attendance.filter((a) => {
+            const dt = String(a.date || "").slice(0, 10);
+            const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+            return dt === todayIso && isStu;
+          });
+          const presentCnt = todayAtt.filter((a) => {
+            const st = String(a.meeting1Status || a.status || "").toUpperCase();
+            return st === "PRESENT" || st === "P";
+          }).length;
+          if (todayAtt.length > 0) {
+            const pct = Math.round((presentCnt * 100) / todayAtt.length);
+            document.getElementById("kpiAttendance").textContent = `${pct}%`;
+            document.getElementById("kpiAttendanceSub").textContent = `${presentCnt}/${todayAtt.length} आज उपस्थित`;
+          } else {
+            document.getElementById("kpiAttendance").textContent = "0";
+            document.getElementById("kpiAttendanceSub").textContent = `आज (${todayIso}) कोई एंट्री नहीं`;
+          }
+
+          const totalFees = fees.reduce((sum, f) => sum + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
+          document.getElementById("kpiFees").textContent = `₹${Math.round(totalFees).toLocaleString("en-IN")}`;
+          document.getElementById("kpiFeesSub").textContent = `${fees.length} रसीदें`;
+        } catch (err) {
+          document.getElementById("schoolMetaText").innerHTML = `<span style="color:var(--danger);">डेटा लोड त्रुटि: ${escapeHtml(err.message)}</span>`;
+        }
+      };
+
+      initAppShell(session, "dashBoard", "डैशबोर्ड", () => loadDashboard(true));
+      await loadDashboard(false);
+    }
+  </script>
+</body>
+</html>
