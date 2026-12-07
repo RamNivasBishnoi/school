@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>फीस व वेतन — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">कुल फीस संग्रह</div>
+        <div class="kpi-value" id="kpiTotalFees">--</div>
+        <div class="kpi-sub" id="kpiFeeCount">रसीदें</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">नकद (Cash)</div>
+        <div class="kpi-value" id="kpiCashFees">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">UPI / बैंक / ऑनलाइन</div>
+        <div class="kpi-value" id="kpiOnlineFees">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">कुल वेतन भुगतान</div>
+        <div class="kpi-value" id="kpiTotalSalary">--</div>
+        <div class="kpi-sub" id="kpiSalaryCount">स्लिप</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>🧾 हालिया फीस रसीदें</span>
+      </div>
+      <div class="toolbar">
+        <div class="search-box">
+          <input type="text" id="feeSearch" placeholder="विद्यार्थी नाम, रसीद नं. या माध्यम खोजें..." />
+        </div>
+        <select id="modeFilter" style="width:auto;min-width:130px;">
+          <option value="">सभी माध्यम</option>
+          <option value="CASH">Cash</option>
+          <option value="UPI">UPI</option>
+          <option value="BANK">Bank / Online</option>
+        </select>
+      </div>
+      <div id="feeReceiptsMount" class="loader-wrap">फीस रिकॉर्ड लोड हो रहे हैं...</div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>⚠️ पिछला बकाया (Previous Dues) वाले विद्यार्थी</span>
+      </div>
+      <div id="duesMount" class="loader-wrap">बकाया सूची लोड हो रही है...</div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>💼 अध्यापक वेतन भुगतान (Salary Payments)</span>
+      </div>
+      <div id="salaryMount" class="loader-wrap">वेतन रिकॉर्ड लोड हो रहे हैं...</div>
+    </section>
+
+    <div id="appOnlyMount"></div>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      renderAppOnlyNoticeBox,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER"]);
+    if (session) {
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
+        "नई फीस रसीद काटना, थर्मल/A4 रसीद PDF प्रिंट, बकाया रिमाइंडर SMS व मासिक सैलरी शीट जनरेशन केवल Android App में उपलब्ध है।"
+      ]);
+
+      let feesList = [];
+      let salariesList = [];
+      let studentMap = new Map();
+      let classMap = new Map();
+      let teacherMap = new Map();
+
+      const renderFees = () => {
+        const q = document.getElementById("feeSearch").value.trim().toLowerCase();
+        const mode = document.getElementById("modeFilter").value;
+
+        const filtered = feesList
+          .filter((f) => {
+            const pm = String(f.paymentMode || "CASH").toUpperCase();
+            if (mode === "CASH" && pm !== "CASH") return false;
+            if (mode === "UPI" && !pm.includes("UPI")) return false;
+            if (mode === "BANK" && (pm === "CASH" || pm.includes("UPI"))) return false;
+            if (!q) return true;
+            const stu = studentMap.get(Number(f.studentId));
+            const hay = `${stu?.fullName || ""} ${f.receiptNo || ""} ${f.paymentDate || ""} ${pm} ${f.collectedBy || ""}`.toLowerCase();
+            return hay.includes(q);
+          })
+          .sort((a, b) => Number(b.updatedAt || b.id || 0) - Number(a.updatedAt || a.id || 0));
+
+        const mount = document.getElementById("feeReceiptsMount");
+        if (filtered.length === 0) {
+          mount.innerHTML = `<div class="empty-state">कोई फीस रसीद नहीं मिली।</div>`;
+          return;
+        }
+        mount.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>रसीद नं.</th><th>दिनांक</th><th>विद्यार्थी</th><th>कक्षा</th><th>राशि</th><th>माध्यम</th></tr>
+              </thead>
+              <tbody>
+                ${filtered.slice(0, 80).map((f) => {
+                  const stu = studentMap.get(Number(f.studentId));
+                  const clsName = classMap.get(Number(f.classId || stu?.classId)) || "-";
+                  return `
+                    <tr>
+                      <td><strong>${escapeHtml(f.receiptNo || `#${f.id}`)}</strong></td>
+                      <td>${escapeHtml(f.paymentDate || "-")}</td>
+                      <td>${escapeHtml(stu?.fullName || `Student #${f.studentId}`)}</td>
+                      <td>${escapeHtml(clsName)}</td>
+                      <td><strong>₹${Number(f.amountPaid ?? f.amount ?? 0).toLocaleString("en-IN")}</strong></td>
+                      <td><span class="badge badge-primary">${escapeHtml(f.paymentMode || "CASH")}</span></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      };
+
+      document.getElementById("feeSearch").addEventListener("input", renderFees);
+      document.getElementById("modeFilter").addEventListener("change", renderFees);
+
+      const loadMoney = async (force = false) => {
+        try {
+          const [fees, salaries, students, classes, teachers] = await Promise.all([
+            fetchSchoolEntity(session, "fee_payments", force).catch(() => []),
+            fetchSchoolEntity(session, "salary_payments", force).catch(() => []),
+            fetchSchoolEntity(session, "students", force).catch(() => []),
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchSchoolEntity(session, "teachers", force).catch(() => [])
+          ]);
+
+          feesList = fees;
+          salariesList = salaries;
+          studentMap = new Map(students.map((s) => [Number(s.id), s]));
+          classMap = new Map(classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+          teacherMap = new Map(teachers.map((t) => [Number(t.id), t.fullName || `Teacher #${t.id}`]));
+
+          let totalFees = 0, cashFees = 0, onlineFees = 0;
+          fees.forEach((f) => {
+            const amt = Number(f.amountPaid ?? f.amount ?? 0);
+            totalFees += amt;
+            if (String(f.paymentMode || "CASH").toUpperCase() === "CASH") cashFees += amt;
+            else onlineFees += amt;
+          });
+          const totalSal = salaries.reduce((s, x) => s + Number(x.netPaid ?? x.amount ?? 0), 0);
+
+          document.getElementById("kpiTotalFees").textContent = `₹${Math.round(totalFees).toLocaleString("en-IN")}`;
+          document.getElementById("kpiFeeCount").textContent = `${fees.length} रसीदें`;
+          document.getElementById("kpiCashFees").textContent = `₹${Math.round(cashFees).toLocaleString("en-IN")}`;
+          document.getElementById("kpiOnlineFees").textContent = `₹${Math.round(onlineFees).toLocaleString("en-IN")}`;
+          document.getElementById("kpiTotalSalary").textContent = `₹${Math.round(totalSal).toLocaleString("en-IN")}`;
+          document.getElementById("kpiSalaryCount").textContent = `${salaries.length} भुगतान`;
+
+          renderFees();
+
+          const dueStudents = students
+            .filter((s) => s.isActive !== false && Number(s.previousDues || 0) > 0)
+            .sort((a, b) => Number(b.previousDues || 0) - Number(a.previousDues || 0));
+          const duesMount = document.getElementById("duesMount");
+          if (dueStudents.length === 0) {
+            duesMount.innerHTML = `<div class="empty-state">किसी भी सक्रिय विद्यार्थी का पिछला बकाया नहीं है।</div>`;
+          } else {
+            duesMount.innerHTML = `
+              <div class="table-wrap"><table>
+                <thead><tr><th>विद्यार्थी</th><th>कक्षा</th><th>पिता का नाम</th><th>मोबाइल</th><th>पिछला बकाया</th></tr></thead>
+                <tbody>
+                  ${dueStudents.slice(0, 60).map((s) => `
+                    <tr>
+                      <td><strong>${escapeHtml(s.fullName || "-")}</strong></td>
+                      <td>${escapeHtml(classMap.get(Number(s.classId)) || "-")}</td>
+                      <td>${escapeHtml(s.fatherName || "-")}</td>
+                      <td>${escapeHtml(s.fatherMobile || "-")}</td>
+                      <td><span class="badge badge-danger">₹${Number(s.previousDues || 0).toLocaleString("en-IN")}</span></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table></div>
+            `;
+          }
+
+          const salMount = document.getElementById("salaryMount");
+          const sortedSal = [...salaries].sort((a, b) => Number(b.updatedAt || b.id || 0) - Number(a.updatedAt || a.id || 0));
+          if (sortedSal.length === 0) {
+            salMount.innerHTML = `<div class="empty-state">कोई वेतन भुगतान रिकॉर्ड नहीं मिला।</div>`;
+          } else {
+            salMount.innerHTML = `
+              <div class="table-wrap"><table>
+                <thead><tr><th>स्लिप</th><th>दिनांक</th><th>अध्यापक</th><th>माह</th><th>शुद्ध भुगतान</th><th>माध्यम</th></tr></thead>
+                <tbody>
+                  ${sortedSal.slice(0, 50).map((s) => `
+                    <tr>
+                      <td>${escapeHtml(s.slipNo || `#${s.id}`)}</td>
+                      <td>${escapeHtml(s.paymentDate || "-")}</td>
+                      <td><strong>${escapeHtml(teacherMap.get(Number(s.teacherId)) || `Teacher #${s.teacherId}`)}</strong></td>
+                      <td>${escapeHtml(s.monthYear || "-")}</td>
+                      <td><strong>₹${Number(s.netPaid ?? s.amount ?? 0).toLocaleString("en-IN")}</strong></td>
+                      <td><span class="badge badge-success">${escapeHtml(s.paymentMode || "CASH")}</span></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table></div>
+            `;
+          }
+        } catch (err) {
+          document.getElementById("feeReceiptsMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      initAppShell(session, "money", "फीस व वेतन", () => loadMoney(true));
+      await loadMoney(false);
+    }
+  </script>
+</body>
+</html>
