@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>उपस्थिति — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div class="card-title">
+        <span>✅ विद्यार्थी उपस्थिति</span>
+        <span class="badge badge-primary" id="summaryBadge">0 / 0 उपस्थित</span>
+      </div>
+      <div class="toolbar">
+        <input type="date" id="attDate" style="width:auto;min-width:155px;" />
+        <select id="classSelect" style="flex:1 1 180px;"></select>
+        <button type="button" class="btn btn-soft btn-sm" id="markAllPresentBtn">✓ सभी उपस्थित</button>
+        <button type="button" class="btn btn-primary btn-sm" id="saveAttBtn">💾 उपस्थिति सहेजें</button>
+      </div>
+      <div id="attTableMount" class="loader-wrap">डेटा लोड हो रहा है...</div>
+    </section>
+
+    <div id="appOnlyMount"></div>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      allocateNextEntityId,
+      saveSchoolEntityItem,
+      renderAppOnlyNoticeBox,
+      showToast,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
+    if (session) {
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
+        "मासिक उपस्थिति रजिस्टर PDF, ऑटो अनुपस्थिति SMS व बायोमेट्रिक/GPS अध्यापक हाजिरी केवल Android App में उपलब्ध है।"
+      ]);
+
+      const dateInput = document.getElementById("attDate");
+      dateInput.value = new Date().toISOString().slice(0, 10);
+
+      const params = new URLSearchParams(window.location.search);
+      const initialClassId = params.get("classId") || "";
+
+      let classesList = [];
+      let studentsList = [];
+      let attendanceList = [];
+      // Map studentId -> { status, remarks, existingRecord }
+      const draftMap = new Map();
+
+      const normalizeDateMatches = (rawDate, isoDate) => {
+        const s = String(rawDate || "").trim();
+        if (s.slice(0, 10) === isoDate) return true;
+        // Also match DD/MM/YYYY format if stored that way
+        const [y, m, d] = isoDate.split("-");
+        if (s === `${d}/${m}/${y}` || s === `${d}-${m}-${y}`) return true;
+        return false;
+      };
+
+      const updateSummary = () => {
+        let p = 0;
+        let total = draftMap.size;
+        for (const v of draftMap.values()) {
+          if (v.status === "PRESENT") p++;
+        }
+        document.getElementById("summaryBadge").textContent = `${p} / ${total} उपस्थित`;
+      };
+
+      const renderClassAttendance = () => {
+        const cid = Number(document.getElementById("classSelect").value || 0);
+        const isoDate = dateInput.value;
+        draftMap.clear();
+
+        const classStudents = studentsList
+          .filter((s) => Number(s.classId) === cid && s.isActive !== false)
+          .sort((a, b) => {
+            const rA = Number(a.rollNo || 999999);
+            const rB = Number(b.rollNo || 999999);
+            if (rA !== rB) return rA - rB;
+            return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+          });
+
+        const mount = document.getElementById("attTableMount");
+        if (classStudents.length === 0) {
+          updateSummary();
+          mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
+          return;
+        }
+
+        const dateRecs = attendanceList.filter((a) => {
+          const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+          return isStu && normalizeDateMatches(a.date, isoDate);
+        });
+
+        classStudents.forEach((stu) => {
+          const rec = dateRecs.find((a) => Number(a.targetId ?? a.studentId) === Number(stu.id)) || null;
+          const rawSt = String(rec?.meeting1Status || rec?.status || "PRESENT").toUpperCase();
+          const st = rawSt === "ABSENT" || rawSt === "A" ? "ABSENT" : rawSt === "LEAVE" || rawSt === "L" ? "LEAVE" : "PRESENT";
+          draftMap.set(Number(stu.id), {
+            status: st,
+            remarks: rec?.remarks || "",
+            existingRecord: rec
+          });
+        });
+
+        mount.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>रोल / SR</th>
+                  <th>विद्यार्थी का नाम</th>
+                  <th>स्थिति (P / A / L)</th>
+                  <th>टिप्पणी</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${classStudents.map((stu) => {
+                  const sid = Number(stu.id);
+                  const d = draftMap.get(sid);
+                  return `
+                    <tr data-sid="${sid}">
+                      <td><strong>${escapeHtml(stu.rollNo || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.admissionNo || "")}</small></td>
+                      <td><strong>${escapeHtml(stu.fullName || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small></td>
+                      <td>
+                        <div style="display:flex;gap:5px;flex-wrap:nowrap;">
+                          <button type="button" class="btn btn-sm att-btn ${d.status === "PRESENT" ? "btn-accent" : "btn-outline"}" data-sid="${sid}" data-st="PRESENT">P</button>
+                          <button type="button" class="btn btn-sm att-btn ${d.status === "ABSENT" ? "btn-danger" : "btn-outline"}" data-sid="${sid}" data-st="ABSENT">A</button>
+                          <button type="button" class="btn btn-sm att-btn ${d.status === "LEAVE" ? "btn-primary" : "btn-outline"}" data-sid="${sid}" data-st="LEAVE">L</button>
+                        </div>
+                      </td>
+                      <td><input type="text" class="att-rem-inp" data-sid="${sid}" value="${escapeHtml(d.remarks)}" placeholder="वैकल्पिक" style="min-height:36px;padding:6px 8px;min-width:110px;" /></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+
+        mount.querySelectorAll(".att-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const sid = Number(btn.getAttribute("data-sid"));
+            const st = btn.getAttribute("data-st");
+            const entry = draftMap.get(sid);
+            if (!entry) return;
+            entry.status = st;
+            const row = mount.querySelector(`tr[data-sid="${sid}"]`);
+            row?.querySelectorAll(".att-btn").forEach((b) => {
+              const bst = b.getAttribute("data-st");
+              b.className = "btn btn-sm att-btn " + (
+                bst === st
+                  ? (st === "PRESENT" ? "btn-accent" : st === "ABSENT" ? "btn-danger" : "btn-primary")
+                  : "btn-outline"
+              );
+            });
+            updateSummary();
+          });
+        });
+
+        mount.querySelectorAll(".att-rem-inp").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            const sid = Number(inp.getAttribute("data-sid"));
+            const entry = draftMap.get(sid);
+            if (entry) entry.remarks = inp.value;
+          });
+        });
+
+        updateSummary();
+      };
+
+      document.getElementById("markAllPresentBtn").addEventListener("click", () => {
+        for (const v of draftMap.values()) v.status = "PRESENT";
+        document.querySelectorAll(".att-btn").forEach((b) => {
+          const bst = b.getAttribute("data-st");
+          b.className = "btn btn-sm att-btn " + (bst === "PRESENT" ? "btn-accent" : "btn-outline");
+        });
+        updateSummary();
+        showToast("सभी को उपस्थित (P) चिह्नित किया गया। अब सहेजें दबाएं।");
+      });
+
+      document.getElementById("saveAttBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("saveAttBtn");
+        const cid = Number(document.getElementById("classSelect").value || 0);
+        const isoDate = dateInput.value;
+        if (!cid || draftMap.size === 0) return;
+
+        btn.disabled = true;
+        btn.textContent = "सहेजा जा रहा है...";
+        try {
+          let saved = 0;
+          for (const [sid, entry] of draftMap.entries()) {
+            const targetId = entry.existingRecord?.id
+              ? Number(entry.existingRecord.id)
+              : await allocateNextEntityId(session, "maxAttendanceId", attendanceList);
+
+            const payload = {
+              id: targetId,
+              date: entry.existingRecord?.date || isoDate,
+              sessionId: Number(session.activeSessionId || 1),
+              currentSessionId: Number(session.activeSessionId || 1),
+              targetType: "STUDENT",
+              targetId: sid,
+              classId: cid,
+              meeting1Status: entry.status,
+              meeting2Status: entry.status,
+              remarks: (entry.remarks || "").trim(),
+              updatedAt: Date.now()
+            };
+
+            await saveSchoolEntityItem(session, "attendance", targetId, payload);
+            const idx = attendanceList.findIndex((x) => Number(x.id) === targetId);
+            if (idx >= 0) attendanceList[idx] = payload;
+            else attendanceList.push(payload);
+            entry.existingRecord = payload;
+            saved++;
+          }
+          showToast(`${saved} विद्यार्थियों की उपस्थिति Firebase में सहेजी गई ✓`);
+        } catch (err) {
+          showToast(`त्रुटि: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "💾 उपस्थिति सहेजें";
+        }
+      });
+
+      dateInput.addEventListener("change", renderClassAttendance);
+      document.getElementById("classSelect").addEventListener("change", renderClassAttendance);
+
+      const loadAll = async (force = false) => {
+        try {
+          const [classes, students, attendance] = await Promise.all([
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchSchoolEntity(session, "students", force).catch(() => []),
+            fetchSchoolEntity(session, "attendance", force).catch(() => [])
+          ]);
+          classesList = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          studentsList = students;
+          attendanceList = attendance;
+
+          const sel = document.getElementById("classSelect");
+          const prev = sel.value || initialClassId;
+          sel.innerHTML = classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
+          if (prev && classesList.some((c) => String(c.id) === String(prev))) sel.value = prev;
+          renderClassAttendance();
+        } catch (err) {
+          document.getElementById("attTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      initAppShell(session, "attendance", "उपस्थिति", () => loadAll(true));
+      await loadAll(false);
+    }
+  </script>
+</body>
+</html>

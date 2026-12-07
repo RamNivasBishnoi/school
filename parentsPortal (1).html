@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>अभिभावक पोर्टल — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div class="card-title">
+        <span>👨‍👩‍👧 अभिभावक पोर्टल</span>
+        <span class="badge badge-primary">PARENTS</span>
+      </div>
+      <div id="parentInfoLine" style="font-size:13px;color:var(--text-muted);margin-bottom:10px;">विद्यार्थी विवरण लोड हो रहा है...</div>
+      <div id="childSelectWrap" style="display:none;" class="form-group">
+        <label for="childSelect">विद्यार्थी चुनें</label>
+        <select id="childSelect"></select>
+      </div>
+    </section>
+
+    <div id="childContentArea">
+      <div class="card loader-wrap">डेटा लोड हो रहा है...</div>
+    </div>
+
+    <section class="card">
+      <div class="card-title">
+        <span>🌐 RBSE बोर्ड एग्जाम रिज़ल्ट</span>
+        <a id="boardDirectLink" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">बोर्ड वेब पेज खोलें ↗</a>
+      </div>
+      <p style="margin:0;font-size:13px;color:var(--text-muted);">बोर्ड परीक्षा परिणाम देखने के लिए सीधे आधिकारिक वेब पेज पर जाएं।</p>
+    </section>
+
+    <div id="appOnlyMount"></div>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      renderAppOnlyNoticeBox,
+      escapeHtml,
+      BOARD_RESULTS_URL
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["PARENTS", "STANDARD_USER"]);
+    if (session) {
+      document.getElementById("boardDirectLink").href = BOARD_RESULTS_URL;
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
+        "लाइव स्कूल बस GPS लोकेशन ट्रैकिंग व पुश नोटिफिकेशन केवल Android App में उपलब्ध हैं।"
+      ]);
+
+      let allData = {};
+      let matchedChildren = [];
+
+      const norm10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+
+      const renderChildDetails = (student) => {
+        const area = document.getElementById("childContentArea");
+        if (!student) {
+          area.innerHTML = `<div class="card empty-state">आपके मोबाइल नंबर / खाते से जुड़ा कोई विद्यार्थी रिकॉर्ड नहीं मिला। कृपया स्कूल कार्यालय में मोबाइल नंबर अपडेट करवाएं।</div>`;
+          return;
+        }
+        const sid = Number(student.id);
+        const classObj = allData.classes.find((c) => Number(c.id) === Number(student.classId));
+        const className = classObj ? (classObj.className || classObj.name) : `कक्षा ${student.classId || "-"}`;
+
+        const stuAtt = allData.attendance
+          .filter((a) => {
+            const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+            return isStu && Number(a.targetId ?? a.studentId) === sid;
+          })
+          .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+        const presentCnt = stuAtt.filter((a) => ["PRESENT", "P"].includes(String(a.meeting1Status || a.status || "").toUpperCase())).length;
+        const attPct = stuAtt.length ? Math.round((presentCnt * 100) / stuAtt.length) : 0;
+
+        const stuFees = allData.fees
+          .filter((f) => Number(f.studentId) === sid)
+          .sort((a, b) => String(b.paymentDate || "").localeCompare(String(a.paymentDate || "")));
+        const paidTotal = stuFees.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
+        const prevDue = Number(student.previousDues ?? student.previousYearDues ?? 0);
+
+        const stuHw = allData.homework
+          .filter((h) => Number(h.studentId) === sid)
+          .sort((a, b) => String(b.checkDate || "").localeCompare(String(a.checkDate || "")));
+
+        const stuMarks = allData.marks.filter((m) => Number(m.studentId) === sid);
+        const examMap = new Map(allData.exams.map((e) => [Number(e.id), e.examName || e.name || `Exam ${e.id}`]));
+        const subjMap = new Map(allData.subjects.map((s) => [Number(s.id), s.subjectName || s.name || `Subject ${s.id}`]));
+
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const upcomingHolidays = allData.holidays
+          .filter((h) => String(h.startDate || h.date || "") >= todayIso)
+          .sort((a, b) => String(a.startDate || a.date || "").localeCompare(String(b.startDate || b.date || "")))
+          .slice(0, 5);
+
+        area.innerHTML = `
+          <section class="card">
+            <div class="card-title">
+              <span>🎓 ${escapeHtml(student.fullName || student.name || "विद्यार्थी")}</span>
+              <span class="badge badge-success">${escapeHtml(className)}</span>
+            </div>
+            <div style="font-size:13.5px;color:var(--text-muted);display:grid;gap:4px;">
+              <div><strong>SR नं.:</strong> ${escapeHtml(student.admissionNo || student.srNumber || "-")} &nbsp;|&nbsp; <strong>रोल नं.:</strong> ${escapeHtml(student.rollNo || student.rollNumber || "-")}</div>
+              <div><strong>पिता का नाम:</strong> ${escapeHtml(student.fatherName || "-")} &nbsp;|&nbsp; <strong>माता का नाम:</strong> ${escapeHtml(student.motherName || "-")}</div>
+              <div><strong>मोबाइल:</strong> ${escapeHtml(student.fatherMobile || student.motherMobile || "-")} &nbsp;|&nbsp; <strong>जन्म तिथि:</strong> ${escapeHtml(student.dob || "-")}</div>
+            </div>
+          </section>
+
+          <section class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">कुल उपस्थिति</div>
+              <div class="kpi-value">${attPct}%</div>
+              <div class="kpi-sub">${presentCnt} / ${stuAtt.length} दिन उपस्थित</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">जमा की गई फीस</div>
+              <div class="kpi-value">₹${Math.round(paidTotal).toLocaleString("en-IN")}</div>
+              <div class="kpi-sub">${stuFees.length} रसीदें</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">पिछला बकाया</div>
+              <div class="kpi-value">₹${Math.round(prevDue).toLocaleString("en-IN")}</div>
+              <div class="kpi-sub">Previous Dues</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">गृहकार्य जांच</div>
+              <div class="kpi-value">${stuHw.length}</div>
+              <div class="kpi-sub">कुल रिकॉर्ड</div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-title"><span>✅ हालिया उपस्थिति (अंतिम 10 दिन)</span></div>
+            ${stuAtt.length === 0 ? `<div class="empty-state">कोई उपस्थिति रिकॉर्ड नहीं मिला।</div>` : `
+              <div class="table-wrap"><table>
+                <thead><tr><th>दिनांक</th><th>स्थिति</th><th>टिप्पणी</th></tr></thead>
+                <tbody>
+                  ${stuAtt.slice(0, 10).map((a) => {
+                    const st = String(a.meeting1Status || a.status || "").toUpperCase();
+                    const cls = (st === "PRESENT" || st === "P") ? "badge-success" : (st === "ABSENT" || st === "A") ? "badge-danger" : "badge-warn";
+                    return `<tr><td>${escapeHtml(a.date || "-")}</td><td><span class="badge ${cls}">${escapeHtml(st || "-")}</span></td><td>${escapeHtml(a.remarks || "-")}</td></tr>`;
+                  }).join("")}
+                </tbody>
+              </table></div>
+            `}
+          </section>
+
+          <section class="card">
+            <div class="card-title"><span>💰 जमा फीस रसीदें</span></div>
+            ${stuFees.length === 0 ? `<div class="empty-state">कोई फीस रसीद दर्ज नहीं है।</div>` : `
+              <div class="table-wrap"><table>
+                <thead><tr><th>दिनांक</th><th>रसीद नं.</th><th>राशि</th><th>माध्यम</th></tr></thead>
+                <tbody>
+                  ${stuFees.slice(0, 12).map((f) => `
+                    <tr>
+                      <td>${escapeHtml(f.paymentDate || "-")}</td>
+                      <td>${escapeHtml(f.receiptNo || f.receiptNumber || f.id || "-")}</td>
+                      <td><strong>₹${Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0).toLocaleString("en-IN")}</strong></td>
+                      <td><span class="badge badge-primary">${escapeHtml(f.paymentMode || "CASH")}</span></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table></div>
+            `}
+          </section>
+
+          <section class="card">
+            <div class="card-title"><span>📚 हालिया गृहकार्य स्थिति</span></div>
+            ${stuHw.length === 0 ? `<div class="empty-state">गृहकार्य जांच का कोई रिकॉर्ड नहीं मिला।</div>` : `
+              <div class="table-wrap"><table>
+                <thead><tr><th>दिनांक</th><th>विषय</th><th>स्थिति</th><th>टिप्पणी</th></tr></thead>
+                <tbody>
+                  ${stuHw.slice(0, 10).map((h) => `
+                    <tr>
+                      <td>${escapeHtml(h.checkDate || "-")}</td>
+                      <td>${escapeHtml(h.subjectName || subjMap.get(Number(h.subjectId)) || "-")}</td>
+                      <td><span class="badge ${h.isChecked ? "badge-success" : "badge-danger"}">${h.isChecked ? "पूर्ण ✓" : "अपूर्ण"}</span></td>
+                      <td>${escapeHtml(h.remarks || "-")}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table></div>
+            `}
+          </section>
+
+          <section class="card">
+            <div class="card-title"><span>📝 परीक्षा प्राप्तांक</span></div>
+            ${stuMarks.length === 0 ? `<div class="empty-state">कोई परीक्षा अंक रिकॉर्ड नहीं मिला।</div>` : `
+              <div class="table-wrap"><table>
+                <thead><tr><th>परीक्षा</th><th>विषय</th><th>प्राप्तांक</th></tr></thead>
+                <tbody>
+                  ${stuMarks.slice(0, 20).map((m) => `
+                    <tr>
+                      <td>${escapeHtml(examMap.get(Number(m.examId)) || m.examName || `Exam ${m.examId || ""}`)}</td>
+                      <td>${escapeHtml(subjMap.get(Number(m.subjectId)) || m.subjectName || `Subject ${m.subjectId || ""}`)}</td>
+                      <td><strong>${escapeHtml(m.isAbsent ? "अनुपस्थित (AB)" : (m.marksObtained ?? m.obtainedMarks ?? "-"))}</strong>${m.maxMarks ? ` / ${escapeHtml(m.maxMarks)}` : ""}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table></div>
+            `}
+          </section>
+
+          <section class="card">
+            <div class="card-title"><span>📅 आगामी अवकाश</span><a href="./holidays.html" class="btn btn-soft btn-sm">सभी देखें</a></div>
+            ${upcomingHolidays.length === 0 ? `<div class="empty-state">कोई आगामी अवकाश सूचीबद्ध नहीं है।</div>` : `
+              <div class="table-wrap"><table>
+                <thead><tr><th>दिनांक</th><th>अवकाश</th></tr></thead>
+                <tbody>
+                  ${upcomingHolidays.map((h) => `<tr><td>${escapeHtml(h.startDate || h.date || "-")}</td><td>${escapeHtml(h.title || h.name || "-")}</td></tr>`).join("")}
+                </tbody>
+              </table></div>
+            `}
+          </section>
+        `;
+      };
+
+      const loadParentPortal = async (force = false) => {
+        try {
+          const [students, classes, subjects, attendance, fees, homework, exams, marks, holidays] = await Promise.all([
+            fetchSchoolEntity(session, "students", force).catch(() => []),
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchSchoolEntity(session, "subjects", force).catch(() => []),
+            fetchSchoolEntity(session, "attendance", force).catch(() => []),
+            fetchSchoolEntity(session, "fee_payments", force).catch(() => []),
+            fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
+            fetchSchoolEntity(session, "exams", force).catch(() => []),
+            fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
+            fetchSchoolEntity(session, "holidays", force).catch(() => [])
+          ]);
+
+          allData = { students, classes, subjects, attendance, fees, homework, exams, marks, holidays };
+
+          const keyMob = norm10(session.mobileNumber || session.username);
+          const cleanUser = String(session.username || "").trim().toLowerCase();
+
+          if (session.role === "STANDARD_USER") {
+            matchedChildren = students.slice(0, 60);
+          } else {
+            matchedChildren = students.filter((s) => {
+              const fm = norm10(s.fatherMobile);
+              const mm = norm10(s.motherMobile);
+              const gm = norm10(s.guardianMobile);
+              const sr = String(s.admissionNo || s.srNumber || "").trim().toLowerCase();
+              return (keyMob && (fm === keyMob || mm === keyMob || gm === keyMob)) || (sr && sr === cleanUser);
+            });
+          }
+
+          document.getElementById("parentInfoLine").innerHTML = `
+            अभिभावक लॉगिन: <strong>${escapeHtml(session.displayName)}</strong> (${escapeHtml(session.username)}) • जुड़े विद्यार्थी: <strong>${matchedChildren.length}</strong>
+          `;
+
+          const selectWrap = document.getElementById("childSelectWrap");
+          const sel = document.getElementById("childSelect");
+          if (matchedChildren.length > 1) {
+            selectWrap.style.display = "flex";
+            sel.innerHTML = matchedChildren.map((c, idx) => `<option value="${idx}">${escapeHtml(c.fullName || c.name || "विद्यार्थी")} (SR: ${escapeHtml(c.admissionNo || c.srNumber || "-")})</option>`).join("");
+            sel.onchange = () => renderChildDetails(matchedChildren[Number(sel.value) || 0]);
+          } else {
+            selectWrap.style.display = "none";
+          }
+
+          renderChildDetails(matchedChildren[0] || null);
+        } catch (err) {
+          document.getElementById("childContentArea").innerHTML = `<div class="card"><span style="color:var(--danger);">डेटा लोड त्रुटि: ${escapeHtml(err.message)}</span></div>`;
+        }
+      };
+
+      initAppShell(session, "parentsPortal", "अभिभावक पोर्टल", () => loadParentPortal(true));
+      await loadParentPortal(false);
+    }
+  </script>
+</body>
+</html>

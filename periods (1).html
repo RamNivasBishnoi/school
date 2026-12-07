@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>कालांश प्रबंधक — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div class="card-title">
+        <span>🕒 कालांश समय-सारणी (Time Table)</span>
+        <button type="button" class="btn btn-soft btn-sm no-print" id="printBtn">🖨️ प्रिंट / PDF</button>
+      </div>
+      <div class="toolbar no-print">
+        <select id="daySelect" style="width:auto;min-width:140px;">
+          <option value="Monday">सोमवार (Monday)</option>
+          <option value="Tuesday">मंगलवार (Tuesday)</option>
+          <option value="Wednesday">बुधवार (Wednesday)</option>
+          <option value="Thursday">गुरुवार (Thursday)</option>
+          <option value="Friday">शुक्रवार (Friday)</option>
+          <option value="Saturday">शनिवार (Saturday)</option>
+          <option value="ALL">सभी दिन</option>
+        </select>
+        <select id="classFilter" style="flex:1 1 150px;">
+          <option value="">सभी कक्षाएं</option>
+        </select>
+        <select id="teacherFilter" style="flex:1 1 160px;">
+          <option value="">सभी अध्यापक</option>
+        </select>
+      </div>
+      <div id="periodsMount" class="loader-wrap">कालांश समय-सारणी लोड हो रही है...</div>
+    </section>
+
+    <div id="appOnlyMount"></div>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      renderAppOnlyNoticeBox,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
+    if (session) {
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
+        "कालांश बनाना, मर्ज क्लास सेटअप, टीचर क्लैश डिटेक्शन व सिंगल-पेज लैंडस्केप A4 PDF सेटअप Android App के कालांश प्रबंधक में उपलब्ध है।"
+      ]);
+
+      document.getElementById("printBtn").addEventListener("click", () => window.print());
+
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const todayName = dayNames[new Date().getDay()];
+      const daySel = document.getElementById("daySelect");
+      if (todayName !== "Sunday") daySel.value = todayName;
+
+      let classesList = [];
+      let teachersList = [];
+      let subjectsList = [];
+      let periodsList = [];
+      let classMap = new Map();
+      let teacherMap = new Map();
+      let subjectMap = new Map();
+
+      const matchesDay = (rawDay, filterDay) => {
+        if (filterDay === "ALL") return true;
+        const d = String(rawDay || "").trim().toLowerCase();
+        const f = filterDay.toLowerCase();
+        return d === f || d === f.slice(0, 3) || d === "all" || d === "daily";
+      };
+
+      const renderPeriods = () => {
+        const dayVal = daySel.value;
+        const clsId = document.getElementById("classFilter").value;
+        const tchId = document.getElementById("teacherFilter").value;
+
+        const filtered = periodsList
+          .filter((p) => {
+            if (!matchesDay(p.dayOfWeek, dayVal)) return false;
+            if (clsId && String(p.classId) !== String(clsId)) return false;
+            if (tchId && String(p.teacherId) !== String(tchId) && String(p.secondTeacherId) !== String(tchId)) return false;
+            return true;
+          })
+          .sort((a, b) => {
+            const cDiff = Number(a.classId || 0) - Number(b.classId || 0);
+            if (cDiff !== 0) return cDiff;
+            return Number(a.periodNumber || 0) - Number(b.periodNumber || 0);
+          });
+
+        const mount = document.getElementById("periodsMount");
+        if (filtered.length === 0) {
+          mount.innerHTML = `<div class="empty-state">चुने गए दिन / फ़िल्टर के लिए कोई कालांश नहीं मिला।</div>`;
+          return;
+        }
+
+        mount.innerHTML = `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>कक्षा</th>
+                  <th>कालांश</th>
+                  <th>समय</th>
+                  <th>विषय</th>
+                  <th>अध्यापक व भूमिका</th>
+                  <th>दिन / कमरा</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filtered.map((p) => {
+                  const clsName = classMap.get(Number(p.classId)) || `Class ${p.classId}`;
+                  const mergedCls = Number(p.mergedWithClassId) > 0 ? classMap.get(Number(p.mergedWithClassId)) : "";
+                  const sub1 = subjectMap.get(Number(p.subjectId)) || `Subject #${p.subjectId}`;
+                  const sub2 = Number(p.secondSubjectId) > 0 ? subjectMap.get(Number(p.secondSubjectId)) : "";
+                  const t1 = teacherMap.get(Number(p.teacherId)) || (Number(p.teacherId) > 0 ? `Teacher #${p.teacherId}` : "-");
+                  const t2 = Number(p.secondTeacherId) > 0 ? (teacherMap.get(Number(p.secondTeacherId)) || `Teacher #${p.secondTeacherId}`) : "";
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${escapeHtml(clsName)}</strong>
+                        ${mergedCls ? `<br><span class="badge badge-warn">+ ${escapeHtml(mergedCls)}</span>` : ""}
+                      </td>
+                      <td><span class="badge badge-primary">P-${escapeHtml(p.periodNumber)}</span></td>
+                      <td style="white-space:nowrap;">${escapeHtml(p.startTime || "")}${p.endTime ? ` - ${escapeHtml(p.endTime)}` : ""}</td>
+                      <td>
+                        <strong>${escapeHtml(sub1)}</strong>
+                        ${sub2 ? `<br><small style="color:var(--text-muted);">+ ${escapeHtml(sub2)}</small>` : ""}
+                      </td>
+                      <td>
+                        <div>${escapeHtml(t1)}${p.primaryTeacherRole ? ` <small style="color:var(--text-muted);">(${escapeHtml(p.primaryTeacherRole)})</small>` : ""}</div>
+                        ${t2 ? `<div style="font-size:12px;color:var(--accent);">+ ${escapeHtml(t2)}${p.secondTeacherRole ? ` (${escapeHtml(p.secondTeacherRole)})` : ""}</div>` : ""}
+                      </td>
+                      <td>${escapeHtml(p.dayOfWeek || "-")}${p.roomNumber ? `<br><small style="color:var(--text-muted);">Room: ${escapeHtml(p.roomNumber)}</small>` : ""}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      };
+
+      daySel.addEventListener("change", renderPeriods);
+      document.getElementById("classFilter").addEventListener("change", renderPeriods);
+      document.getElementById("teacherFilter").addEventListener("change", renderPeriods);
+
+      const loadPeriods = async (force = false) => {
+        try {
+          const [classes, teachers, subjects, periods] = await Promise.all([
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchSchoolEntity(session, "teachers", force).catch(() => []),
+            fetchSchoolEntity(session, "subjects", force).catch(() => []),
+            fetchSchoolEntity(session, "time_table_periods", force).catch(() => [])
+          ]);
+
+          classesList = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          teachersList = [...teachers].sort((a, b) => String(a.fullName || "").localeCompare(String(b.fullName || "")));
+          subjectsList = subjects;
+          periodsList = periods;
+
+          classMap = new Map(classesList.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+          teacherMap = new Map(teachersList.map((t) => [Number(t.id), t.fullName || `Teacher #${t.id}`]));
+          subjectMap = new Map(subjectsList.map((s) => [Number(s.id), s.subjectName || `Sub ${s.id}`]));
+
+          const clsSel = document.getElementById("classFilter");
+          clsSel.innerHTML = `<option value="">सभी कक्षाएं</option>` + classesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
+
+          const tchSel = document.getElementById("teacherFilter");
+          tchSel.innerHTML = `<option value="">सभी अध्यापक</option>` + teachersList.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || `Teacher #${t.id}`)}</option>`).join("");
+
+          if (session.role === "TEACHER" && Number(session.teacherId) > 0) {
+            tchSel.value = String(session.teacherId);
+          }
+
+          renderPeriods();
+        } catch (err) {
+          document.getElementById("periodsMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      initAppShell(session, "periods", "कालांश प्रबंधक", () => loadPeriods(true));
+      await loadPeriods(false);
+    }
+  </script>
+</body>
+</html>

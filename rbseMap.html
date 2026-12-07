@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>RBSE 2011 नक्शा व गाँव मैप — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div class="card-title">
+        <span>🗺️ राजस्थान 2011 जनगणना नक्शा — तहसील, गाँव व विद्यालय</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <a href="./exams.html" class="btn btn-soft btn-sm">← परीक्षा व बोर्ड</a>
+          <a id="boardDirectLink" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">RBSE वेब ↗</a>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <select id="districtSelect" style="flex:1 1 200px;"></select>
+        <select id="subdistrictSelect" style="flex:1 1 200px;">
+          <option value="">सभी उपखंड / तहसील (जिला दृश्य)</option>
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" id="downloadGeoBtn">⬇️ 2011 गाँव नक्शा लोड करें</button>
+      </div>
+
+      <div id="mapStatusBanner" class="alert-box alert-info" style="margin-bottom:10px;">
+        जिला चुनें — केवल चुने गए जिले की 1–2 GeoJSON फ़ाइलें (2011 जनगणना) डाउनलोड होंगी।
+      </div>
+
+      <div class="vt-map-stage" id="mapStage">
+        <div class="vt-map-controls">
+          <button type="button" class="vt-map-ctrl-btn" id="zoomInBtn" title="ज़ूम इन">+</button>
+          <button type="button" class="vt-map-ctrl-btn" id="zoomOutBtn" title="ज़ूम आउट">−</button>
+          <button type="button" class="vt-map-ctrl-btn" id="zoomResetBtn" title="रीसेट">⟲</button>
+          <button type="button" class="vt-map-ctrl-btn" id="fullscreenBtn" title="फुलस्क्रीन">⛶</button>
+        </div>
+        <svg id="villageSvg" width="100%" height="100%" viewBox="0 0 1000 720" preserveAspectRatio="xMidYMid meet" style="display:block;cursor:grab;">
+          <g id="mapViewportGroup"></g>
+        </svg>
+        <div class="vt-map-legend" id="mapLegend">नक्शा लोड करने के लिए ऊपर से जिला चुनें।</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>🏫 चयनित उपखंड / जिले के विद्यालय (<span id="schoolsCountBadge">0</span>)</span>
+        <button type="button" class="btn btn-soft btn-sm" id="refreshSchoolsBtn">↻ विद्यालय सिंक करें</button>
+      </div>
+      <div class="toolbar">
+        <input type="text" id="schoolSearchInput" class="search-box" placeholder="स्कूल कोड, नाम, गाँव या तहसील खोजें..." />
+      </div>
+      <div id="schoolsListMount" class="loader-wrap">विद्यालय सूची लोड हो रही है...</div>
+    </section>
+  </main>
+
+  <!-- Non-Outside-Dismissible Tehsil + Village Link Modal -->
+  <div class="modal-overlay" id="villageLinkModal" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="modal-header">
+        <h3>📍 विद्यालय की तहसील व गाँव चुनें</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeVillageModalX">✕ बंद करें</button>
+      </div>
+      <div class="modal-body">
+        <div id="modalSchoolBanner" class="alert-box alert-info" style="margin-bottom:10px;"></div>
+
+        <div class="form-group" style="margin-bottom:10px;">
+          <label for="modalTehsilSelect">1️⃣ उपखंड / तहसील चुनें</label>
+          <select id="modalTehsilSelect"></select>
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label for="modalTehsilCustom">या तहसील का नाम लिखें / संपादित करें</label>
+          <input type="text" id="modalTehsilCustom" placeholder="जैसे: Dhanau, Chohtan, Balotra..." />
+        </div>
+
+        <div class="form-group" style="margin-bottom:8px;">
+          <label for="modalVillageSearch">2️⃣ 2011 जनगणना गाँव खोजें (<span id="modalVillageCount">0</span>)</label>
+          <input type="text" id="modalVillageSearch" placeholder="गाँव का नाम लिखें..." />
+        </div>
+        <div id="modalVillageList" style="max-height:210px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:6px;background:var(--surface-alt);margin-bottom:10px;"></div>
+
+        <div class="form-group">
+          <label for="modalVillageManual">या गाँव का नाम सीधे दर्ज करें</label>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="modalVillageManual" placeholder="गाँव का नाम लिखें" style="flex:1;" />
+            <button type="button" class="btn btn-primary btn-sm" id="saveManualVillageBtn">💾 सेव</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="closeVillageModalBtn">बंद करें</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      rtdbGet,
+      rtdbPut,
+      showToast,
+      escapeHtml,
+      BOARD_RESULTS_URL,
+      RESULT_VERIFICATION_RTDB_URL,
+      RESULT_VERIFICATION_ROOT,
+      RAJASTHAN_2011_GEOJSON_BASE,
+      RAJASTHAN_2011_TREE_API
+    } from "./assets/vidyatrack-core.js";
+
+    const RBSE_DISTRICTS = {
+      "101": "Ajmer", "102": "Alwar", "103": "Banswara", "104": "Barmer",
+      "105": "Bharatpur", "106": "Bhilwara", "107": "Bikaner", "108": "Bundi",
+      "109": "Chhittorgarh", "110": "Churu", "111": "Dungarpur", "112": "Jaipur",
+      "113": "Jaisalmer", "114": "Jalore", "115": "Jhunjhunu", "116": "Jhalawar",
+      "117": "Jodhpur", "118": "Kota", "119": "Nagaur", "120": "Pali",
+      "121": "SawaiMadhopur", "122": "Sikar", "123": "Sirohi", "124": "ShriGanganagar",
+      "125": "Tonk", "126": "Udaipur", "127": "Dholpur", "128": "Dausa",
+      "129": "Baran", "130": "Rajsamand", "131": "Hanumangarh", "132": "Karauli",
+      "133": "Pratapgarh", "134": "Balotra", "135": "Beawar", "136": "Deeg",
+      "137": "Deedwana-Kuchaman", "138": "Khairthal-Tijara", "139": "Kotputli-Behror",
+      "140": "Phalodi", "141": "Salumber"
+    };
+
+    // Exact match with RajasthanVillageMapManager.kt DISTRICT_TO_REPO_SLOTS (only 1-2 files per district)
+    const DISTRICT_TO_REPO_SLOTS = {
+      "101": ["Ajmer", "Kekri"],
+      "102": ["Alwar"],
+      "103": ["Banswara"],
+      "104": ["Barmer", "Balotra"],
+      "105": ["Bharatpur"],
+      "106": ["Bhilwara", "Shahpura"],
+      "107": ["Bikaner"],
+      "108": ["Bundi"],
+      "109": ["Chittorgarh"],
+      "110": ["Churu"],
+      "111": ["Dungarpur"],
+      "112": ["Jaipur", "Dudu"],
+      "113": ["Jaisalmer"],
+      "114": ["Jalore", "Sanchore"],
+      "115": ["Jhunjhunu"],
+      "116": ["Jhalawar"],
+      "117": ["Jodhpur"],
+      "118": ["Kota"],
+      "119": ["Nagaur"],
+      "120": ["Pali"],
+      "121": ["Sawai Madhopur", "Gangapur City"],
+      "122": ["Sikar", "Neem Ka Thana"],
+      "123": ["Sirohi"],
+      "124": ["Sri Ganganagar", "Anupgarh"],
+      "125": ["Tonk"],
+      "126": ["Udaipur"],
+      "127": ["Dholpur"],
+      "128": ["Dausa"],
+      "129": ["Baran"],
+      "130": ["Rajsamand"],
+      "131": ["Hanumangarh"],
+      "132": ["Karauli"],
+      "133": ["Pratapgarh"],
+      "134": ["Balotra"],
+      "135": ["Beawar", "Ajmer"],
+      "136": ["Deeg", "Bharatpur"],
+      "137": ["Didwana-Kuchaman", "Nagaur"],
+      "138": ["Khairthal-Tijara", "Alwar"],
+      "139": ["Kotputli-Behror", "Jaipur"],
+      "140": ["Phalodi", "Jodhpur"],
+      "141": ["Salumber", "Udaipur"]
+    };
+
+    const TREE_CACHE_KEY = "vt_raj_2011_tree_v1";
+    const FALLBACK_REPO_FILES = [
+      "Ajmer.geojson", "Alwar.geojson", "Anupgarh.geojson", "Balotra.geojson", "Banswara.geojson",
+      "Baran.geojson", "Barmer.geojson", "Beawar.geojson", "Bharatpur.geojson", "Bhilwara.geojson",
+      "Bikaner.geojson", "Bundi.geojson", "Chittorgarh.geojson", "Churu.geojson", "Dausa.geojson",
+      "Deeg.geojson", "Dholpur.geojson", "Didwana-Kuchaman.geojson", "Dungarpur.geojson",
+      "Gangapur City.geojson", "Hanumangarh.geojson", "Jaipur.geojson", "Jaisalmer.geojson",
+      "Jalore.geojson", "Jhalawar.geojson", "Jhunjhunu.geojson", "Jodhpur.geojson", "Karauli.geojson",
+      "Kekri.geojson", "Khairthal-Tijara.geojson", "Kota.geojson", "Kotputli-Behror.geojson",
+      "Nagaur.geojson", "Neem Ka Thana.geojson", "Pali.geojson", "Phalodi.geojson", "Pratapgarh.geojson",
+      "Rajsamand.geojson", "Salumber.geojson", "Sanchore.geojson", "Sawai Madhopur.geojson",
+      "Shahpura.geojson", "Sikar.geojson", "Sirohi.geojson", "Sri Ganganagar.geojson", "Tonk.geojson",
+      "Udaipur.geojson"
+    ];
+
+    function normKey(s) {
+      return String(s || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+    }
+
+    function normalize7DigitCode(raw, distCode = "") {
+      const digits = String(raw || "").replace(/\D/g, "");
+      if (!digits) return String(raw || "").trim();
+      if (digits.length === 7 && digits.startsWith("1")) return digits;
+      const d = String(distCode || "").replace(/\D/g, "");
+      const dist3 = d.length === 3 ? d : (d.length > 0 && Number(d) < 100 ? String(Number(d) + 100) : "");
+      if (!dist3) return digits;
+      const serial = digits.length > 4 ? digits.slice(-4) : digits.padStart(4, "0");
+      return `${dist3}${serial}`;
+    }
+
+    function deriveDistFromCode(code) {
+      const digits = String(code || "").replace(/\D/g, "");
+      if (digits.length === 7 && digits.startsWith("1")) return digits.slice(0, 3);
+      if (digits.length === 5) {
+        const p2 = Number(digits.slice(0, 2));
+        if (p2 >= 1 && p2 <= 49) return String(p2 + 100);
+      }
+      return "";
+    }
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
+    if (session) {
+      document.getElementById("boardDirectLink").href = BOARD_RESULTS_URL;
+
+      let schoolsRegistry = {};
+      let loadedDistrictFeatures = []; // { villageName, tehsilName, districtName, rings, cx, cy, minX, minY, maxX, maxY }
+      let loadedDistCode = "";
+      let selectedSubdistrict = "";
+      let mapTransform = { scale: 1, tx: 0, ty: 0 };
+      let currentModalSchool = null;
+
+      // Populate district dropdown
+      const distSel = document.getElementById("districtSelect");
+      distSel.innerHTML = `<option value="">-- जिला चुनें (41 जिले) --</option>` +
+        Object.entries(RBSE_DISTRICTS)
+          .sort((a, b) => a[1].localeCompare(b[1]))
+          .map(([code, name]) => `<option value="${code}">${escapeHtml(name)} (${code})</option>`)
+          .join("");
+
+      async function rvRtdbGet(path) {
+        const clean = `${RESULT_VERIFICATION_ROOT}/${path}`.replace(/^\/+/, "");
+        try {
+          const direct = await fetch(`${RESULT_VERIFICATION_RTDB_URL}/${clean}.json`);
+          if (direct.ok) return direct.json();
+        } catch (_) {}
+        return rtdbGet(RESULT_VERIFICATION_RTDB_URL, clean);
+      }
+
+      async function rvRtdbPut(path, data) {
+        const clean = `${RESULT_VERIFICATION_ROOT}/${path}`.replace(/^\/+/, "");
+        try {
+          const direct = await fetch(`${RESULT_VERIFICATION_RTDB_URL}/${clean}.json`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+            body: JSON.stringify(data)
+          });
+          if (direct.ok) return direct.json();
+        } catch (_) {}
+        return rtdbPut(RESULT_VERIFICATION_RTDB_URL, clean, data);
+      }
+
+      async function loadSchoolsRegistry(showMsg = false) {
+        try {
+          const raw = await rvRtdbGet("Schools");
+          if (raw && typeof raw === "object") {
+            schoolsRegistry = raw;
+          }
+          if (showMsg) showToast(`${Object.keys(schoolsRegistry).length} विद्यालय सिंक हुए ✓`);
+          renderSchoolsList();
+          renderSvgMap();
+        } catch (err) {
+          document.getElementById("schoolsListMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      async function discoverRepoFiles() {
+        try {
+          const cached = JSON.parse(localStorage.getItem(TREE_CACHE_KEY) || "null");
+          if (cached && Date.now() - cached.ts < 3 * 60 * 60 * 1000 && Array.isArray(cached.files) && cached.files.length) {
+            return cached.files;
+          }
+        } catch (_) {}
+        try {
+          const res = await fetch(RAJASTHAN_2011_TREE_API);
+          if (res.ok) {
+            const tree = await res.json();
+            const files = (tree.tree || [])
+              .filter((n) => n.type === "blob" && /\.geojson$/i.test(n.path || ""))
+              .map((n) => n.path);
+            if (files.length > 0) {
+              try { localStorage.setItem(TREE_CACHE_KEY, JSON.stringify({ ts: Date.now(), files })); } catch (_) {}
+              return files;
+            }
+          }
+        } catch (_) {}
+        return FALLBACK_REPO_FILES;
+      }
+
+      function pickProp(props, keys) {
+        if (!props) return "";
+        for (const k of keys) {
+          if (props[k] != null && String(props[k]).trim() !== "") return String(props[k]).trim();
+          const low = Object.keys(props).find((pk) => pk.toLowerCase() === k.toLowerCase());
+          if (low && props[low] != null && String(props[low]).trim() !== "") return String(props[low]).trim();
+        }
+        return "";
+      }
+
+      function parseGeoJsonFeatures(gj) {
+        const feats = Array.isArray(gj?.features) ? gj.features : [];
+        const out = [];
+        for (const f of feats) {
+          const g = f?.geometry;
+          if (!g || !g.coordinates) continue;
+          const props = f.properties || {};
+          const villageName = pickProp(props, ["vilname11", "vilnamsoi", "VILL_NAME", "village", "NAME", "name"]);
+          const tehsilName = pickProp(props, ["sdtname", "TEHSIL", "tehsil", "SUB_DIST", "subdistrict", "tahsil", "BLOCK_NAME"]);
+          const districtName = pickProp(props, ["dtname", "DISTRICT", "district", "DIST_NAME"]);
+
+          const rawPolys = g.type === "Polygon" ? [g.coordinates] : (g.type === "MultiPolygon" ? g.coordinates : []);
+          const rings = [];
+          let sumX = 0, sumY = 0, cnt = 0;
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (const poly of rawPolys) {
+            const outer = poly?.[0];
+            if (!Array.isArray(outer) || outer.length < 3) continue;
+            const ringPts = [];
+            // Thin ring vertices smoothly for fast crisp browser rendering on mobile
+            const step = outer.length > 80 ? Math.ceil(outer.length / 80) : 1;
+            for (let i = 0; i < outer.length; i += step) {
+              const pt = outer[i];
+              const x = Number(pt[0]);
+              const y = Number(pt[1]);
+              if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+              ringPts.push([x, y]);
+              sumX += x; sumY += y; cnt++;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+            if (ringPts.length >= 3) rings.push(ringPts);
+          }
+          if (rings.length === 0 || cnt === 0) continue;
+          out.push({
+            villageName: villageName || "Village",
+            tehsilName: tehsilName || "",
+            districtName,
+            rings,
+            cx: sumX / cnt,
+            cy: sumY / cnt,
+            minX, minY, maxX, maxY
+          });
+        }
+        return out;
+      }
+
+      async function downloadDistrict2011Map() {
+        const distCode = distSel.value;
+        if (!distCode) {
+          showToast("कृपया पहले जिला चुनें।");
+          return;
+        }
+        const distName = RBSE_DISTRICTS[distCode] || distCode;
+        const banner = document.getElementById("mapStatusBanner");
+        const btn = document.getElementById("downloadGeoBtn");
+        btn.disabled = true;
+        banner.className = "alert-box alert-info";
+        banner.textContent = `${distName} की 2011 जनगणना GeoJSON फ़ाइलें खोजी जा रही हैं...`;
+
+        try {
+          const allFiles = await discoverRepoFiles();
+          const slots = DISTRICT_TO_REPO_SLOTS[distCode] || [distName];
+          const chosenPaths = [];
+          for (const slot of slots) {
+            const target = normKey(slot);
+            const match = allFiles.find((p) => {
+              const base = p.split("/").pop().replace(/\.geojson$/i, "");
+              return normKey(base) === target;
+            }) || allFiles.find((p) => normKey(p).includes(target));
+            if (match && !chosenPaths.includes(match)) chosenPaths.push(match);
+          }
+          if (chosenPaths.length === 0) {
+            banner.className = "alert-box alert-warn";
+            banner.textContent = `${distName} की 2011 GeoJSON फ़ाइल GitHub रिपॉजिटरी में अभी उपलब्ध नहीं है।`;
+            btn.disabled = false;
+            return;
+          }
+
+          let combined = [];
+          for (let i = 0; i < chosenPaths.length; i++) {
+            const fPath = chosenPaths[i];
+            banner.textContent = `डाउनलोड हो रहा है (${i + 1}/${chosenPaths.length}): ${fPath}...`;
+            const url = `${RAJASTHAN_2011_GEOJSON_BASE}/${fPath.split("/").map(encodeURIComponent).join("/")}`;
+            const res = await fetch(url);
+            if (!res.ok) continue;
+            const gj = await res.json();
+            combined = combined.concat(parseGeoJsonFeatures(gj));
+          }
+
+          loadedDistrictFeatures = combined;
+          loadedDistCode = distCode;
+          selectedSubdistrict = "";
+
+          const tehsils = Array.from(new Set(combined.map((f) => f.tehsilName).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+          const subSel = document.getElementById("subdistrictSelect");
+          subSel.innerHTML = `<option value="">सभी उपखंड / तहसील (${tehsils.length})</option>` +
+            tehsils.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+
+          mapTransform = { scale: 1, tx: 0, ty: 0 };
+          banner.className = "alert-box alert-success";
+          banner.textContent = `✓ ${distName}: ${chosenPaths.join(", ")} से ${combined.length} गाँव व ${tehsils.length} तहसीलें लोड हुईं।`;
+          renderSvgMap();
+          renderSchoolsList();
+        } catch (err) {
+          banner.className = "alert-box alert-danger";
+          banner.textContent = `नक्शा डाउनलोड त्रुटि: ${err.message}`;
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      const PALETTE = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fecdd3", "#ddd6fe", "#fed7aa", "#a5f3fc", "#e9d5ff"];
+      function colorForName(str) {
+        let h = 0;
+        for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+        return PALETTE[Math.abs(h) % PALETTE.length];
+      }
+
+      function getSchoolsForCurrentDistrict() {
+        const distCode = distSel.value;
+        const list = [];
+        for (const [k, v] of Object.entries(schoolsRegistry || {})) {
+          if (!v || typeof v !== "object") continue;
+          const entryCode = v.schoolCode || k;
+          const d = String(v.districtCode || deriveDistFromCode(entryCode) || "");
+          if (distCode && d !== distCode) continue;
+          list.push({
+            schoolCode: entryCode,
+            schoolName: v.schoolName || `School ${entryCode}`,
+            districtCode: d,
+            districtName: v.districtName || RBSE_DISTRICTS[d] || "",
+            tahasilName: String(v.tahasilName || "").trim(),
+            villageName: String(v.villageName || "").trim()
+          });
+        }
+        return list;
+      }
+
+      // Exclusive subdistrict filtering matching Android RbseSubdistrictMatcher!
+      function filterSchoolsForSelection(allDistSchools) {
+        if (!selectedSubdistrict) return allDistSchools;
+        const selKey = normKey(selectedSubdistrict);
+        return allDistSchools.filter((s) => {
+          // If linked to ANY tahasilName, appear ONLY in that linked subdistrict!
+          if (s.tahasilName) {
+            return normKey(s.tahasilName) === selKey;
+          }
+          // Otherwise fallback to schoolName token match
+          return normKey(s.schoolName).includes(selKey);
+        });
+      }
+
+      function applySvgViewportTransform() {
+        const g = document.getElementById("mapViewportGroup");
+        if (g) g.setAttribute("transform", `translate(${mapTransform.tx} ${mapTransform.ty}) scale(${mapTransform.scale})`);
+      }
+
+      function renderSvgMap() {
+        const g = document.getElementById("mapViewportGroup");
+        const legend = document.getElementById("mapLegend");
+        if (!loadedDistrictFeatures.length) {
+          g.innerHTML = `<text x="500" y="360" text-anchor="middle" fill="#475569" font-size="18" font-weight="700">कृपया ऊपर से जिला चुनें और '2011 गाँव नक्शा लोड करें' दबाएं</text>`;
+          legend.textContent = "नक्शा लोड नहीं हुआ है।";
+          return;
+        }
+
+        const visible = selectedSubdistrict
+          ? loadedDistrictFeatures.filter((f) => normKey(f.tehsilName) === normKey(selectedSubdistrict))
+          : loadedDistrictFeatures;
+        const feats = visible.length ? visible : loadedDistrictFeatures;
+
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        feats.forEach((f) => {
+          if (f.minX < minX) minX = f.minX;
+          if (f.maxX > maxX) maxX = f.maxX;
+          if (f.minY < minY) minY = f.minY;
+          if (f.maxY > maxY) maxY = f.maxY;
+        });
+        const spanX = Math.max(0.01, maxX - minX);
+        const spanY = Math.max(0.01, maxY - minY);
+        const pad = 28;
+        const boxW = 1000 - pad * 2;
+        const boxH = 720 - pad * 2;
+        const scaleFit = Math.min(boxW / spanX, boxH / spanY);
+        const offX = pad + (boxW - spanX * scaleFit) / 2;
+        const offY = pad + (boxH - spanY * scaleFit) / 2;
+        const proj = (lon, lat) => [offX + (lon - minX) * scaleFit, offY + (maxY - lat) * scaleFit];
+
+        const distSchools = filterSchoolsForSelection(getSchoolsForCurrentDistrict());
+        const villageSchoolsMap = new Map();
+        distSchools.forEach((s) => {
+          if (!s.villageName) return;
+          const vk = normKey(s.villageName);
+          if (!villageSchoolsMap.has(vk)) villageSchoolsMap.set(vk, []);
+          villageSchoolsMap.get(vk).push(s);
+        });
+
+        const parts = [];
+        const labels = [];
+        for (const f of feats) {
+          const dStr = f.rings.map((ring) =>
+            "M" + ring.map(([x, y]) => {
+              const [px, py] = proj(x, y);
+              return `${px.toFixed(1)},${py.toFixed(1)}`;
+            }).join("L") + "Z"
+          ).join(" ");
+
+          const vKey = normKey(f.villageName);
+          const linkedList = villageSchoolsMap.get(vKey) || [];
+          const hasSchool = linkedList.length > 0;
+          const fill = hasSchool ? "#fde047" : colorForName(f.tehsilName || f.villageName);
+          const stroke = hasSchool ? "#b91c1c" : "#334155";
+          const sw = selectedSubdistrict ? (hasSchool ? "1.6" : "0.7") : "0.45";
+          parts.push(`<path class="vt-geo-poly" data-vil="${escapeHtml(f.villageName)}" data-teh="${escapeHtml(f.tehsilName)}" d="${dStr}" fill="${fill}" fill-opacity="0.86" stroke="${stroke}" stroke-width="${sw}" />`);
+
+          if (selectedSubdistrict || hasSchool) {
+            const [lx, ly] = proj(f.cx, f.cy);
+            if (hasSchool) {
+              labels.push(`<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="#dc2626" stroke="#ffffff" stroke-width="1.2" />`);
+              labels.push(`<text x="${lx.toFixed(1)}" y="${(ly - 7).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#7f1d1d" style="paint-order:stroke;stroke:#fff;stroke-width:2.5px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
+            } else if (feats.length <= 180) {
+              labels.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="8" font-weight="600" fill="#0f172a" style="pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:2px;">${escapeHtml(f.villageName)}</text>`);
+            }
+          }
+        }
+        g.innerHTML = parts.join("") + labels.join("");
+        applySvgViewportTransform();
+        legend.textContent = `${selectedSubdistrict ? selectedSubdistrict + " • " : ""}${feats.length} गाँव दिख रहे हैं (${distSchools.filter((s) => s.villageName).length} विद्यालय गाँव से जुड़े)`;
+
+        g.querySelectorAll(".vt-geo-poly").forEach((el) => {
+          el.addEventListener("click", () => {
+            const vName = el.getAttribute("data-vil");
+            const tName = el.getAttribute("data-teh");
+            const matched = distSchools.filter((s) => normKey(s.villageName) === normKey(vName));
+            legend.textContent = `📍 ${vName}${tName ? ` (${tName})` : ""} — ${matched.length} विद्यालय`;
+            if (!selectedSubdistrict && tName) {
+              document.getElementById("subdistrictSelect").value = tName;
+              selectedSubdistrict = tName;
+              mapTransform = { scale: 1, tx: 0, ty: 0 };
+              renderSvgMap();
+              renderSchoolsList();
+            }
+          });
+        });
+      }
+
+      function renderSchoolsList() {
+        const mount = document.getElementById("schoolsListMount");
+        const q = String(document.getElementById("schoolSearchInput").value || "").trim().toLowerCase();
+        const distSchools = getSchoolsForCurrentDistrict();
+        let filtered = filterSchoolsForSelection(distSchools);
+        if (q) {
+          filtered = filtered.filter((s) =>
+            s.schoolCode.toLowerCase().includes(q) ||
+            s.schoolName.toLowerCase().includes(q) ||
+            s.villageName.toLowerCase().includes(q) ||
+            s.tahasilName.toLowerCase().includes(q)
+          );
+        }
+        filtered.sort((a, b) => a.schoolName.localeCompare(b.schoolName));
+        document.getElementById("schoolsCountBadge").textContent = filtered.length;
+
+        if (!distSel.value) {
+          mount.innerHTML = `<div class="empty-state">विद्यालय सूची देखने के लिए ऊपर से जिला चुनें।</div>`;
+          return;
+        }
+        if (filtered.length === 0) {
+          mount.innerHTML = `<div class="empty-state">इस चयन के लिए ResultVerification में कोई विद्यालय नहीं मिला।</div>`;
+          return;
+        }
+
+        mount.innerHTML = filtered.slice(0, 180).map((s) => `
+          <div class="vt-school-card" style="margin-bottom:9px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:800;font-size:14px;color:var(--text);">${escapeHtml(s.schoolName)}</div>
+                <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+                  कोड: <strong>${escapeHtml(s.schoolCode)}</strong>
+                  ${s.tahasilName ? ` • तहसील: <strong>${escapeHtml(s.tahasilName)}</strong>` : ""}
+                  ${s.villageName ? ` • गाँव: <span class="badge badge-success">📍 ${escapeHtml(s.villageName)}</span>` : ` • <span class="badge badge-warn">गाँव लिंक नहीं</span>`}
+                </div>
+              </div>
+              <button type="button" class="btn btn-soft btn-sm link-village-btn" data-code="${escapeHtml(s.schoolCode)}">
+                📍 ${s.villageName ? "गाँव/तहसील बदलें" : "गाँव/तहसील जोड़ें"}
+              </button>
+            </div>
+          </div>
+        `).join("");
+
+        mount.querySelectorAll(".link-village-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const code = btn.getAttribute("data-code");
+            const school = distSchools.find((x) => x.schoolCode === code);
+            if (school) openVillageModal(school);
+          });
+        });
+      }
+
+      const modal = document.getElementById("villageLinkModal");
+      function renderModalVillageOptions() {
+        const tehsil = String(document.getElementById("modalTehsilCustom").value || "").trim();
+        const search = String(document.getElementById("modalVillageSearch").value || "").trim().toLowerCase();
+        const pool = loadedDistrictFeatures.filter((f) => !tehsil || normKey(f.tehsilName) === normKey(tehsil));
+        const names = Array.from(new Set(pool.map((f) => f.villageName).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+        document.getElementById("modalVillageCount").textContent = names.length;
+        const shown = search ? names.filter((n) => n.toLowerCase().includes(search)) : names;
+        const box = document.getElementById("modalVillageList");
+        if (shown.length === 0) {
+          box.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted);padding:8px;">इस तहसील के लिए गाँव सूची उपलब्ध नहीं है — पहले '2011 गाँव नक्शा लोड करें' दबाएं या नीचे सीधे नाम लिखें।</div>`;
+          return;
+        }
+        box.innerHTML = shown.slice(0, 120).map((vn) => `
+          <button type="button" class="btn btn-outline btn-sm modal-vil-pick" data-v="${escapeHtml(vn)}" style="width:100%;justify-content:space-between;margin-bottom:5px;min-height:42px;">
+            <span>📍 ${escapeHtml(vn)}</span><span>चुनें →</span>
+          </button>
+        `).join("");
+        box.querySelectorAll(".modal-vil-pick").forEach((b) => {
+          b.addEventListener("click", () => saveSchoolVillageLink(b.getAttribute("data-v")));
+        });
+      }
+
+      function openVillageModal(school) {
+        currentModalSchool = school;
+        document.getElementById("modalSchoolBanner").innerHTML =
+          `<strong>${escapeHtml(school.schoolCode)}</strong> • ${escapeHtml(school.schoolName)}`;
+        const geoTehsils = Array.from(new Set(loadedDistrictFeatures.map((f) => f.tehsilName).filter(Boolean)));
+        const regTehsils = getSchoolsForCurrentDistrict().map((s) => s.tahasilName).filter(Boolean);
+        const allTehsils = Array.from(new Set([...geoTehsils, ...regTehsils, selectedSubdistrict, school.tahasilName].filter(Boolean)))
+          .sort((a, b) => a.localeCompare(b));
+        const tSel = document.getElementById("modalTehsilSelect");
+        tSel.innerHTML = `<option value="">-- तहसील चुनें --</option>` +
+          allTehsils.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+        const initialTehsil = school.tahasilName || selectedSubdistrict || "";
+        tSel.value = allTehsils.includes(initialTehsil) ? initialTehsil : "";
+        document.getElementById("modalTehsilCustom").value = initialTehsil;
+        document.getElementById("modalVillageSearch").value = "";
+        document.getElementById("modalVillageManual").value = school.villageName || "";
+        renderModalVillageOptions();
+        modal.classList.add("open");
+      }
+
+      async function saveSchoolVillageLink(villageName) {
+        const cleanV = String(villageName || "").trim();
+        const cleanT = String(document.getElementById("modalTehsilCustom").value || "").trim();
+        if (!currentModalSchool || !cleanV) return;
+        const canon = normalize7DigitCode(currentModalSchool.schoolCode, distSel.value);
+        const prev = schoolsRegistry[canon] || {};
+        const payload = {
+          ...prev,
+          schoolCode: canon,
+          schoolName: currentModalSchool.schoolName,
+          districtCode: distSel.value || currentModalSchool.districtCode,
+          districtName: RBSE_DISTRICTS[distSel.value] || currentModalSchool.districtName || "",
+          tahasilName: cleanT,
+          villageName: cleanV,
+          updatedBy: `Web:${session.username}`,
+          updatedAt: Date.now()
+        };
+        const btn = document.getElementById("saveManualVillageBtn");
+        btn.disabled = true;
+        try {
+          await rvRtdbPut(`Schools/${canon}`, payload);
+          schoolsRegistry[canon] = payload;
+          modal.classList.remove("open");
+          showToast(`गाँव '${cleanV}'${cleanT ? ` (${cleanT})` : ""} सेव व सिंक हो गया ✓`);
+          renderSchoolsList();
+          renderSvgMap();
+        } catch (err) {
+          showToast(`सिंक त्रुटि: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      // Wire events
+      distSel.addEventListener("change", () => {
+        selectedSubdistrict = "";
+        document.getElementById("subdistrictSelect").innerHTML = `<option value="">सभी उपखंड / तहसील</option>`;
+        loadedDistrictFeatures = [];
+        renderSvgMap();
+        renderSchoolsList();
+        if (distSel.value) downloadDistrict2011Map();
+      });
+
+      document.getElementById("subdistrictSelect").addEventListener("change", (e) => {
+        selectedSubdistrict = e.target.value || "";
+        mapTransform = { scale: 1, tx: 0, ty: 0 };
+        renderSvgMap();
+        renderSchoolsList();
+      });
+      document.getElementById("downloadGeoBtn").addEventListener("click", downloadDistrict2011Map);
+      document.getElementById("refreshSchoolsBtn").addEventListener("click", () => loadSchoolsRegistry(true));
+      document.getElementById("schoolSearchInput").addEventListener("input", renderSchoolsList);
+
+      document.getElementById("modalTehsilSelect").addEventListener("change", (e) => {
+        if (e.target.value) document.getElementById("modalTehsilCustom").value = e.target.value;
+        renderModalVillageOptions();
+      });
+      document.getElementById("modalTehsilCustom").addEventListener("input", renderModalVillageOptions);
+      document.getElementById("modalVillageSearch").addEventListener("input", renderModalVillageOptions);
+      document.getElementById("saveManualVillageBtn").addEventListener("click", () => {
+        saveSchoolVillageLink(document.getElementById("modalVillageManual").value);
+      });
+      document.getElementById("closeVillageModalX").addEventListener("click", () => modal.classList.remove("open"));
+      document.getElementById("closeVillageModalBtn").addEventListener("click", () => modal.classList.remove("open"));
+      // Intentionally non-dismissible on outside click!
+
+      // Pan & Zoom Controls
+      document.getElementById("zoomInBtn").addEventListener("click", () => {
+        mapTransform.scale = Math.min(12, mapTransform.scale * 1.35);
+        applySvgViewportTransform();
+      });
+      document.getElementById("zoomOutBtn").addEventListener("click", () => {
+        mapTransform.scale = Math.max(0.8, mapTransform.scale / 1.35);
+        applySvgViewportTransform();
+      });
+      document.getElementById("zoomResetBtn").addEventListener("click", () => {
+        mapTransform = { scale: 1, tx: 0, ty: 0 };
+        applySvgViewportTransform();
+      });
+      document.getElementById("fullscreenBtn").addEventListener("click", () => {
+        document.getElementById("mapStage").classList.toggle("fullscreen");
+      });
+
+      const svgEl = document.getElementById("villageSvg");
+      let dragging = false, lastPt = null;
+      svgEl.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lastPt = { x: e.clientX, y: e.clientY };
+        svgEl.style.cursor = "grabbing";
+      });
+      window.addEventListener("pointermove", (e) => {
+        if (!dragging || !lastPt) return;
+        const rect = svgEl.getBoundingClientRect();
+        const dx = ((e.clientX - lastPt.x) / Math.max(1, rect.width)) * 1000;
+        const dy = ((e.clientY - lastPt.y) / Math.max(1, rect.height)) * 720;
+        mapTransform.tx += dx;
+        mapTransform.ty += dy;
+        lastPt = { x: e.clientX, y: e.clientY };
+        applySvgViewportTransform();
+      });
+      window.addEventListener("pointerup", () => {
+        dragging = false;
+        lastPt = null;
+        svgEl.style.cursor = "grab";
+      });
+      svgEl.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 0.87;
+        mapTransform.scale = Math.min(14, Math.max(0.8, mapTransform.scale * factor));
+        applySvgViewportTransform();
+      }, { passive: false });
+
+      initAppShell(session, "rbseMap", "RBSE 2011 नक्शा व गाँव", () => loadSchoolsRegistry(true));
+      await loadSchoolsRegistry(false);
+    }
+  </script>
+</body>
+</html>
