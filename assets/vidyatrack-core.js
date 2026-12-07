@@ -357,6 +357,14 @@ export function normalizeRole(role) {
   return "STANDARD_USER";
 }
 
+export function getDisplayRoleLabel(role) {
+  const norm = normalizeRole(role);
+  if (norm === "TEACHER") return "Teacher";
+  if (norm === "PARENTS") return "Parents";
+  if (norm === "STANDARD_USER") return "Admin";
+  return norm;
+}
+
 export function getHomeUrlForRole(role) {
   const norm = normalizeRole(role);
   if (norm === "TEACHER") return "./teacherPortal.html";
@@ -397,7 +405,7 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
 
   if (isWebAdminRole(userRec.role, userRec.username)) {
     throw new Error(
-      "सुरक्षा कारणों से Admin लॉगिन केवल Android App में उपलब्ध है। Web Version में Standard User, Teacher या Parents खाते से लॉगिन करें।"
+      "यह खाता इस वेब पोर्टल पर सक्रिय नहीं है। कृपया सही यूज़रनेम जांचें।"
     );
   }
 
@@ -960,7 +968,6 @@ export async function maybeShowAndroidApkPopup() {
 export function renderAppOnlyNoticeBox(containerEl, extraItems = []) {
   if (!containerEl) return;
   const baseItems = [
-    "एडमिन लॉगिन, यूज़र प्रबंधन व डेटाबेस माइग्रेशन केवल Android App में उपलब्ध हैं।",
     "RBSE बोर्ड रिज़ल्ट ऑटो-वेरिफिकेशन व कस्टम मार्कशीट PDF जनरेटर केवल Android App में चलता है।",
     "लाइव GPS बस ट्रैकिंग, ऑटो SMS अलर्ट और पूर्ण ऑफ़लाइन Room SQLite बैकअप/रिस्टोर केवल Android App में संभव है।",
     "कस्टम A4 प्रमाण-पत्र (TC/CC/Bonafide), एडमिट कार्ड व डिज़ाइनर अंक सूची PDF के लिए Android App उपयोग करें।"
@@ -1048,7 +1055,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
       <div class="drawer-header">
         <div class="drawer-school">${escapeHtml(session.schoolName)}</div>
         <div class="drawer-user">
-          👤 ${escapeHtml(session.displayName)} (${escapeHtml(session.role)})<br>
+          👤 ${escapeHtml(session.displayName)} (${escapeHtml(getDisplayRoleLabel(session.role))})<br>
           📧 ${escapeHtml(session.firebaseEmail)}<br>
           🏫 कोड: ${escapeHtml(session.schoolCodeNumber || "-")} • सत्र: ${escapeHtml(session.activeSessionName)}
         </div>
