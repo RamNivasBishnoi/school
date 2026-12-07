@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="VidyaTrack">
+  <meta name="theme-color" content="#1a4d8f">
+  <title>VidyaTrack Web — लॉगिन</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <main class="login-shell">
+    <div class="login-card">
+      <div class="brand-crest">🏫</div>
+      <h1 style="text-align:center;margin:0;font-size:21px;color:#123666;">VidyaTrack Web Portal</h1>
+      <p style="text-align:center;margin:4px 0 0 0;font-size:13px;color:#475569;">
+        iPhone, iPad व ब्राउज़र के लिए ऑनलाइन स्कूल पोर्टल
+      </p>
+
+      <div class="step-pills">
+        <div class="step-pill active" id="pillStep1">1. Email / Google</div>
+        <div class="step-pill" id="pillStep2">2. स्कूल यूज़र लॉगिन</div>
+      </div>
+
+      <div id="statusMsg"></div>
+
+      <!-- STEP 1: Firebase Email / Google Authentication -->
+      <section id="step1Section">
+        <button type="button" class="btn btn-outline btn-block" id="googleSignInBtn" style="margin-bottom:10px;">
+          🔵 Google से साइन-इन करें (Google Sign-In)
+        </button>
+
+        <div class="divider-text">या ईमेल व पासवर्ड से साइन-इन करें (iPhone के लिए सर्वोत्तम)</div>
+
+        <form id="emailAuthForm" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="form-group">
+            <label for="fbEmail">ईमेल पता (Email)</label>
+            <input type="email" id="fbEmail" required autocomplete="email" placeholder="example@gmail.com">
+          </div>
+          <div class="form-group">
+            <label for="fbPass">पासवर्ड (Password)</label>
+            <input type="password" id="fbPass" required autocomplete="current-password" placeholder="कम से कम 6 अक्षर">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="emailLoginBtn">ईमेल से साइन-इन करें</button>
+          <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
+            <button type="button" class="btn btn-soft btn-sm" id="emailSignUpBtn" style="flex:1;">नया ईमेल खाता बनाएं</button>
+            <button type="button" class="btn btn-soft btn-sm" id="emailResetBtn" style="flex:1;">पासवर्ड रीसेट</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- STEP 2: VidyaTrack Username & Password Login -->
+      <section id="step2Section" style="display:none;">
+        <div class="alert-box alert-success" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong>✅ क्लाउड साइन-इन सफल</strong><br>
+            <span id="signedInEmailText" style="font-size:12.5px;"></span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="changeCloudAuthBtn">ईमेल बदलें</button>
+        </div>
+
+        <form id="schoolLoginForm" style="display:flex;flex-direction:column;gap:11px;">
+          <div class="form-group">
+            <label for="vtUsername">यूज़रनेम (Admin / Teacher Code / Parent Mobile)</label>
+            <input type="text" id="vtUsername" required autocomplete="username" placeholder="जैसे: userone, TCH101 या अभिभावक मोबाइल">
+          </div>
+          <div class="form-group">
+            <label for="vtPassword">स्कूल पासवर्ड</label>
+            <input type="password" id="vtPassword" required autocomplete="current-password" placeholder="अपना स्कूल पासवर्ड दर्ज करें">
+          </div>
+          <div class="form-group" id="schoolSelectGroup" style="display:none;">
+            <label for="vtSchoolCode">विद्यालय चुनें (Multiple Schools)</label>
+            <select id="vtSchoolCode"></select>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" id="schoolLoginBtn">पोर्टल में प्रवेश करें →</button>
+        </form>
+
+        <div class="alert-box alert-info" style="margin-top:12px;margin-bottom:0;font-size:12.5px;">
+          <strong>नोट:</strong> Web Version में <strong>Admin, Teacher और Parents</strong> लॉगिन कर सकते हैं।
+        </div>
+      </section>
+
+      <div class="divider-text">सीधा बोर्ड रिज़ल्ट देखें (लॉगिन के बिना भी)</div>
+      <a id="directBoardLink" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-block">
+        🌐 RBSE बोर्ड रिज़ल्ट वेब पेज खोलें ↗
+      </a>
+
+      <div id="iosTipBox" style="display:none;margin-top:12px;" class="alert-box alert-info">
+        <strong>🍎 iPhone टिप:</strong> Safari में नीचे <strong>Share (⬆️) → Add to Home Screen</strong> चुनें ताकि यह Web Portal ऐप आइकन की तरह सीधे खुले।
+      </div>
+
+      <div id="loginAppOnlyNotice"></div>
+    </div>
+  </main>
+
+  <script type="module">
+    import {
+      auth,
+      waitForFirebaseUser,
+      firebaseEmailSignIn,
+      firebaseEmailSignUp,
+      firebaseResetPassword,
+      firebaseGoogleSignIn,
+      checkGoogleRedirectResult,
+      authenticateSchoolUser,
+      getWebSession,
+      getHomeUrlForRole,
+      fullLogout,
+      maybeShowAndroidApkPopup,
+      renderAppOnlyNoticeBox,
+      isIosDevice,
+      isStandaloneInstalled,
+      escapeHtml,
+      BOARD_RESULTS_URL
+    } from "./assets/vidyatrack-core.js";
+
+    const statusEl = document.getElementById("statusMsg");
+    const step1El = document.getElementById("step1Section");
+    const step2El = document.getElementById("step2Section");
+    const pill1 = document.getElementById("pillStep1");
+    const pill2 = document.getElementById("pillStep2");
+    const emailTextEl = document.getElementById("signedInEmailText");
+    const schoolSelectGroup = document.getElementById("schoolSelectGroup");
+    const schoolSelect = document.getElementById("vtSchoolCode");
+
+    document.getElementById("directBoardLink").href = BOARD_RESULTS_URL;
+    renderAppOnlyNoticeBox(document.getElementById("loginAppOnlyNotice"));
+
+    if (isIosDevice() && !isStandaloneInstalled()) {
+      document.getElementById("iosTipBox").style.display = "block";
+    }
+
+    function showStatus(msg, type = "info") {
+      if (!msg) { statusEl.innerHTML = ""; return; }
+      statusEl.innerHTML = `<div class="alert-box alert-${type}">${msg}</div>`;
+    }
+
+    function showFriendlyFirebaseError(err) {
+      const code = err?.code || "";
+      if (code === "auth/unauthorized-domain") {
+        showStatus(
+          `<strong>डोमेन अधिकृत नहीं है (unauthorized-domain):</strong><br>
+          कृपया Firebase Console → Authentication → Settings → <strong>Authorized domains</strong> में अपना
+          <code>${escapeHtml(window.location.hostname)}</code> डोमेन जोड़ें।<br>
+          (ईमेल/पासवर्ड साइन-इन के बाद भी यही डोमेन सूची लागू होती है।)`,
+          "danger"
+        );
+        return;
+      }
+      if (code === "auth/popup-closed-by-user") {
+        showStatus("Google साइन-इन पॉपअप बंद हो गया। iPhone Safari पर यदि पॉपअप न खुले तो ऊपर दिया ईमेल/पासवर्ड विकल्प उपयोग करें।", "warn");
+        return;
+      }
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+        showStatus("ईमेल या पासवर्ड गलत है। यदि आप पहली बार इस ईमेल से लॉगिन कर रहे हैं, तो 'नया ईमेल खाता बनाएं' दबाएं।", "danger");
+        return;
+      }
+      showStatus(escapeHtml(err?.message || "लॉगिन में त्रुटि आई। कृपया पुनः प्रयास करें।"), "danger");
+    }
+
+    function switchToStep(stepNum, fbUser = null) {
+      if (stepNum === 2 && fbUser) {
+        step1El.style.display = "none";
+        step2El.style.display = "block";
+        pill1.className = "step-pill done";
+        pill2.className = "step-pill active";
+        emailTextEl.textContent = fbUser.email || fbUser.displayName || "Authenticated";
+      } else {
+        step1El.style.display = "block";
+        step2El.style.display = "none";
+        pill1.className = "step-pill active";
+        pill2.className = "step-pill";
+      }
+    }
+
+    // Boot: handle Google redirect result + existing session check
+    (async () => {
+      maybeShowAndroidApkPopup();
+      try {
+        await checkGoogleRedirectResult();
+      } catch (err) {
+        showFriendlyFirebaseError(err);
+      }
+
+      const fbUser = await waitForFirebaseUser();
+      const existingSession = getWebSession();
+      if (fbUser && existingSession) {
+        window.location.href = getHomeUrlForRole(existingSession.role);
+        return;
+      }
+      if (fbUser) {
+        switchToStep(2, fbUser);
+      } else {
+        switchToStep(1);
+      }
+    })();
+
+    // Google Sign-In
+    document.getElementById("googleSignInBtn").addEventListener("click", async () => {
+      showStatus("Google साइन-इन खुल रहा है...", "info");
+      try {
+        const res = await firebaseGoogleSignIn();
+        if (res?.user) {
+          showStatus("", "info");
+          switchToStep(2, res.user);
+        }
+      } catch (err) {
+        showFriendlyFirebaseError(err);
+      }
+    });
+
+    // Email Sign-In
+    document.getElementById("emailAuthForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("fbEmail").value.trim();
+      const pass = document.getElementById("fbPass").value;
+      const btn = document.getElementById("emailLoginBtn");
+      btn.disabled = true;
+      showStatus("ईमेल सत्यापित हो रहा है...", "info");
+      try {
+        const res = await firebaseEmailSignIn(email, pass);
+        showStatus("", "info");
+        switchToStep(2, res.user);
+      } catch (err) {
+        showFriendlyFirebaseError(err);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Email Sign-Up
+    document.getElementById("emailSignUpBtn").addEventListener("click", async () => {
+      const email = document.getElementById("fbEmail").value.trim();
+      const pass = document.getElementById("fbPass").value;
+      if (!email || pass.length < 6) {
+        showStatus("नया खाता बनाने के लिए सही ईमेल और कम से कम 6 अक्षरों का पासवर्ड लिखें।", "warn");
+        return;
+      }
+      showStatus("नया ईमेल खाता बन रहा है...", "info");
+      try {
+        const res = await firebaseEmailSignUp(email, pass);
+        showStatus("ईमेल खाता सफलतापूर्वक बन गया! अब Step 2 में स्कूल यूज़रनेम/पासवर्ड दर्ज करें।", "success");
+        switchToStep(2, res.user);
+      } catch (err) {
+        showFriendlyFirebaseError(err);
+      }
+    });
+
+    // Password Reset
+    document.getElementById("emailResetBtn").addEventListener("click", async () => {
+      const email = document.getElementById("fbEmail").value.trim();
+      if (!email) {
+        showStatus("पासवर्ड रीसेट के लिए पहले ऊपर ईमेल लिखें।", "warn");
+        return;
+      }
+      try {
+        await firebaseResetPassword(email);
+        showStatus("पासवर्ड रीसेट लिंक आपके ईमेल पर भेज दिया गया है।", "success");
+      } catch (err) {
+        showFriendlyFirebaseError(err);
+      }
+    });
+
+    // Change Cloud Auth
+    document.getElementById("changeCloudAuthBtn").addEventListener("click", async () => {
+      await fullLogout();
+    });
+
+    // Step 2: School Username & Password Login
+    document.getElementById("schoolLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const username = document.getElementById("vtUsername").value.trim();
+      const password = document.getElementById("vtPassword").value.trim();
+      const chosenSchool = schoolSelectGroup.style.display !== "none" ? schoolSelect.value : "";
+      const btn = document.getElementById("schoolLoginBtn");
+      btn.disabled = true;
+      showStatus("स्कूल खाते की जांच हो रही है...", "info");
+      try {
+        const result = await authenticateSchoolUser(username, password, chosenSchool);
+        if (result.needsSchoolSelection) {
+          schoolSelect.innerHTML = result.choices
+            .map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.schoolName)} (कोड: ${escapeHtml(c.code)})</option>`)
+            .join("");
+          schoolSelectGroup.style.display = "block";
+          showStatus("इस खाते से एक से अधिक विद्यालय जुड़े हैं — कृपया विद्यालय चुनकर दोबारा प्रवेश दबाएं।", "info");
+          return;
+        }
+        window.location.href = getHomeUrlForRole(result.session.role);
+      } catch (err) {
+        showStatus(escapeHtml(err?.message || "लॉगिन विफल रहा।"), "danger");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
