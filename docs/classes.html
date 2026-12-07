@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>कक्षाएं व विषय — VidyaTrack Web</title>
+</head>
+<body>
+  <main class="page-container">
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">कुल कक्षाएं</div>
+        <div class="kpi-value" id="kpiTotalClasses">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">कुल विषय</div>
+        <div class="kpi-value" id="kpiTotalSubjects">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">सक्रिय छात्र / छात्रा</div>
+        <div class="kpi-value" id="kpiGenderSplit">--</div>
+        <div class="kpi-sub">Boys / Girls</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">
+        <span>🏫 सभी कक्षाओं का विवरण</span>
+      </div>
+      <div id="classesMount" class="loader-wrap">कक्षाएं लोड हो रही हैं...</div>
+    </section>
+
+    <div id="appOnlyMount"></div>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      renderAppOnlyNoticeBox,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
+    if (session) {
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
+        "नई कक्षा बनाना, सेक्शन प्रमोट करना, परीक्षा अंक सूची डिज़ाइनर PDF व स्ट्रीम सेटअप केवल Android App में उपलब्ध हैं।"
+      ]);
+
+      const loadClasses = async (force = false) => {
+        try {
+          const [classes, students, teachers, subjects] = await Promise.all([
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchSchoolEntity(session, "students", force).catch(() => []),
+            fetchSchoolEntity(session, "teachers", force).catch(() => []),
+            fetchSchoolEntity(session, "subjects", force).catch(() => [])
+          ]);
+
+          const activeStu = students.filter((s) => s.isActive !== false);
+          const boys = activeStu.filter((s) => String(s.gender || "").toLowerCase().startsWith("b") || String(s.gender || "").toLowerCase() === "male").length;
+          const girls = activeStu.length - boys;
+
+          document.getElementById("kpiTotalClasses").textContent = classes.length;
+          document.getElementById("kpiTotalSubjects").textContent = subjects.length;
+          document.getElementById("kpiGenderSplit").textContent = `${boys} / ${girls}`;
+
+          const teacherMap = new Map(teachers.map((t) => [Number(t.id), t.fullName || t.name || `Teacher ${t.id}`]));
+          const sorted = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+
+          const mount = document.getElementById("classesMount");
+          if (sorted.length === 0) {
+            mount.innerHTML = `<div class="empty-state">कोई कक्षा रिकॉर्ड नहीं मिला।</div>`;
+            return;
+          }
+
+          mount.innerHTML = sorted.map((c) => {
+            const cid = Number(c.id);
+            const cStu = activeStu.filter((s) => Number(s.classId) === cid);
+            const cBoys = cStu.filter((s) => String(s.gender || "").toLowerCase().startsWith("b") || String(s.gender || "").toLowerCase() === "male").length;
+            const cGirls = cStu.length - cBoys;
+            const cSubj = subjects.filter((sb) => Number(sb.classId) === cid);
+            const ctName = c.classTeacherName || (Number(c.classTeacherId) > 0 ? teacherMap.get(Number(c.classTeacherId)) : "") || "निर्धारित नहीं";
+
+            return `
+              <div class="card" style="background:var(--surface-alt);margin-bottom:10px;">
+                <div class="card-title" style="margin-bottom:6px;">
+                  <span>📘 ${escapeHtml(c.className || `Class ${cid}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}${c.stream && c.stream !== "General" ? ` • ${escapeHtml(c.stream)}` : ""}</span>
+                  <span class="badge badge-primary">${cStu.length} विद्यार्थी</span>
+                </div>
+                <div style="font-size:13px;color:var(--text-muted);margin-bottom:8px;">
+                  <strong>कक्षाध्यापक:</strong> ${escapeHtml(ctName)} &nbsp;|&nbsp;
+                  <strong>छात्र/छात्रा:</strong> ${cBoys} / ${cGirls}
+                  ${Number(c.classFee || 0) > 0 ? ` &nbsp;|&nbsp; <strong>कक्षा फीस:</strong> ₹${Number(c.classFee).toLocaleString("en-IN")}` : ""}
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+                  ${cSubj.length === 0
+                    ? `<span style="font-size:12px;color:var(--text-muted);">कोई विषय नहीं जुड़ा</span>`
+                    : cSubj.map((sb) => `<span class="badge badge-success">${escapeHtml(sb.subjectName)}</span>`).join("")}
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <a href="./students.html?classId=${cid}" class="btn btn-primary btn-sm">🎓 विद्यार्थी देखें</a>
+                  <a href="./attendance.html?classId=${cid}" class="btn btn-soft btn-sm">✅ उपस्थिति</a>
+                  <a href="./homework.html?classId=${cid}" class="btn btn-soft btn-sm">📚 गृहकार्य</a>
+                </div>
+              </div>
+            `;
+          }).join("");
+        } catch (err) {
+          document.getElementById("classesMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      initAppShell(session, "classes", "कक्षाएं व विषय", () => loadClasses(true));
+      await loadClasses(false);
+    }
+  </script>
+</body>
+</html>
