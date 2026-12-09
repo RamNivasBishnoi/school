@@ -9,22 +9,128 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
   <title>उपस्थिति — VidyaTrack Web</title>
+  <style>
+    .att-subtabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .att-self-card {
+      border: 1.5px solid #93c5fd;
+      background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+    }
+    .att-monthly-table th,
+    .att-monthly-table td {
+      padding: 5px 4px;
+      text-align: center;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+    .att-monthly-table td.name-col,
+    .att-monthly-table th.name-col {
+      text-align: left;
+      padding: 6px 8px;
+      position: sticky;
+      left: 0;
+      background: #ffffff;
+      z-index: 2;
+      min-width: 140px;
+      border-right: 1px solid var(--border);
+    }
+    .att-monthly-table th.name-col {
+      background: #f1f5f9;
+      z-index: 3;
+    }
+    .att-cell-p { color: #065f46; background: #ecfdf5; font-weight: 800; }
+    .att-cell-a { color: #991b1b; background: #fef2f2; font-weight: 800; }
+    .att-cell-l { color: #1d4ed8; background: #eff6ff; font-weight: 800; }
+    .att-cell-s { color: #92400e; background: #fffbeb; font-weight: 700; }
+    .att-cell-h { color: #6d28d9; background: #f5f3ff; font-weight: 700; }
+  </style>
 </head>
 <body>
   <main class="page-container">
-    <section class="card">
-      <div class="card-title">
-        <span>✅ विद्यार्थी उपस्थिति</span>
-        <span class="badge badge-primary" id="summaryBadge">0 / 0 उपस्थित</span>
-      </div>
-      <div class="toolbar">
-        <input type="date" id="attDate" style="width:auto;min-width:155px;" />
-        <select id="classSelect" style="flex:1 1 180px;"></select>
-        <button type="button" class="btn btn-soft btn-sm" id="markAllPresentBtn">✓ सभी उपस्थित</button>
-        <button type="button" class="btn btn-primary btn-sm" id="saveAttBtn">💾 उपस्थिति सहेजें</button>
-      </div>
-      <div id="attTableMount" class="loader-wrap">डेटा लोड हो रहा है...</div>
-    </section>
+    <!-- Top Primary Tabs: Attendance Entry vs Reports -->
+    <div class="vt-tabs" style="margin-bottom:12px;">
+      <button type="button" class="vt-tab active" id="tabEntryBtn">✅ उपस्थिति दर्ज करें</button>
+      <button type="button" class="vt-tab" id="tabReportBtn">📊 रिपोर्ट (दैनिक व मासिक)</button>
+    </div>
+
+    <!-- ===================== TAB 1: ATTENDANCE ENTRY ===================== -->
+    <div id="entryTabPane">
+      <!-- Teacher Own Self Attendance Card (Shown ONLY for TEACHER role) -->
+      <section class="card att-self-card" id="teacherSelfAttCard" style="display:none;">
+        <div class="card-title">
+          <span>👩‍🏫 मेरी स्वयं की उपस्थिति</span>
+          <span class="badge badge-primary" id="selfAttStatusBadge">लंबित</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+          <div style="font-size:13px;color:var(--text);">
+            <strong id="selfTeacherNameLbl">अध्यापक</strong>
+            <div style="font-size:12px;color:var(--text-muted);" id="selfAttDateHint">चयनित दिनांक के लिए अपनी उपस्थिति दर्ज करें</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-st="PRESENT">✓ उपस्थित (P)</button>
+            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-st="ABSENT">✗ अनुपस्थित (A)</button>
+            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-st="LEAVE">🗓️ अवकाश (L)</button>
+            <button type="button" class="btn btn-primary btn-sm" id="saveSelfAttBtn" disabled>💾 मेरी हाजिरी सहेजें</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Main Attendance Entry Card -->
+      <section class="card">
+        <div class="card-title">
+          <span id="entryCardHeading">✅ विद्यार्थी उपस्थिति</span>
+          <span class="badge badge-primary" id="summaryBadge">0 / 0 उपस्थित</span>
+        </div>
+
+        <!-- Standard User Sub-Switcher: Students vs Teachers -->
+        <div class="att-subtabs" id="stdEntryModeRow" style="display:none;">
+          <button type="button" class="btn btn-primary btn-sm" id="modeStudentBtn">🎓 विद्यार्थी उपस्थिति</button>
+          <button type="button" class="btn btn-outline btn-sm" id="modeTeacherBtn">👩‍🏫 अध्यापक उपस्थिति</button>
+        </div>
+
+        <div class="toolbar">
+          <input type="date" id="attDate" style="width:auto;min-width:155px;" />
+          <select id="classSelect" style="flex:1 1 180px;"></select>
+          <button type="button" class="btn btn-soft btn-sm" id="markAllPresentBtn">✓ सभी उपस्थित</button>
+          <button type="button" class="btn btn-primary btn-sm" id="saveAttBtn">💾 उपस्थिति सहेजें</button>
+        </div>
+        <div id="attTableMount" class="loader-wrap">डेटा लोड हो रहा है...</div>
+      </section>
+    </div>
+
+    <!-- ===================== TAB 2: REPORTS (DAILY & MONTHLY) ===================== -->
+    <div id="reportTabPane" style="display:none;">
+      <section class="card">
+        <div class="card-title">
+          <span>📊 उपस्थिति रिपोर्ट</span>
+          <button type="button" class="btn btn-accent btn-sm" id="exportReportPdfBtn">🖨️ PDF तैयार करें</button>
+        </div>
+
+        <div class="att-subtabs">
+          <button type="button" class="btn btn-primary btn-sm" id="repModeDailyBtn">📅 दैनिक उपस्थिति</button>
+          <button type="button" class="btn btn-outline btn-sm" id="repModeMonthlyBtn">🗓️ मासिक सारणी</button>
+        </div>
+
+        <!-- Daily Report Toolbar -->
+        <div class="toolbar" id="dailyReportToolbar">
+          <input type="date" id="repDailyDate" style="width:auto;min-width:155px;" />
+          <select id="repDailyScope" style="flex:1 1 200px;"></select>
+        </div>
+
+        <!-- Monthly Register Toolbar -->
+        <div class="toolbar" id="monthlyReportToolbar" style="display:none;">
+          <input type="month" id="repMonthPicker" style="width:auto;min-width:165px;" />
+          <select id="repMonthlyScope" style="flex:1 1 210px;"></select>
+        </div>
+
+        <div id="reportSummaryKpis" class="kpi-grid" style="margin-bottom:12px;"></div>
+        <div id="reportTableMount" class="loader-wrap">रिपोर्ट तैयार हो रही है...</div>
+      </section>
+    </div>
 
     <div id="appOnlyMount"></div>
   </main>
@@ -36,6 +142,8 @@
       fetchSchoolEntity,
       allocateNextEntityId,
       saveStudentAttendanceItem,
+      saveTeacherAttendanceItem,
+      openBrandedPrintDocument,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
       logWebActivity,
@@ -46,7 +154,7 @@
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "मासिक उपस्थिति रजिस्टर PDF, ऑटो अनुपस्थिति SMS व बायोमेट्रिक/GPS अध्यापक हाजिरी केवल Android App में उपलब्ध है।"
+        "ऑटो अनुपस्थिति SMS व बायोमेट्रिक/GPS आधारित लाइव लोकेशन हाजिरी केवल Android App में उपलब्ध है।"
       ]);
 
       const getLocalIsoDate = (d = new Date()) => {
@@ -55,41 +163,230 @@
         const day = String(d.getDate()).padStart(2, "0");
         return `${y}-${m}-${day}`;
       };
+
+      const toIsoDate = (raw) => {
+        const s = String(raw || "").trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+        const m = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
+        if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+        return "";
+      };
+
+      const formatDisplayDate = (iso) => {
+        const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "");
+      };
+
+      const normalizeStatus = (rec) => {
+        if (!rec) return "";
+        const rawSt = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
+        if (rawSt === "PRESENT" || rawSt === "P") return "PRESENT";
+        if (rawSt === "ABSENT" || rawSt === "A") return "ABSENT";
+        if (rawSt === "LEAVE" || rawSt === "L") return "LEAVE";
+        return "";
+      };
+
+      const shortStatusCode = (st) => {
+        if (st === "PRESENT") return "P";
+        if (st === "ABSENT") return "A";
+        if (st === "LEAVE") return "L";
+        return "-";
+      };
+
+      const hindiStatusLabel = (st) => {
+        if (st === "PRESENT") return "उपस्थित (P)";
+        if (st === "ABSENT") return "अनुपस्थित (A)";
+        if (st === "LEAVE") return "अवकाश (L)";
+        return "लंबित";
+      };
+
+      // Tag remarks cleanly with "web" or "web self" while keeping any pre-existing note intact
+      const buildWebRemarks = (existingRemarks, isSelfTeacher = false) => {
+        const tag = isSelfTeacher ? "web self" : "web";
+        const raw = String(existingRemarks || "").trim();
+        if (!raw) return tag;
+        if (isSelfTeacher) {
+          if (/\bweb\s+self\b/i.test(raw)) return raw;
+          if (/^web$/i.test(raw)) return "web self";
+          return `${raw} | web self`;
+        }
+        if (/\bweb\b/i.test(raw)) return raw;
+        return `${raw} | web`;
+      };
+
+      const todayIso = getLocalIsoDate();
       const dateInput = document.getElementById("attDate");
-      dateInput.value = getLocalIsoDate();
+      const repDailyDate = document.getElementById("repDailyDate");
+      const repMonthPicker = document.getElementById("repMonthPicker");
+      dateInput.value = todayIso;
+      repDailyDate.value = todayIso;
+      repMonthPicker.value = todayIso.slice(0, 7);
 
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
 
+      let activeTopTab = "ENTRY"; // ENTRY | REPORT
+      let entryMode = "STUDENT";  // STUDENT | TEACHER (STANDARD_USER only)
+      let reportMode = "DAILY";   // DAILY | MONTHLY
+
       let classesList = [];
+      let allClassesList = [];
       let studentsList = [];
+      let teachersList = [];
       let attendanceList = [];
-      // Map studentId -> { status, remarks, origStatus, origRemarks, existingRecord }
+      let holidaysList = [];
+      let myTeacherRecord = null;
+
+      // Map targetId -> { status, origStatus, existingRecord }
       const draftMap = new Map();
+      // Teacher self attendance draft
+      let selfDraft = { status: "", origStatus: "", existingRecord: null };
+      // Latest report HTML snapshot for PDF print
+      let latestReportPrint = { title: "उपस्थिति रिपोर्ट", subtitle: "", bodyHtml: "", landscape: false };
 
       const normalizeDateMatches = (rawDate, isoDate) => {
-        const s = String(rawDate || "").trim();
-        if (s.slice(0, 10) === isoDate) return true;
-        const [y, m, d] = isoDate.split("-");
-        if (s === `${d}/${m}/${y}` || s === `${d}-${m}-${y}`) return true;
-        return false;
+        const norm = toIsoDate(rawDate);
+        if (norm) return norm === isoDate;
+        return String(rawDate || "").trim().slice(0, 10) === isoDate;
       };
 
-      const isEntryDirty = (entry) => {
-        if (!entry || !entry.status) return false;
-        const stChanged = entry.status !== entry.origStatus;
-        const remChanged = (entry.remarks || "").trim() !== (entry.origRemarks || "").trim();
-        return stChanged || remChanged;
+      const buildHolidaySet = () => {
+        const set = new Set();
+        holidaysList.forEach((h) => {
+          const start = toIsoDate(h.startDate || h.date);
+          const end = toIsoDate(h.endDate || h.startDate || h.date);
+          if (!start) return;
+          const d = new Date(`${start}T00:00:00`);
+          const dEnd = end ? new Date(`${end}T00:00:00`) : d;
+          for (let cur = new Date(d), guard = 0; cur <= dEnd && guard < 120; cur.setDate(cur.getDate() + 1), guard++) {
+            set.add(getLocalIsoDate(cur));
+          }
+        });
+        return set;
       };
 
       const getDirtyEntries = () => {
         const dirty = [];
-        for (const [sid, entry] of draftMap.entries()) {
-          if (isEntryDirty(entry)) dirty.push([sid, entry]);
+        for (const [tid, entry] of draftMap.entries()) {
+          if (entry && entry.status && entry.status !== entry.origStatus) {
+            dirty.push([tid, entry]);
+          }
         }
         return dirty;
       };
 
+      // ================= TEACHER SELF ATTENDANCE =================
+      const renderTeacherSelfCard = () => {
+        const card = document.getElementById("teacherSelfAttCard");
+        if (session.role !== "TEACHER" || !myTeacherRecord) {
+          card.style.display = "none";
+          return;
+        }
+        card.style.display = "";
+        const isoDate = dateInput.value;
+        const myId = Number(myTeacherRecord.id);
+        const existing = attendanceList.find((a) =>
+          String(a.targetType || "").toUpperCase() === "TEACHER" &&
+          Number(a.targetId) === myId &&
+          normalizeDateMatches(a.date, isoDate)
+        ) || null;
+
+        const savedSt = normalizeStatus(existing);
+        selfDraft = { status: savedSt, origStatus: savedSt, existingRecord: existing };
+
+        document.getElementById("selfTeacherNameLbl").textContent =
+          `${myTeacherRecord.fullName || myTeacherRecord.name || session.displayName}${myTeacherRecord.employeeCode ? ` (${myTeacherRecord.employeeCode})` : ""}`;
+        document.getElementById("selfAttDateHint").textContent =
+          `दिनांक: ${formatDisplayDate(isoDate)}${existing?.remarks ? ` • ${existing.remarks}` : ""}`;
+
+        updateTeacherSelfUi();
+      };
+
+      const updateTeacherSelfUi = () => {
+        const badge = document.getElementById("selfAttStatusBadge");
+        const st = selfDraft.status;
+        badge.textContent = hindiStatusLabel(st);
+        badge.className = "badge " + (
+          st === "PRESENT" ? "badge-success"
+            : st === "ABSENT" ? "badge-danger"
+              : st === "LEAVE" ? "badge-primary"
+                : "badge-warn"
+        );
+
+        document.querySelectorAll(".self-att-btn").forEach((b) => {
+          const bst = b.getAttribute("data-st");
+          b.className = "btn btn-sm self-att-btn " + (
+            bst === st
+              ? (st === "PRESENT" ? "btn-accent" : st === "ABSENT" ? "btn-danger" : "btn-primary")
+              : "btn-outline"
+          );
+        });
+
+        const saveBtn = document.getElementById("saveSelfAttBtn");
+        const isDirty = Boolean(selfDraft.status && selfDraft.status !== selfDraft.origStatus);
+        saveBtn.disabled = !isDirty;
+        saveBtn.textContent = isDirty ? "💾 मेरी हाजिरी सहेजें" : (selfDraft.origStatus ? "✓ सहेजा गया" : "💾 मेरी हाजिरी सहेजें");
+      };
+
+      document.querySelectorAll(".self-att-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selfDraft.status = btn.getAttribute("data-st") || "";
+          updateTeacherSelfUi();
+        });
+      });
+
+      document.getElementById("saveSelfAttBtn").addEventListener("click", async () => {
+        if (!myTeacherRecord || !selfDraft.status || selfDraft.status === selfDraft.origStatus) return;
+        const btn = document.getElementById("saveSelfAttBtn");
+        const isoDate = dateInput.value;
+        const myId = Number(myTeacherRecord.id);
+        btn.disabled = true;
+        btn.textContent = "सहेजा जा रहा है...";
+        try {
+          const targetRecId = selfDraft.existingRecord?.id
+            ? Number(selfDraft.existingRecord.id)
+            : await allocateNextEntityId(session, "maxAttendanceId", attendanceList);
+
+          const payload = {
+            id: targetRecId,
+            date: selfDraft.existingRecord?.date || isoDate,
+            sessionId: Number(session.activeSessionId || 1),
+            currentSessionId: Number(session.activeSessionId || 1),
+            targetType: "TEACHER",
+            targetId: myId,
+            classId: -1,
+            meeting1Status: selfDraft.status,
+            meeting2Status: selfDraft.status,
+            remarks: buildWebRemarks(selfDraft.existingRecord?.remarks || "", true),
+            updatedAt: Date.now()
+          };
+
+          await saveTeacherAttendanceItem(session, payload);
+          const idx = attendanceList.findIndex((x) =>
+            String(x.targetType || "").toUpperCase() === "TEACHER" &&
+            Number(x.targetId) === myId &&
+            normalizeDateMatches(x.date, isoDate)
+          );
+          if (idx >= 0) attendanceList[idx] = payload;
+          else attendanceList.push(payload);
+
+          selfDraft.existingRecord = payload;
+          selfDraft.origStatus = selfDraft.status;
+          logWebActivity(
+            session,
+            "SAVE_TEACHER_SELF_ATTENDANCE",
+            `अध्यापक ${myTeacherRecord.fullName || session.displayName} ने दिनांक ${isoDate} हेतु स्वयं की उपस्थिति (${selfDraft.status}) सहेजी`,
+            `${isoDate} | web self`
+          ).catch(() => {});
+          renderTeacherSelfCard();
+          showToast("आपकी स्वयं की उपस्थिति सहेजी गई ✓");
+        } catch (err) {
+          showToast(`त्रुटि: ${err.message}`);
+          updateTeacherSelfUi();
+        }
+      });
+
+      // ================= MAIN ENTRY TABLE (STUDENT OR TEACHER) =================
       const updateSummaryAndSaveState = () => {
         let p = 0;
         let savedOrSelected = 0;
@@ -105,107 +402,166 @@
 
         const saveBtn = document.getElementById("saveAttBtn");
         const dirtyCount = getDirtyEntries().length;
-        saveBtn.disabled = classesList.length === 0 || dirtyCount === 0;
+        const noItems = entryMode === "STUDENT" ? classesList.length === 0 : teachersList.length === 0;
+        saveBtn.disabled = noItems || dirtyCount === 0;
         saveBtn.textContent = dirtyCount > 0 ? `💾 उपस्थिति सहेजें (${dirtyCount})` : "💾 उपस्थिति सहेजें";
       };
 
-      const renderClassAttendance = () => {
-        const cid = Number(document.getElementById("classSelect").value || 0);
+      const renderEntryTable = () => {
         const isoDate = dateInput.value;
         draftMap.clear();
-
-        const classStudents = studentsList
-          .filter((s) => Number(s.classId) === cid && s.isActive !== false)
-          .sort((a, b) => {
-            const rA = Number(a.rollNo || 999999);
-            const rB = Number(b.rollNo || 999999);
-            if (rA !== rB) return rA - rB;
-            return String(a.fullName || "").localeCompare(String(b.fullName || ""));
-          });
-
         const mount = document.getElementById("attTableMount");
-        if (!cid || classesList.length === 0) {
-          updateSummaryAndSaveState();
-          mount.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">आप किसी भी कक्षा के कक्षाध्यापक (Class Teacher) के रूप में आवंटित नहीं हैं। विद्यार्थी उपस्थिति केवल संबंधित कक्षाध्यापक या कार्यालय द्वारा लगाई जा सकती है।</div>`;
-          return;
-        }
-        if (classStudents.length === 0) {
-          updateSummaryAndSaveState();
-          mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
-          return;
-        }
+        const clsSel = document.getElementById("classSelect");
+        const headingEl = document.getElementById("entryCardHeading");
 
-        const dateRecs = attendanceList.filter((a) => {
-          const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
-          return isStu && normalizeDateMatches(a.date, isoDate);
-        });
+        if (entryMode === "TEACHER" && session.role === "STANDARD_USER") {
+          headingEl.textContent = "👩‍🏫 अध्यापक उपस्थिति";
+          clsSel.style.display = "none";
 
-        classStudents.forEach((stu) => {
-          const rec = dateRecs.find((a) => Number(a.targetId ?? a.studentId) === Number(stu.id)) || null;
-          let savedStatus = "";
-          if (rec) {
-            const rawSt = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
-            if (rawSt === "PRESENT" || rawSt === "P") savedStatus = "PRESENT";
-            else if (rawSt === "ABSENT" || rawSt === "A") savedStatus = "ABSENT";
-            else if (rawSt === "LEAVE" || rawSt === "L") savedStatus = "LEAVE";
+          const activeTeachers = [...teachersList]
+            .filter((t) => t.isActive !== false)
+            .sort((a, b) => String(a.fullName || a.name || "").localeCompare(String(b.fullName || b.name || "")));
+
+          document.getElementById("markAllPresentBtn").disabled = activeTeachers.length === 0;
+          if (activeTeachers.length === 0) {
+            updateSummaryAndSaveState();
+            mount.innerHTML = `<div class="empty-state">कोई सक्रिय अध्यापक नहीं मिला।</div>`;
+            return;
           }
-          const savedRemarks = rec?.remarks || "";
-          draftMap.set(Number(stu.id), {
-            status: savedStatus,
-            remarks: savedRemarks,
-            origStatus: savedStatus,
-            origRemarks: savedRemarks,
-            existingRecord: rec
-          });
-        });
 
-        mount.innerHTML = `
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>रोल / SR</th>
-                  <th>विद्यार्थी का नाम</th>
-                  <th>स्थिति (P / A / L)</th>
-                  <th>टिप्पणी</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${classStudents.map((stu) => {
-                  const sid = Number(stu.id);
-                  const d = draftMap.get(sid);
-                  return `
-                    <tr data-sid="${sid}">
-                      <td><strong>${escapeHtml(stu.rollNo || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.admissionNo || "")}</small></td>
-                      <td>
-                        <strong>${escapeHtml(stu.fullName || "-")}</strong>
-                        ${!d.origStatus ? `<span class="badge badge-warn" style="margin-left:4px;font-size:10px;">लंबित</span>` : ""}
-                        <br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small>
-                      </td>
-                      <td>
-                        <div style="display:flex;gap:5px;flex-wrap:nowrap;">
-                          <button type="button" class="btn btn-sm att-btn ${d.status === "PRESENT" ? "btn-accent" : "btn-outline"}" data-sid="${sid}" data-st="PRESENT">P</button>
-                          <button type="button" class="btn btn-sm att-btn ${d.status === "ABSENT" ? "btn-danger" : "btn-outline"}" data-sid="${sid}" data-st="ABSENT">A</button>
-                          <button type="button" class="btn btn-sm att-btn ${d.status === "LEAVE" ? "btn-primary" : "btn-outline"}" data-sid="${sid}" data-st="LEAVE">L</button>
-                        </div>
-                      </td>
-                      <td><input type="text" class="att-rem-inp" data-sid="${sid}" value="${escapeHtml(d.remarks)}" placeholder="वैकल्पिक" style="min-height:36px;padding:6px 8px;min-width:110px;" /></td>
-                    </tr>
-                  `;
-                }).join("")}
-              </tbody>
-            </table>
-          </div>
-        `;
+          const dateRecs = attendanceList.filter((a) =>
+            String(a.targetType || "").toUpperCase() === "TEACHER" && normalizeDateMatches(a.date, isoDate)
+          );
+
+          activeTeachers.forEach((t) => {
+            const tid = Number(t.id);
+            const rec = dateRecs.find((a) => Number(a.targetId) === tid) || null;
+            const savedStatus = normalizeStatus(rec);
+            draftMap.set(tid, { status: savedStatus, origStatus: savedStatus, existingRecord: rec });
+          });
+
+          mount.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>कोड</th>
+                    <th>अध्यापक का नाम</th>
+                    <th>स्थिति (P / A / L)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${activeTeachers.map((t) => {
+                    const tid = Number(t.id);
+                    const d = draftMap.get(tid);
+                    return `
+                      <tr data-tid="${tid}">
+                        <td><strong>${escapeHtml(t.employeeCode || `#${tid}`)}</strong></td>
+                        <td>
+                          <strong>${escapeHtml(t.fullName || t.name || "-")}</strong>
+                          ${!d.origStatus ? `<span class="badge badge-warn" style="margin-left:4px;font-size:10px;">लंबित</span>` : ""}
+                          <br><small style="color:var(--text-muted);">${escapeHtml(t.mobileNumber || t.phone || "")}</small>
+                        </td>
+                        <td>
+                          <div style="display:flex;gap:6px;flex-wrap:nowrap;">
+                            <button type="button" class="btn btn-sm att-btn ${d.status === "PRESENT" ? "btn-accent" : "btn-outline"}" data-tid="${tid}" data-st="PRESENT">P</button>
+                            <button type="button" class="btn btn-sm att-btn ${d.status === "ABSENT" ? "btn-danger" : "btn-outline"}" data-tid="${tid}" data-st="ABSENT">A</button>
+                            <button type="button" class="btn btn-sm att-btn ${d.status === "LEAVE" ? "btn-primary" : "btn-outline"}" data-tid="${tid}" data-st="LEAVE">L</button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        } else {
+          headingEl.textContent = "✅ विद्यार्थी उपस्थिति";
+          clsSel.style.display = "";
+          const cid = Number(clsSel.value || 0);
+          document.getElementById("markAllPresentBtn").disabled = classesList.length === 0;
+
+          if (!cid || classesList.length === 0) {
+            updateSummaryAndSaveState();
+            mount.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">आप किसी भी कक्षा के कक्षाध्यापक (Class Teacher) के रूप में आवंटित नहीं हैं। विद्यार्थी उपस्थिति केवल संबंधित कक्षाध्यापक या कार्यालय द्वारा लगाई जा सकती है।</div>`;
+            return;
+          }
+
+          const classStudents = studentsList
+            .filter((s) => Number(s.classId) === cid && s.isActive !== false)
+            .sort((a, b) => {
+              const rA = Number(a.rollNo || 999999);
+              const rB = Number(b.rollNo || 999999);
+              if (rA !== rB) return rA - rB;
+              return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+            });
+
+          if (classStudents.length === 0) {
+            updateSummaryAndSaveState();
+            mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
+            return;
+          }
+
+          const dateRecs = attendanceList.filter((a) => {
+            const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+            return isStu && normalizeDateMatches(a.date, isoDate);
+          });
+
+          classStudents.forEach((stu) => {
+            const sid = Number(stu.id);
+            const rec = dateRecs.find((a) => Number(a.targetId ?? a.studentId) === sid) || null;
+            const savedStatus = normalizeStatus(rec);
+            draftMap.set(sid, { status: savedStatus, origStatus: savedStatus, existingRecord: rec });
+          });
+
+          // Note: "टिप्पणी" column removed as requested; "web" remark is attached automatically on save
+          mount.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>रोल / SR</th>
+                    <th>विद्यार्थी का नाम</th>
+                    <th>स्थिति (P / A / L)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${classStudents.map((stu) => {
+                    const sid = Number(stu.id);
+                    const d = draftMap.get(sid);
+                    return `
+                      <tr data-tid="${sid}">
+                        <td><strong>${escapeHtml(stu.rollNo || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.admissionNo || "")}</small></td>
+                        <td>
+                          <strong>${escapeHtml(stu.fullName || "-")}</strong>
+                          ${!d.origStatus ? `<span class="badge badge-warn" style="margin-left:4px;font-size:10px;">लंबित</span>` : ""}
+                          <br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small>
+                        </td>
+                        <td>
+                          <div style="display:flex;gap:6px;flex-wrap:nowrap;">
+                            <button type="button" class="btn btn-sm att-btn ${d.status === "PRESENT" ? "btn-accent" : "btn-outline"}" data-tid="${sid}" data-st="PRESENT">P</button>
+                            <button type="button" class="btn btn-sm att-btn ${d.status === "ABSENT" ? "btn-danger" : "btn-outline"}" data-tid="${sid}" data-st="ABSENT">A</button>
+                            <button type="button" class="btn btn-sm att-btn ${d.status === "LEAVE" ? "btn-primary" : "btn-outline"}" data-tid="${sid}" data-st="LEAVE">L</button>
+                          </div>
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
 
         mount.querySelectorAll(".att-btn").forEach((btn) => {
           btn.addEventListener("click", () => {
-            const sid = Number(btn.getAttribute("data-sid"));
+            const tid = Number(btn.getAttribute("data-tid"));
             const st = btn.getAttribute("data-st");
-            const entry = draftMap.get(sid);
+            const entry = draftMap.get(tid);
             if (!entry) return;
             entry.status = st;
-            const row = mount.querySelector(`tr[data-sid="${sid}"]`);
+            const row = mount.querySelector(`tr[data-tid="${tid}"]`);
             row?.querySelectorAll(".att-btn").forEach((b) => {
               const bst = b.getAttribute("data-st");
               b.className = "btn btn-sm att-btn " + (
@@ -218,23 +574,12 @@
           });
         });
 
-        mount.querySelectorAll(".att-rem-inp").forEach((inp) => {
-          inp.addEventListener("input", () => {
-            const sid = Number(inp.getAttribute("data-sid"));
-            const entry = draftMap.get(sid);
-            if (entry) {
-              entry.remarks = inp.value;
-              updateSummaryAndSaveState();
-            }
-          });
-        });
-
         updateSummaryAndSaveState();
       };
 
       document.getElementById("markAllPresentBtn").addEventListener("click", () => {
         for (const v of draftMap.values()) v.status = "PRESENT";
-        document.querySelectorAll(".att-btn").forEach((b) => {
+        document.querySelectorAll("#attTableMount .att-btn").forEach((b) => {
           const bst = b.getAttribute("data-st");
           b.className = "btn btn-sm att-btn " + (bst === "PRESENT" ? "btn-accent" : "btn-outline");
         });
@@ -244,77 +589,570 @@
 
       document.getElementById("saveAttBtn").addEventListener("click", async () => {
         const btn = document.getElementById("saveAttBtn");
-        const cid = Number(document.getElementById("classSelect").value || 0);
         const isoDate = dateInput.value;
         const dirtyList = getDirtyEntries();
-        if (!cid || dirtyList.length === 0) return;
+        if (dirtyList.length === 0) return;
+
+        const isTeacherEntry = entryMode === "TEACHER" && session.role === "STANDARD_USER";
+        const cid = isTeacherEntry ? -1 : Number(document.getElementById("classSelect").value || 0);
+        if (!isTeacherEntry && !cid) return;
 
         btn.disabled = true;
         btn.textContent = "सहेजा जा रहा है...";
         try {
           let saved = 0;
-          for (const [sid, entry] of dirtyList) {
-            const targetId = entry.existingRecord?.id
+          for (const [targetEntityId, entry] of dirtyList) {
+            const recId = entry.existingRecord?.id
               ? Number(entry.existingRecord.id)
               : await allocateNextEntityId(session, "maxAttendanceId", attendanceList);
 
             const payload = {
-              id: targetId,
+              id: recId,
               date: entry.existingRecord?.date || isoDate,
               sessionId: Number(session.activeSessionId || 1),
               currentSessionId: Number(session.activeSessionId || 1),
-              targetType: "STUDENT",
-              targetId: sid,
+              targetType: isTeacherEntry ? "TEACHER" : "STUDENT",
+              targetId: targetEntityId,
               classId: cid,
               meeting1Status: entry.status,
               meeting2Status: entry.status,
-              remarks: (entry.remarks || "").trim(),
+              remarks: buildWebRemarks(entry.existingRecord?.remarks || "", false),
               updatedAt: Date.now()
             };
 
-            await saveStudentAttendanceItem(session, payload);
-            const idx = attendanceList.findIndex((x) => Number(x.targetId ?? x.studentId) === sid && normalizeDateMatches(x.date, isoDate));
+            if (isTeacherEntry) {
+              await saveTeacherAttendanceItem(session, payload);
+            } else {
+              await saveStudentAttendanceItem(session, payload);
+            }
+
+            const idx = attendanceList.findIndex((x) => {
+              const xType = String(x.targetType || "STUDENT").toUpperCase();
+              return xType === payload.targetType &&
+                Number(x.targetId ?? x.studentId) === targetEntityId &&
+                normalizeDateMatches(x.date, isoDate);
+            });
             if (idx >= 0) attendanceList[idx] = payload;
             else attendanceList.push(payload);
+
             entry.existingRecord = payload;
             entry.origStatus = entry.status;
-            entry.origRemarks = payload.remarks;
             saved++;
           }
-          const clsLabel = document.getElementById("classSelect").options[document.getElementById("classSelect").selectedIndex]?.text || `Class #${cid}`;
-          logWebActivity(
-            session,
-            "SAVE_ATTENDANCE",
-            `${clsLabel} की दिनांक ${isoDate} हेतु ${saved} विद्यार्थियों की उपस्थिति सहेजी गई`,
-            `${clsLabel} | ${isoDate} (${saved} छात्र)`
-          ).catch(() => {});
-          renderClassAttendance();
-          showToast(`${saved} विद्यार्थियों की उपस्थिति सहेजी गई ✓`);
+
+          if (isTeacherEntry) {
+            logWebActivity(
+              session,
+              "SAVE_TEACHER_ATTENDANCE",
+              `दिनांक ${isoDate} हेतु ${saved} अध्यापकों की उपस्थिति सहेजी गई`,
+              `Teachers | ${isoDate} (${saved})`
+            ).catch(() => {});
+            showToast(`${saved} अध्यापकों की उपस्थिति सहेजी गई ✓`);
+          } else {
+            const clsLabel = document.getElementById("classSelect").options[document.getElementById("classSelect").selectedIndex]?.text || `Class #${cid}`;
+            logWebActivity(
+              session,
+              "SAVE_ATTENDANCE",
+              `${clsLabel} की दिनांक ${isoDate} हेतु ${saved} विद्यार्थियों की उपस्थिति सहेजी गई`,
+              `${clsLabel} | ${isoDate} (${saved} छात्र)`
+            ).catch(() => {});
+            showToast(`${saved} विद्यार्थियों की उपस्थिति सहेजी गई ✓`);
+          }
+          renderEntryTable();
         } catch (err) {
           showToast(`त्रुटि: ${err.message}`);
           updateSummaryAndSaveState();
         }
       });
 
-      dateInput.addEventListener("change", renderClassAttendance);
-      document.getElementById("classSelect").addEventListener("change", renderClassAttendance);
+      // ================= REPORTS (DAILY & MONTHLY REGISTER + PDF) =================
+      const populateReportScopes = () => {
+        const dailySel = document.getElementById("repDailyScope");
+        const monthlySel = document.getElementById("repMonthlyScope");
+        const prevDaily = dailySel.value;
+        const prevMonthly = monthlySel.value;
+
+        const dailyOpts = [];
+        const monthlyOpts = [];
+
+        if (session.role === "STANDARD_USER") {
+          dailyOpts.push(`<option value="ALL_STUDENTS">🎓 सभी कक्षाएं (विद्यार्थी सारांश)</option>`);
+          dailyOpts.push(`<option value="ALL_TEACHERS">👩‍🏫 सभी अध्यापक (Staff)</option>`);
+          allClassesList.forEach((c) => {
+            const lbl = `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`;
+            dailyOpts.push(`<option value="CLASS:${c.id}">📚 कक्षा: ${escapeHtml(lbl)}</option>`);
+            monthlyOpts.push(`<option value="CLASS:${c.id}">📚 कक्षा: ${escapeHtml(lbl)}</option>`);
+          });
+          monthlyOpts.push(`<option value="ALL_TEACHERS">👩‍🏫 सभी अध्यापक (Staff)</option>`);
+        } else {
+          classesList.forEach((c) => {
+            const lbl = `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`;
+            dailyOpts.push(`<option value="CLASS:${c.id}">📚 मेरी कक्षा: ${escapeHtml(lbl)}</option>`);
+            monthlyOpts.push(`<option value="CLASS:${c.id}">📚 मेरी कक्षा: ${escapeHtml(lbl)}</option>`);
+          });
+          if (myTeacherRecord) {
+            dailyOpts.push(`<option value="SELF_TEACHER">👩‍🏫 मेरी स्वयं की उपस्थिति</option>`);
+            monthlyOpts.push(`<option value="SELF_TEACHER">👩‍🏫 मेरी स्वयं की उपस्थिति</option>`);
+          }
+        }
+
+        dailySel.innerHTML = dailyOpts.length ? dailyOpts.join("") : `<option value="">कोई रिपोर्ट उपलब्ध नहीं</option>`;
+        monthlySel.innerHTML = monthlyOpts.length ? monthlyOpts.join("") : `<option value="">कोई रिपोर्ट उपलब्ध नहीं</option>`;
+
+        if (prevDaily && [...dailySel.options].some((o) => o.value === prevDaily)) dailySel.value = prevDaily;
+        if (prevMonthly && [...monthlySel.options].some((o) => o.value === prevMonthly)) monthlySel.value = prevMonthly;
+      };
+
+      const renderDailyReport = () => {
+        const isoDate = repDailyDate.value || todayIso;
+        const scopeVal = document.getElementById("repDailyScope").value || "";
+        const kpiEl = document.getElementById("reportSummaryKpis");
+        const mount = document.getElementById("reportTableMount");
+
+        if (!scopeVal) {
+          kpiEl.innerHTML = "";
+          mount.innerHTML = `<div class="empty-state">रिपोर्ट देखने के लिए कोई कक्षा या अध्यापक डेटा उपलब्ध नहीं है।</div>`;
+          return;
+        }
+
+        const dispDate = formatDisplayDate(isoDate);
+
+        if (scopeVal === "ALL_STUDENTS") {
+          const activeStudents = studentsList.filter((s) => s.isActive !== false);
+          const dateMap = new Map();
+          attendanceList.forEach((a) => {
+            const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+            if (isStu && normalizeDateMatches(a.date, isoDate)) {
+              dateMap.set(Number(a.targetId ?? a.studentId), normalizeStatus(a));
+            }
+          });
+
+          let totalAll = 0, pAll = 0, aAll = 0, lAll = 0;
+          const rows = allClassesList.map((c) => {
+            const cid = Number(c.id);
+            const stus = activeStudents.filter((s) => Number(s.classId) === cid);
+            let p = 0, a = 0, l = 0, pending = 0;
+            stus.forEach((s) => {
+              const st = dateMap.get(Number(s.id)) || "";
+              if (st === "PRESENT") p++;
+              else if (st === "ABSENT") a++;
+              else if (st === "LEAVE") l++;
+              else pending++;
+            });
+            totalAll += stus.length; pAll += p; aAll += a; lAll += l;
+            const pct = stus.length > 0 ? Math.round((p * 100) / stus.length) : 0;
+            const lbl = `${c.className || `Class ${cid}`}${c.section ? ` (${c.section})` : ""}`;
+            return { lbl, total: stus.length, p, a, l, pending, pct };
+          });
+
+          const totalPct = totalAll > 0 ? Math.round((pAll * 100) / totalAll) : 0;
+          kpiEl.innerHTML = `
+            <div class="kpi-card"><div class="kpi-label">कुल विद्यार्थी</div><div class="kpi-value">${totalAll}</div></div>
+            <div class="kpi-card"><div class="kpi-label">उपस्थित (P)</div><div class="kpi-value" style="color:#065f46;">${pAll}</div></div>
+            <div class="kpi-card"><div class="kpi-label">अनुपस्थित (A)</div><div class="kpi-value" style="color:#991b1b;">${aAll}</div></div>
+            <div class="kpi-card"><div class="kpi-label">अवकाश (L) / %</div><div class="kpi-value">${lAll} • ${totalPct}%</div></div>
+          `;
+
+          const tableHtml = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>कक्षा</th>
+                    <th>कुल</th>
+                    <th>उपस्थित (P)</th>
+                    <th>अनुपस्थित (A)</th>
+                    <th>अवकाश (L)</th>
+                    <th>लंबित</th>
+                    <th>उपस्थिति %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rows.map((r) => `
+                    <tr>
+                      <td><strong>${escapeHtml(r.lbl)}</strong></td>
+                      <td>${r.total}</td>
+                      <td style="color:#065f46;font-weight:700;">${r.p}</td>
+                      <td style="color:#991b1b;font-weight:700;">${r.a}</td>
+                      <td style="color:#1d4ed8;font-weight:700;">${r.l}</td>
+                      <td>${r.pending}</td>
+                      <td><strong>${r.pct}%</strong></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+          mount.innerHTML = tableHtml;
+          latestReportPrint = {
+            title: "दैनिक उपस्थिति सारांश रिपोर्ट",
+            subtitle: `दिनांक: ${dispDate} • कुल उपस्थित: ${pAll}/${totalAll} (${totalPct}%)`,
+            bodyHtml: tableHtml,
+            landscape: false
+          };
+          return;
+        }
+
+        if (scopeVal === "ALL_TEACHERS" || scopeVal === "SELF_TEACHER") {
+          const targetList = scopeVal === "SELF_TEACHER" && myTeacherRecord
+            ? [myTeacherRecord]
+            : [...teachersList].filter((t) => t.isActive !== false).sort((a, b) => String(a.fullName || a.name || "").localeCompare(String(b.fullName || b.name || "")));
+
+          const dateMap = new Map();
+          attendanceList.forEach((a) => {
+            if (String(a.targetType || "").toUpperCase() === "TEACHER" && normalizeDateMatches(a.date, isoDate)) {
+              dateMap.set(Number(a.targetId), a);
+            }
+          });
+
+          let p = 0, a = 0, l = 0;
+          const rowsHtml = targetList.map((t, i) => {
+            const rec = dateMap.get(Number(t.id)) || null;
+            const st = normalizeStatus(rec);
+            if (st === "PRESENT") p++;
+            else if (st === "ABSENT") a++;
+            else if (st === "LEAVE") l++;
+            const badgeCls = st === "PRESENT" ? "badge-success" : st === "ABSENT" ? "badge-danger" : st === "LEAVE" ? "badge-primary" : "badge-warn";
+            return `
+              <tr>
+                <td>${i + 1}</td>
+                <td><strong>${escapeHtml(t.fullName || t.name || "-")}</strong></td>
+                <td>${escapeHtml(t.employeeCode || "-")}</td>
+                <td><span class="badge ${badgeCls}">${escapeHtml(hindiStatusLabel(st))}</span></td>
+                <td><small>${escapeHtml(rec?.remarks || "-")}</small></td>
+              </tr>
+            `;
+          }).join("");
+
+          const pct = targetList.length > 0 ? Math.round((p * 100) / targetList.length) : 0;
+          kpiEl.innerHTML = `
+            <div class="kpi-card"><div class="kpi-label">कुल अध्यापक</div><div class="kpi-value">${targetList.length}</div></div>
+            <div class="kpi-card"><div class="kpi-label">उपस्थित (P)</div><div class="kpi-value" style="color:#065f46;">${p}</div></div>
+            <div class="kpi-card"><div class="kpi-label">अनुपस्थित (A)</div><div class="kpi-value" style="color:#991b1b;">${a}</div></div>
+            <div class="kpi-card"><div class="kpi-label">अवकाश (L) / %</div><div class="kpi-value">${l} • ${pct}%</div></div>
+          `;
+
+          const tableHtml = `
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>क्र.</th><th>अध्यापक का नाम</th><th>कोड</th><th>स्थिति</th><th>स्रोत / विवरण</th></tr></thead>
+                <tbody>${rowsHtml || `<tr><td colspan="5">कोई रिकॉर्ड नहीं</td></tr>`}</tbody>
+              </table>
+            </div>
+          `;
+          mount.innerHTML = tableHtml;
+          latestReportPrint = {
+            title: "दैनिक अध्यापक उपस्थिति रिपोर्ट",
+            subtitle: `दिनांक: ${dispDate} • उपस्थित: ${p}/${targetList.length} (${pct}%)`,
+            bodyHtml: tableHtml,
+            landscape: false
+          };
+          return;
+        }
+
+        // Specific Class Daily Report
+        const cid = Number(scopeVal.replace("CLASS:", "") || 0);
+        const clsObj = allClassesList.find((c) => Number(c.id) === cid);
+        const clsName = clsObj ? `${clsObj.className || `Class ${cid}`}${clsObj.section ? ` (${clsObj.section})` : ""}` : `Class #${cid}`;
+        const stus = studentsList
+          .filter((s) => Number(s.classId) === cid && s.isActive !== false)
+          .sort((a, b) => Number(a.rollNo || 999999) - Number(b.rollNo || 999999) || String(a.fullName || "").localeCompare(String(b.fullName || "")));
+
+        const dateMap = new Map();
+        attendanceList.forEach((a) => {
+          const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+          if (isStu && normalizeDateMatches(a.date, isoDate)) {
+            dateMap.set(Number(a.targetId ?? a.studentId), a);
+          }
+        });
+
+        let p = 0, a = 0, l = 0;
+        const rowsHtml = stus.map((stu) => {
+          const rec = dateMap.get(Number(stu.id)) || null;
+          const st = normalizeStatus(rec);
+          if (st === "PRESENT") p++;
+          else if (st === "ABSENT") a++;
+          else if (st === "LEAVE") l++;
+          const badgeCls = st === "PRESENT" ? "badge-success" : st === "ABSENT" ? "badge-danger" : st === "LEAVE" ? "badge-primary" : "badge-warn";
+          return `
+            <tr>
+              <td><strong>${escapeHtml(stu.rollNo || "-")}</strong></td>
+              <td><strong>${escapeHtml(stu.fullName || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small></td>
+              <td>${escapeHtml(stu.admissionNo || "-")}</td>
+              <td><span class="badge ${badgeCls}">${escapeHtml(hindiStatusLabel(st))}</span></td>
+            </tr>
+          `;
+        }).join("");
+
+        const pct = stus.length > 0 ? Math.round((p * 100) / stus.length) : 0;
+        kpiEl.innerHTML = `
+          <div class="kpi-card"><div class="kpi-label">कुल विद्यार्थी</div><div class="kpi-value">${stus.length}</div></div>
+          <div class="kpi-card"><div class="kpi-label">उपस्थित (P)</div><div class="kpi-value" style="color:#065f46;">${p}</div></div>
+          <div class="kpi-card"><div class="kpi-label">अनुपस्थित (A)</div><div class="kpi-value" style="color:#991b1b;">${a}</div></div>
+          <div class="kpi-card"><div class="kpi-label">अवकाश (L) / %</div><div class="kpi-value">${l} • ${pct}%</div></div>
+        `;
+
+        const tableHtml = `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>रोल</th><th>विद्यार्थी का नाम</th><th>SR नं.</th><th>स्थिति</th></tr></thead>
+              <tbody>${rowsHtml || `<tr><td colspan="4">कोई विद्यार्थी नहीं</td></tr>`}</tbody>
+            </table>
+          </div>
+        `;
+        mount.innerHTML = tableHtml;
+        latestReportPrint = {
+          title: `दैनिक उपस्थिति रिपोर्ट — ${clsName}`,
+          subtitle: `दिनांक: ${dispDate} • उपस्थित: ${p}/${stus.length} (${pct}%)`,
+          bodyHtml: tableHtml,
+          landscape: false
+        };
+      };
+
+      const renderMonthlyReport = () => {
+        const ym = repMonthPicker.value || todayIso.slice(0, 7);
+        const scopeVal = document.getElementById("repMonthlyScope").value || "";
+        const kpiEl = document.getElementById("reportSummaryKpis");
+        const mount = document.getElementById("reportTableMount");
+
+        if (!scopeVal || !/^\d{4}-\d{2}$/.test(ym)) {
+          kpiEl.innerHTML = "";
+          mount.innerHTML = `<div class="empty-state">मासिक सारणी देखने के लिए माह और कक्षा/अध्यापक चुनें।</div>`;
+          return;
+        }
+
+        const [yrStr, moStr] = ym.split("-");
+        const year = Number(yrStr);
+        const month = Number(moStr);
+        const daysInMonth = new Date(year, month, 0).getDate();
+        const holidaySet = buildHolidaySet();
+        const monthNamesHi = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
+        const monthLabel = `${monthNamesHi[month - 1] || moStr} ${year}`;
+
+        const isTeacherScope = scopeVal === "ALL_TEACHERS" || scopeVal === "SELF_TEACHER";
+        let entities = [];
+        let scopeTitle = "";
+
+        if (scopeVal === "SELF_TEACHER" && myTeacherRecord) {
+          entities = [{ id: Number(myTeacherRecord.id), roll: myTeacherRecord.employeeCode || "-", name: myTeacherRecord.fullName || myTeacherRecord.name || session.displayName }];
+          scopeTitle = `स्वयं की मासिक उपस्थिति — ${entities[0].name}`;
+        } else if (scopeVal === "ALL_TEACHERS") {
+          entities = [...teachersList]
+            .filter((t) => t.isActive !== false)
+            .sort((a, b) => String(a.fullName || a.name || "").localeCompare(String(b.fullName || b.name || "")))
+            .map((t, i) => ({ id: Number(t.id), roll: t.employeeCode || String(i + 1), name: t.fullName || t.name || `Teacher #${t.id}` }));
+          scopeTitle = "अध्यापक मासिक उपस्थिति सारणी";
+        } else {
+          const cid = Number(scopeVal.replace("CLASS:", "") || 0);
+          const clsObj = allClassesList.find((c) => Number(c.id) === cid);
+          const clsName = clsObj ? `${clsObj.className || `Class ${cid}`}${clsObj.section ? ` (${clsObj.section})` : ""}` : `Class #${cid}`;
+          scopeTitle = `मासिक उपस्थिति सारणी — ${clsName}`;
+          entities = studentsList
+            .filter((s) => Number(s.classId) === cid && s.isActive !== false)
+            .sort((a, b) => Number(a.rollNo || 999999) - Number(b.rollNo || 999999) || String(a.fullName || "").localeCompare(String(b.fullName || "")))
+            .map((s) => ({ id: Number(s.id), roll: s.rollNo || "-", name: s.fullName || "-" }));
+        }
+
+        if (entities.length === 0) {
+          kpiEl.innerHTML = "";
+          mount.innerHTML = `<div class="empty-state">इस चयन के लिए कोई रिकॉर्ड नहीं मिला।</div>`;
+          return;
+        }
+
+        // Index attendance for selected month
+        const attMatrix = new Map(); // entityId|day -> PRESENT/ABSENT/LEAVE
+        attendanceList.forEach((a) => {
+          const tType = String(a.targetType || "STUDENT").toUpperCase();
+          if (isTeacherScope && tType !== "TEACHER") return;
+          if (!isTeacherScope && tType !== "STUDENT") return;
+          const iso = toIsoDate(a.date);
+          if (!iso || !iso.startsWith(`${ym}-`)) return;
+          const dayNum = Number(iso.slice(8, 10));
+          const tid = Number(a.targetId ?? a.studentId);
+          const st = normalizeStatus(a);
+          if (st) attMatrix.set(`${tid}|${dayNum}`, st);
+        });
+
+        const dayMeta = [];
+        let workingDays = 0;
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dIso = `${ym}-${String(d).padStart(2, "0")}`;
+          const isSun = new Date(year, month - 1, d).getDay() === 0;
+          const isHol = holidaySet.has(dIso);
+          if (!isSun && !isHol) workingDays++;
+          dayMeta.push({ d, dIso, isSun, isHol });
+        }
+
+        let grandP = 0, grandA = 0, grandL = 0, grandMarked = 0;
+        const bodyRows = entities.map((ent) => {
+          let p = 0, a = 0, l = 0;
+          const dayCells = dayMeta.map((dm) => {
+            const st = attMatrix.get(`${ent.id}|${dm.d}`) || "";
+            if (st === "PRESENT") { p++; grandP++; grandMarked++; return `<td class="att-cell-p">P</td>`; }
+            if (st === "ABSENT") { a++; grandA++; grandMarked++; return `<td class="att-cell-a">A</td>`; }
+            if (st === "LEAVE") { l++; grandL++; grandMarked++; return `<td class="att-cell-l">L</td>`; }
+            if (dm.isSun) return `<td class="att-cell-s">S</td>`;
+            if (dm.isHol) return `<td class="att-cell-h">H</td>`;
+            return `<td>-</td>`;
+          }).join("");
+          const denom = p + a + l;
+          const pct = denom > 0 ? Math.round((p * 100) / denom) : 0;
+          return `
+            <tr>
+              <td>${escapeHtml(ent.roll)}</td>
+              <td class="name-col"><strong>${escapeHtml(ent.name)}</strong></td>
+              ${dayCells}
+              <td class="att-cell-p">${p}</td>
+              <td class="att-cell-a">${a}</td>
+              <td class="att-cell-l">${l}</td>
+              <td><strong>${pct}%</strong></td>
+            </tr>
+          `;
+        }).join("");
+
+        const overallPct = grandMarked > 0 ? Math.round((grandP * 100) / grandMarked) : 0;
+        kpiEl.innerHTML = `
+          <div class="kpi-card"><div class="kpi-label">माह व कार्यदिवस</div><div class="kpi-value" style="font-size:18px;">${escapeHtml(monthLabel)}</div><div class="kpi-sub">${workingDays} कार्यदिवस</div></div>
+          <div class="kpi-card"><div class="kpi-label">कुल उपस्थित (P)</div><div class="kpi-value" style="color:#065f46;">${grandP}</div></div>
+          <div class="kpi-card"><div class="kpi-label">कुल अनुपस्थित (A)</div><div class="kpi-value" style="color:#991b1b;">${grandA}</div></div>
+          <div class="kpi-card"><div class="kpi-label">औसत उपस्थिति</div><div class="kpi-value">${overallPct}%</div><div class="kpi-sub">अवकाश (L): ${grandL}</div></div>
+        `;
+
+        const tableHtml = `
+          <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">
+            संकेत: <strong style="color:#065f46;">P</strong> = उपस्थित &nbsp;|&nbsp; <strong style="color:#991b1b;">A</strong> = अनुपस्थित &nbsp;|&nbsp; <strong style="color:#1d4ed8;">L</strong> = अवकाश &nbsp;|&nbsp; <strong style="color:#92400e;">S</strong> = रविवार &nbsp;|&nbsp; <strong style="color:#6d28d9;">H</strong> = घोषित अवकाश
+          </div>
+          <div class="table-wrap">
+            <table class="att-monthly-table">
+              <thead>
+                <tr>
+                  <th>रोल</th>
+                  <th class="name-col">नाम</th>
+                  ${dayMeta.map((dm) => `<th class="${dm.isSun ? "att-cell-s" : dm.isHol ? "att-cell-h" : ""}">${dm.d}</th>`).join("")}
+                  <th>P</th>
+                  <th>A</th>
+                  <th>L</th>
+                  <th>%</th>
+                </tr>
+              </thead>
+              <tbody>${bodyRows}</tbody>
+            </table>
+          </div>
+        `;
+
+        mount.innerHTML = tableHtml;
+        latestReportPrint = {
+          title: scopeTitle,
+          subtitle: `माह: ${monthLabel} • कुल ${entities.length} प्रविष्टियां • औसत उपस्थिति: ${overallPct}%`,
+          bodyHtml: tableHtml,
+          landscape: true
+        };
+      };
+
+      const renderActiveReport = () => {
+        if (reportMode === "DAILY") {
+          document.getElementById("dailyReportToolbar").style.display = "";
+          document.getElementById("monthlyReportToolbar").style.display = "none";
+          renderDailyReport();
+        } else {
+          document.getElementById("dailyReportToolbar").style.display = "none";
+          document.getElementById("monthlyReportToolbar").style.display = "";
+          renderMonthlyReport();
+        }
+      };
+
+      // ================= TAB & EVENT WIRING =================
+      const setTopTab = (tab) => {
+        activeTopTab = tab;
+        document.getElementById("tabEntryBtn").classList.toggle("active", tab === "ENTRY");
+        document.getElementById("tabReportBtn").classList.toggle("active", tab === "REPORT");
+        document.getElementById("entryTabPane").style.display = tab === "ENTRY" ? "" : "none";
+        document.getElementById("reportTabPane").style.display = tab === "REPORT" ? "" : "none";
+        if (tab === "REPORT") renderActiveReport();
+      };
+
+      document.getElementById("tabEntryBtn").addEventListener("click", () => setTopTab("ENTRY"));
+      document.getElementById("tabReportBtn").addEventListener("click", () => setTopTab("REPORT"));
+
+      document.getElementById("modeStudentBtn").addEventListener("click", () => {
+        entryMode = "STUDENT";
+        document.getElementById("modeStudentBtn").className = "btn btn-primary btn-sm";
+        document.getElementById("modeTeacherBtn").className = "btn btn-outline btn-sm";
+        renderEntryTable();
+      });
+      document.getElementById("modeTeacherBtn").addEventListener("click", () => {
+        entryMode = "TEACHER";
+        document.getElementById("modeTeacherBtn").className = "btn btn-primary btn-sm";
+        document.getElementById("modeStudentBtn").className = "btn btn-outline btn-sm";
+        renderEntryTable();
+      });
+
+      document.getElementById("repModeDailyBtn").addEventListener("click", () => {
+        reportMode = "DAILY";
+        document.getElementById("repModeDailyBtn").className = "btn btn-primary btn-sm";
+        document.getElementById("repModeMonthlyBtn").className = "btn btn-outline btn-sm";
+        renderActiveReport();
+      });
+      document.getElementById("repModeMonthlyBtn").addEventListener("click", () => {
+        reportMode = "MONTHLY";
+        document.getElementById("repModeMonthlyBtn").className = "btn btn-primary btn-sm";
+        document.getElementById("repModeDailyBtn").className = "btn btn-outline btn-sm";
+        renderActiveReport();
+      });
+
+      document.getElementById("exportReportPdfBtn").addEventListener("click", () => {
+        if (!latestReportPrint.bodyHtml) {
+          showToast("प्रिंट करने के लिए कोई रिपोर्ट डेटा नहीं है।");
+          return;
+        }
+        openBrandedPrintDocument(session, latestReportPrint.title, latestReportPrint.bodyHtml, {
+          subtitle: latestReportPrint.subtitle,
+          landscape: latestReportPrint.landscape
+        });
+      });
+
+      dateInput.addEventListener("change", () => {
+        renderTeacherSelfCard();
+        renderEntryTable();
+      });
+      document.getElementById("classSelect").addEventListener("change", renderEntryTable);
+      repDailyDate.addEventListener("change", renderDailyReport);
+      document.getElementById("repDailyScope").addEventListener("change", renderDailyReport);
+      repMonthPicker.addEventListener("change", renderMonthlyReport);
+      document.getElementById("repMonthlyScope").addEventListener("change", renderMonthlyReport);
 
       const loadAll = async (force = false) => {
         try {
-          const [classes, students, attendance, teachers] = await Promise.all([
+          const [classes, students, attendance, teachers, holidays] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
-            // Always fetch fresh attendance from cloud so recent Android App saves appear immediately
             fetchSchoolEntity(session, "attendance", true).catch(() => []),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([])
+            fetchSchoolEntity(session, "teachers", force).catch(() => []),
+            fetchSchoolEntity(session, "holidays", force).catch(() => [])
           ]);
+
           const scope = resolveTeacherScope(session, { teachers, classes });
           const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          allClassesList = sortedAll;
           classesList = scope.isTeacher
             ? sortedAll.filter((c) => scope.classTeacherClassIds.has(Number(c.id)))
             : sortedAll;
           studentsList = students;
+          teachersList = teachers;
           attendanceList = attendance;
+          holidaysList = holidays;
+
+          const cleanMob = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+          myTeacherRecord = session.role === "TEACHER"
+            ? (
+                teachers.find((t) => Number(t.id) === Number(session.teacherId) && Number(session.teacherId) > 0) ||
+                teachers.find((t) => cleanMob(t.mobileNumber || t.phone) && cleanMob(t.mobileNumber || t.phone) === cleanMob(session.mobileNumber || session.username)) ||
+                teachers.find((t) => String(t.fullName || t.name || "").trim().toLowerCase() === String(session.displayName || "").trim().toLowerCase()) ||
+                null
+              )
+            : null;
+
+          document.getElementById("stdEntryModeRow").style.display = session.role === "STANDARD_USER" ? "flex" : "none";
 
           const sel = document.getElementById("classSelect");
           const prev = sel.value || initialClassId;
@@ -322,8 +1160,11 @@
             ? `<option value="">कोई कक्षाध्यापक कक्षा आवंटित नहीं</option>`
             : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
           if (prev && classesList.some((c) => String(c.id) === String(prev))) sel.value = prev;
-          document.getElementById("markAllPresentBtn").disabled = classesList.length === 0;
-          renderClassAttendance();
+
+          populateReportScopes();
+          renderTeacherSelfCard();
+          renderEntryTable();
+          if (activeTopTab === "REPORT") renderActiveReport();
         } catch (err) {
           document.getElementById("attTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
