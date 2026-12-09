@@ -45,6 +45,7 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      resolveTeacherScope,
       renderAppOnlyNoticeBox,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -154,30 +155,41 @@
 
       const loadPeriods = async (force = false) => {
         try {
-          const [classes, teachers, subjects, periods] = await Promise.all([
+          const [classes, teachers, subjects, periods, assignments] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
-            fetchSchoolEntity(session, "time_table_periods", force).catch(() => [])
+            fetchSchoolEntity(session, "time_table_periods", force).catch(() => []),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
           ]);
 
-          classesList = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+          const sortedClasses = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          classesList = scope.isTeacher
+            ? sortedClasses.filter((c) => scope.assignedClassIds.has(Number(c.id)))
+            : sortedClasses;
           teachersList = [...teachers].sort((a, b) => String(a.fullName || "").localeCompare(String(b.fullName || "")));
           subjectsList = subjects;
-          periodsList = periods;
+          periodsList = scope.isTeacher
+            ? periods.filter((p) => scope.myTeacherId > 0 && (Number(p.teacherId) === scope.myTeacherId || Number(p.secondTeacherId) === scope.myTeacherId))
+            : periods;
 
-          classMap = new Map(classesList.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+          classMap = new Map(sortedClasses.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
           teacherMap = new Map(teachersList.map((t) => [Number(t.id), t.fullName || `Teacher #${t.id}`]));
           subjectMap = new Map(subjectsList.map((s) => [Number(s.id), s.subjectName || `Sub ${s.id}`]));
 
           const clsSel = document.getElementById("classFilter");
-          clsSel.innerHTML = `<option value="">सभी कक्षाएं</option>` + classesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
+          clsSel.innerHTML = `<option value="">${scope.isTeacher ? "मेरी सभी आवंटित कक्षाएं" : "सभी कक्षाएं"}</option>` + classesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
 
           const tchSel = document.getElementById("teacherFilter");
-          tchSel.innerHTML = `<option value="">सभी अध्यापक</option>` + teachersList.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || `Teacher #${t.id}`)}</option>`).join("");
-
-          if (session.role === "TEACHER" && Number(session.teacherId) > 0) {
-            tchSel.value = String(session.teacherId);
+          if (scope.isTeacher) {
+            const myLabel = scope.myTeacher?.fullName || session.displayName || `Teacher #${scope.myTeacherId}`;
+            tchSel.innerHTML = `<option value="${scope.myTeacherId}">${escapeHtml(myLabel)} (स्वयं)</option>`;
+            tchSel.value = String(scope.myTeacherId);
+            tchSel.disabled = true;
+          } else {
+            tchSel.innerHTML = `<option value="">सभी अध्यापक</option>` + teachersList.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || `Teacher #${t.id}`)}</option>`).join("");
+            tchSel.disabled = false;
           }
 
           renderPeriods();
