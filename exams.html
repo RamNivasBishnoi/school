@@ -48,6 +48,7 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      resolveTeacherScope,
       renderAppOnlyNoticeBox,
       escapeHtml,
       BOARD_RESULTS_URL
@@ -160,14 +161,21 @@
 
       const loadExams = async (force = false) => {
         try {
-          const [classes, students, subjects, exams, marks] = await Promise.all([
+          const [classes, students, subjects, exams, marks, teachers, periods, assignments] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
             fetchSchoolEntity(session, "exams", force).catch(() => []),
-            fetchSchoolEntity(session, "exam_marks", force).catch(() => [])
+            fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table_periods", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
           ]);
-          classesList = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+          const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          classesList = scope.isTeacher
+            ? sortedAll.filter((c) => scope.assignedClassIds.has(Number(c.id)))
+            : sortedAll;
           studentsList = students;
           subjectsList = subjects;
           examsList = exams;
@@ -181,7 +189,9 @@
           if (session.role === "PARENTS") {
             clsSel.style.display = "none";
           } else {
-            clsSel.innerHTML = classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
+            clsSel.innerHTML = classesList.length === 0
+              ? `<option value="">कोई कक्षा आवंटित नहीं</option>`
+              : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
             if (initClassId && classesList.some((c) => String(c.id) === String(initClassId))) {
               clsSel.value = initClassId;
             }
