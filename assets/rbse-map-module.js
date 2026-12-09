@@ -79,6 +79,63 @@ const DISTRICT_TO_REPO_SLOTS = {
 
 const TREE_CACHE_KEY = "vt_raj_2011_tree_v1";
 const PENDING_SCHOOL_OVERRIDES_KEY = "vt_pending_school_vt_overrides_v1";
+const INDIA_50_CACHE_KEY = "vt_india_50_raj_districts_v1";
+const INDIA_RAW_BASE = "https://raw.githubusercontent.com/itsmeramtheboss/India/main/";
+
+// Exact 50 Rajasthan District GeoJSON specs from India repo (41 Official + 9 Cancelled inheriting parent fill color)
+const INDIA_50_DISTRICT_SPECS = [
+  { file: "AJMER.geojson", code: "101", name: "Ajmer", official: true },
+  { file: "ALWAR.geojson", code: "102", name: "Alwar", official: true },
+  { file: "BALOTRA.geojson", code: "134", name: "Balotra", official: true },
+  { file: "BANSWARA.geojson", code: "103", name: "Banswara", official: true },
+  { file: "BARAN.geojson", code: "129", name: "Baran", official: true },
+  { file: "BARMER.geojson", code: "104", name: "Barmer", official: true },
+  { file: "BEAWAR.geojson", code: "135", name: "Beawar", official: true },
+  { file: "BHARATPUR.geojson", code: "105", name: "Bharatpur", official: true },
+  { file: "BHILWARA.geojson", code: "106", name: "Bhilwara", official: true },
+  { file: "BIKANER.geojson", code: "107", name: "Bikaner", official: true },
+  { file: "BUNDI.geojson", code: "108", name: "Bundi", official: true },
+  { file: "CHITTAURGARH.geojson", code: "109", name: "Chittorgarh", official: true },
+  { file: "CHURU.geojson", code: "110", name: "Churu", official: true },
+  { file: "DAUSA.geojson", code: "128", name: "Dausa", official: true },
+  { file: "DIDWANA-KUCHAMAN.geojson", code: "137", name: "Deedwana-Kuchaman", official: true },
+  { file: "DEEG.geojson", code: "136", name: "Deeg", official: true },
+  { file: "DHAULPUR.geojson", code: "127", name: "Dholpur", official: true },
+  { file: "DUNGARPUR.geojson", code: "111", name: "Dungarpur", official: true },
+  { file: "HANUMANGARH.geojson", code: "131", name: "Hanumangarh", official: true },
+  { file: "JAIPUR.geojson", code: "112", name: "Jaipur", official: true },
+  { file: "JAISALMER.geojson", code: "113", name: "Jaisalmer", official: true },
+  { file: "JALOR.geojson", code: "114", name: "Jalore", official: true },
+  { file: "JHALAWAR.geojson", code: "116", name: "Jhalawar", official: true },
+  { file: "JHUNJHUNUN.geojson", code: "115", name: "Jhunjhunu", official: true },
+  { file: "JODHPUR.geojson", code: "117", name: "Jodhpur", official: true },
+  { file: "KARAULI.geojson", code: "132", name: "Karauli", official: true },
+  { file: "KHAIRTHAL-TIJARA.geojson", code: "138", name: "Khairthal-Tijara", official: true },
+  { file: "KOTA.geojson", code: "118", name: "Kota", official: true },
+  { file: "KOTPUTLI-BEHROR.geojson", code: "139", name: "Kotputli-Behror", official: true },
+  { file: "NAGAUR.geojson", code: "119", name: "Nagaur", official: true },
+  { file: "PALI.geojson", code: "120", name: "Pali", official: true },
+  { file: "PHALODI.geojson", code: "140", name: "Phalodi", official: true },
+  { file: "PRATAPGARH.geojson", code: "133", name: "Pratapgarh", official: true },
+  { file: "RAJSAMAND.geojson", code: "130", name: "Rajsamand", official: true },
+  { file: "SALUMBAR.geojson", code: "141", name: "Salumber", official: true },
+  { file: "SAWAI_MADHOPUR.geojson", code: "121", name: "Sawai Madhopur", official: true },
+  { file: "SIKAR.geojson", code: "122", name: "Sikar", official: true },
+  { file: "SIROHI.geojson", code: "123", name: "Sirohi", official: true },
+  { file: "GANGANAGAR.geojson", code: "124", name: "Sri Ganganagar", official: true },
+  { file: "TONK.geojson", code: "125", name: "Tonk", official: true },
+  { file: "UDAIPUR.geojson", code: "126", name: "Udaipur", official: true },
+  // 9 Cancelled / Non-Official Districts inheriting parent official district color
+  { file: "DUDU.geojson", code: "112", name: "Dudu", official: false },
+  { file: "KEKRI.geojson", code: "101", name: "Kekri", official: false },
+  { file: "SHAHPURA.geojson", code: "106", name: "Shahpura", official: false },
+  { file: "NEEM-KA-THANA.geojson", code: "122", name: "Neem Ka Thana", official: false },
+  { file: "GANGAPURCITY.geojson", code: "121", name: "Gangapur City", official: false },
+  { file: "JAIPUR_GRAMIN.geojson", code: "112", name: "Jaipur Gramin", official: false },
+  { file: "JODHPUR_GRAMIN.geojson", code: "117", name: "Jodhpur Gramin", official: false },
+  { file: "ANOOPGARH.geojson", code: "124", name: "Anoopgarh", official: false },
+  { file: "SANCHORE.geojson", code: "114", name: "Sanchore", official: false }
+];
 
 const FALLBACK_REPO_FILES = [
   "Ajmer.geojson", "Alwar.geojson", "Anupgarh.geojson", "Balotra.geojson", "Banswara.geojson",
@@ -324,12 +381,14 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
   const banner = $("vtMapStatusBanner");
   const crumbsEl = $("vtMapBreadcrumbs");
   const legendEl = $("vtMapLegend");
+  const mapRootEl = containerEl.querySelector(".vt-map-root");
   const svgEl = $("vtMapSvg");
   const stageEl = $("vtMapStage");
   const modalEl = $("vtSchoolChangeReqModal");
 
   // State
   let rajasthanDistrictsData = null; // { w, h, d41, d33 }
+  let india50DistrictsList = null;   // Array of 50 India repo districts projected to Rajasthan map space
   let rajasthanSubdistrictsData = null; // { w, h, subs }
   let schoolsRegistry = {};
   let pendingOverrides = loadLocalPendingOverrides();
@@ -468,6 +527,110 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       const res = await fetch("./assets/rajasthan_subdistricts.json");
       if (res.ok) rajasthanSubdistrictsData = await res.json();
     }
+  }
+
+  function extractProjectedIndiaRings(gj) {
+    const feats = Array.isArray(gj?.features) ? gj.features : (gj?.type === "Feature" ? [gj] : []);
+    const rings = [];
+    let bestArea = 0;
+    let bestLbl = [500, 456];
+    let totalArea = 0;
+
+    for (const f of feats) {
+      const g = f?.geometry;
+      if (!g || !g.coordinates) continue;
+      const rawPolys = g.type === "Polygon" ? [g.coordinates] : (g.type === "MultiPolygon" ? g.coordinates : []);
+      for (const poly of rawPolys) {
+        const outer = poly?.[0];
+        if (!Array.isArray(outer) || outer.length < 3) continue;
+        const step = outer.length > 95 ? Math.ceil(outer.length / 95) : 1;
+        const pts = [];
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        let sumX = 0, sumY = 0;
+        for (let i = 0; i < outer.length; i += step) {
+          const lon = Number(outer[i][0]);
+          const lat = Number(outer[i][1]);
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+          const [mx, my] = lonLatToRajMap(lon, lat);
+          const rx = Math.round(mx * 10) / 10;
+          const ry = Math.round(my * 10) / 10;
+          pts.push([rx, ry]);
+          sumX += rx; sumY += ry;
+          if (rx < minX) minX = rx;
+          if (rx > maxX) maxX = rx;
+          if (ry < minY) minY = ry;
+          if (ry > maxY) maxY = ry;
+        }
+        if (pts.length < 3) continue;
+        rings.push(pts);
+        const approxArea = Math.max(1, (maxX - minX) * (maxY - minY));
+        totalArea += approxArea;
+        if (approxArea > bestArea) {
+          bestArea = approxArea;
+          bestLbl = [Math.round((sumX / pts.length) * 10) / 10, Math.round((sumY / pts.length) * 10) / 10];
+        }
+      }
+    }
+    return rings.length > 0 ? { rings, lbl: bestLbl, area: Math.round(totalArea) } : null;
+  }
+
+  async function loadIndia50DistrictsGeoJson() {
+    if (Array.isArray(india50DistrictsList) && india50DistrictsList.length >= 40) return india50DistrictsList;
+    try {
+      const cached = JSON.parse(localStorage.getItem(INDIA_50_CACHE_KEY) || "null");
+      if (cached && Date.now() - cached.ts < 24 * 60 * 60 * 1000 && Array.isArray(cached.d50) && cached.d50.length >= 40) {
+        india50DistrictsList = cached.d50;
+        if (viewLevel === "STATE") renderCurrentMap();
+        return india50DistrictsList;
+      }
+    } catch (_) {}
+
+    const officialColorMap = new Map();
+    let colorIdx = 0;
+    INDIA_50_DISTRICT_SPECS.forEach((sp) => {
+      if (sp.official && !officialColorMap.has(sp.code)) {
+        officialColorMap.set(sp.code, colorIdx % DIST_COLORS.length);
+        colorIdx++;
+      }
+    });
+
+    const results = [];
+    const batchSize = 10;
+    for (let i = 0; i < INDIA_50_DISTRICT_SPECS.length; i += batchSize) {
+      const slice = INDIA_50_DISTRICT_SPECS.slice(i, i + batchSize);
+      const batch = await Promise.all(slice.map(async (sp) => {
+        try {
+          const res = await fetch(`${INDIA_RAW_BASE}${encodeURIComponent(sp.file)}`);
+          if (!res.ok) return null;
+          const gj = await res.json();
+          const parsed = extractProjectedIndiaRings(gj);
+          if (!parsed) return null;
+          return {
+            c: sp.code,
+            s: sp.name,
+            off: sp.official ? 1 : 0,
+            col: officialColorMap.get(sp.code) ?? (Number(sp.code) % DIST_COLORS.length),
+            r: parsed.rings,
+            lbl: parsed.lbl,
+            area: parsed.area
+          };
+        } catch (_) {
+          return null;
+        }
+      }));
+      batch.forEach((item) => { if (item) results.push(item); });
+    }
+
+    if (results.length >= 40) {
+      india50DistrictsList = results;
+      try {
+        localStorage.setItem(INDIA_50_CACHE_KEY, JSON.stringify({ ts: Date.now(), d50: results }));
+      } catch (_) {}
+      if (viewLevel === "STATE") {
+        renderCurrentMap();
+      }
+    }
+    return india50DistrictsList;
   }
 
   async function loadCustomVillagesConfigAndRoads() {
@@ -918,16 +1081,16 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     const s = mapTransform.scale;
     g.setAttribute("transform", `translate(${mapTransform.tx.toFixed(2)} ${mapTransform.ty.toFixed(2)}) scale(${s.toFixed(4)})`);
 
-    // Comparatively shrink labels, pins & strokes when zoomed in for razor-sharp clarity
-    const labelDivisor = s > 1 ? Math.pow(s, 1.08) : Math.pow(Math.max(0.55, s), 0.5);
-    const pinDivisor = s > 1 ? Math.pow(s, 0.90) : 1;
-    const strokeDivisor = s > 1 ? Math.pow(s, 0.80) : 1;
+    // Keep village & school names clearly readable on phones & desktops while still scaling smoothly on zoom
+    const labelDivisor = s > 1 ? Math.pow(s, 0.84) : Math.pow(Math.max(0.55, s), 0.45);
+    const pinDivisor = s > 1 ? Math.pow(s, 0.80) : 1;
+    const strokeDivisor = s > 1 ? Math.pow(s, 0.78) : 1;
 
     g.querySelectorAll(".vt-map-label").forEach((el) => {
-      const baseFont = Number(el.getAttribute("data-base-font") || 8.5);
-      const baseSw = Number(el.getAttribute("data-base-sw") || 2);
-      el.setAttribute("font-size", Math.max(0.45, baseFont / labelDivisor).toFixed(2));
-      el.style.strokeWidth = `${Math.max(0.10, baseSw / labelDivisor).toFixed(2)}px`;
+      const baseFont = Number(el.getAttribute("data-base-font") || 12);
+      const baseSw = Number(el.getAttribute("data-base-sw") || 2.4);
+      el.setAttribute("font-size", Math.max(2.2, baseFont / labelDivisor).toFixed(2));
+      el.style.strokeWidth = `${Math.max(0.45, baseSw / labelDivisor).toFixed(2)}px`;
       const ay = el.getAttribute("data-anchor-y");
       const dy = el.getAttribute("data-base-dy");
       if (ay !== null && dy !== null) {
@@ -936,20 +1099,20 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     });
 
     g.querySelectorAll(".vt-map-pin").forEach((el) => {
-      const baseR = Number(el.getAttribute("data-base-r") || 4.5);
-      const baseSw = Number(el.getAttribute("data-base-sw") || 1.2);
-      el.setAttribute("r", Math.max(0.40, baseR / pinDivisor).toFixed(2));
-      el.setAttribute("stroke-width", Math.max(0.12, baseSw / pinDivisor).toFixed(2));
+      const baseR = Number(el.getAttribute("data-base-r") || 6);
+      const baseSw = Number(el.getAttribute("data-base-sw") || 1.5);
+      el.setAttribute("r", Math.max(1.1, baseR / pinDivisor).toFixed(2));
+      el.setAttribute("stroke-width", Math.max(0.25, baseSw / pinDivisor).toFixed(2));
     });
 
     g.querySelectorAll(".vt-geo-poly").forEach((el) => {
-      const baseSw = Number(el.getAttribute("data-base-sw") || 0.7);
-      el.setAttribute("stroke-width", Math.max(0.06, baseSw / strokeDivisor).toFixed(3));
+      const baseSw = Number(el.getAttribute("data-base-sw") || 0.9);
+      el.setAttribute("stroke-width", Math.max(0.10, baseSw / strokeDivisor).toFixed(3));
     });
 
     g.querySelectorAll(".vt-road-line").forEach((el) => {
       const baseSw = Number(el.getAttribute("data-base-sw") || 2.5);
-      el.setAttribute("stroke-width", Math.max(0.22, baseSw / Math.pow(Math.max(1, s), 0.72)).toFixed(2));
+      el.setAttribute("stroke-width", Math.max(0.28, baseSw / Math.pow(Math.max(1, s), 0.72)).toFixed(2));
     });
 
     g.querySelectorAll(".vt-road-badge").forEach((el) => {
@@ -1002,16 +1165,19 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     const g = $("vtMapViewportGroup");
     if (!g) return;
 
-    // LEVEL 1: RAJASTHAN STATE MAP (DEFAULT)
+    // LEVEL 1: RAJASTHAN STATE MAP (DEFAULT — prefers India Repo 50-District GeoJSON boundaries!)
     if (viewLevel === "STATE") {
-      const dists = rajasthanDistrictsData?.d41 || rajasthanDistrictsData?.d33 || [];
+      const usingIndia50 = Array.isArray(india50DistrictsList) && india50DistrictsList.length >= 40;
+      const dists = usingIndia50
+        ? india50DistrictsList
+        : (rajasthanDistrictsData?.d41 || rajasthanDistrictsData?.d33 || []);
       if (!dists.length) {
         g.innerHTML = `<text x="500" y="360" text-anchor="middle" fill="#475569" font-size="16" font-weight="700">राजस्थान का नक्शा लोड हो रहा है...</text>`;
         return;
       }
-      const mapW = Number(rajasthanDistrictsData.w || 1000);
-      const mapH = Number(rajasthanDistrictsData.h || 913.8);
-      const pad = 20;
+      const mapW = usingIndia50 ? 1000 : Number(rajasthanDistrictsData?.w || 1000);
+      const mapH = usingIndia50 ? 913.8 : Number(rajasthanDistrictsData?.h || 913.8);
+      const pad = 18;
       const sc = Math.min((1000 - pad * 2) / mapW, (720 - pad * 2) / mapH);
       const ox = (1000 - mapW * sc) / 2;
       const oy = (720 - mapH * sc) / 2;
@@ -1043,11 +1209,11 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           }).join("L") + "Z"
         ).join(" ");
         const fill = DIST_COLORS[(Number(d.col ?? idx)) % DIST_COLORS.length];
-        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.35" : "1.15"}" data-dist="${escapeHtml(d.c)}" d="${dStr}" fill="${fill}" fill-opacity="${polyOpacity}" stroke="${polyStroke}" stroke-width="${satelliteEnabled ? "1.35" : "1.15"}" style="cursor:pointer;" />`);
+        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.45" : "1.25"}" data-dist="${escapeHtml(d.c)}" d="${dStr}" fill="${fill}" fill-opacity="${polyOpacity}" stroke="${polyStroke}" stroke-width="${satelliteEnabled ? "1.45" : "1.25"}" style="cursor:pointer;" />`);
         if (Array.isArray(d.lbl) && d.lbl.length >= 2) {
           const [lx, ly] = pxy(d.lbl[0], d.lbl[1]);
-          const fSize = d.area > 12000 ? 11.2 : (d.area > 5000 ? 9.4 : 7.8);
-          labels.push(`<text class="vt-map-label" data-base-font="${fSize}" data-base-sw="${satelliteEnabled ? "2.8" : "2.4"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="${fSize}" font-weight="800" fill="${lblFill}" style="pointer-events:none;paint-order:stroke;stroke:${lblHalo};stroke-width:${satelliteEnabled ? "2.8px" : "2.4px"};">${escapeHtml(d.s || RBSE_DISTRICTS[d.c] || d.c)}</text>`);
+          const fSize = d.area > 14000 ? 15.2 : (d.area > 6000 ? 13.0 : 10.8);
+          labels.push(`<text class="vt-map-label" data-base-font="${fSize}" data-base-sw="${satelliteEnabled ? "3.2" : "2.8"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="${fSize}" font-weight="800" fill="${lblFill}" style="pointer-events:none;paint-order:stroke;stroke:${lblHalo};stroke-width:${satelliteEnabled ? "3.2px" : "2.8px"};">${escapeHtml(d.s || RBSE_DISTRICTS[d.c] || d.c)}</text>`);
         }
       });
 
@@ -1057,7 +1223,9 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       if (satelliteEnabled) renderSatelliteTilesNow();
       banner.className = "alert-box alert-info";
       banner.textContent = "🗺️ राजस्थान के किसी भी जिले पर क्लिक करें — ज़ूम व चारों दिशाओं में स्लाइड करें।";
-      legendEl.textContent = `राजस्थान नक्शा • ${dists.length} जिले • क्लिक कर जिला नक्शा खोलें`;
+      legendEl.textContent = usingIndia50
+        ? `राजस्थान नक्शा (India 50-जिला सीमा) • क्लिक कर जिला नक्शा खोलें`
+        : `राजस्थान नक्शा • ${dists.length} जिले • क्लिक कर जिला नक्शा खोलें`;
 
       g.querySelectorAll(".vt-geo-poly[data-dist]").forEach((el) => {
         el.addEventListener("click", () => {
@@ -1121,7 +1289,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.8" : "1.5"}" data-sub="${escapeHtml(s.n)}" d="${dStr}" fill="${fill}" fill-opacity="${subOpacity}" stroke="${subStroke}" stroke-width="${satelliteEnabled ? "1.8" : "1.5"}" style="cursor:pointer;" />`);
           if (Array.isArray(s.lbl) && s.lbl.length >= 2) {
             const [lx, ly] = pxy(s.lbl[0], s.lbl[1]);
-            labels.push(`<text class="vt-map-label" data-base-font="12" data-base-sw="${satelliteEnabled ? "3.2" : "2.8"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="800" fill="${subLblFill}" style="pointer-events:none;paint-order:stroke;stroke:${subLblHalo};stroke-width:${satelliteEnabled ? "3.2px" : "2.8px"};">${escapeHtml(s.n)}${subSchCount > 0 ? ` (${subSchCount})` : ""}</text>`);
+            labels.push(`<text class="vt-map-label" data-base-font="15.5" data-base-sw="${satelliteEnabled ? "3.6" : "3.2"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="15.5" font-weight="800" fill="${subLblFill}" style="pointer-events:none;paint-order:stroke;stroke:${subLblHalo};stroke-width:${satelliteEnabled ? "3.6px" : "3.2px"};">${escapeHtml(s.n)}${subSchCount > 0 ? ` (${subSchCount})` : ""}</text>`);
           }
         });
         g.innerHTML = `<g id="vtSatelliteLayer"></g>` + parts.join("") + labels.join("");
@@ -1240,7 +1408,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         ).join(" ");
         parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "0.95" : "0.7"}" data-vil="${escapeHtml(nf.villageName)}" data-teh="${escapeHtml(nf.tehsilName)}" d="${dStr}" fill="${satelliteEnabled ? "#0f172a" : "#f1f5f9"}" fill-opacity="${satelliteEnabled ? "0.10" : "0.75"}" stroke="${satelliteEnabled ? "#cbd5e1" : "#94a3b8"}" stroke-width="${satelliteEnabled ? "0.95" : "0.7"}" style="cursor:pointer;" />`);
         const [nlx, nly] = proj(nf.cx, nf.cy);
-        labels.push(`<text class="vt-map-label" data-base-font="9.5" data-base-sw="2.2" x="${nlx.toFixed(1)}" y="${nly.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${satelliteEnabled ? "#e2e8f0" : "#64748b"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.2px;">${escapeHtml(nf.villageName)}</text>`);
+        labels.push(`<text class="vt-map-label" data-base-font="12.5" data-base-sw="2.8" x="${nlx.toFixed(1)}" y="${nly.toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="${satelliteEnabled ? "#e2e8f0" : "#475569"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.8px;">${escapeHtml(nf.villageName)}</text>`);
       }
     }
 
@@ -1265,36 +1433,35 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
 
       const [lx, ly] = proj(f.cx, f.cy);
       if (isSingleVillage) {
-        labels.push(`<text class="vt-map-label" data-base-font="16" data-base-sw="3.6" x="${lx.toFixed(1)}" y="${(ly - 22).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#0f2f5c"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.6px;">🏡 ${escapeHtml(f.villageName)}</text>`);
+        labels.push(`<text class="vt-map-label" data-base-font="21" data-base-sw="4.2" x="${lx.toFixed(1)}" y="${(ly - 26).toFixed(1)}" text-anchor="middle" font-size="21" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#0f2f5c"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:4.2px;">🏡 ${escapeHtml(f.villageName)}</text>`);
         linkedList.forEach((sc, idx) => {
           let sx, sy;
           if (sc.latitude && sc.longitude && sc.latitude >= 20 && sc.latitude <= 35 && sc.longitude >= 65 && sc.longitude <= 85) {
             [sx, sy] = proj(sc.longitude, sc.latitude);
           } else {
-            // Spread multiple schools cleanly around village center so none overlap
             const angle = (idx / Math.max(1, linkedList.length)) * Math.PI * 2;
-            const radius = linkedList.length > 1 ? 52 : 0;
+            const radius = linkedList.length > 1 ? 56 : 0;
             sx = lx + Math.cos(angle) * radius;
-            sy = ly + 18 + Math.sin(angle) * (radius * 0.7);
+            sy = ly + 22 + Math.sin(angle) * (radius * 0.72);
           }
           const pinCol = sc.hasPendingLocalRequest ? "#d97706" : "#15803d";
-          labels.push(`<circle class="vt-map-pin" data-base-r="7" data-base-sw="2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7" fill="${pinCol}" stroke="#ffffff" stroke-width="2" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="11" data-base-sw="2.8" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-11" x="${sx.toFixed(1)}" y="${(sy - 11).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.8px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 26))}</text>`);
+          labels.push(`<circle class="vt-map-pin" data-base-r="8.5" data-base-sw="2.2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="8.5" fill="${pinCol}" stroke="#ffffff" stroke-width="2.2" />`);
+          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="15.5" data-base-sw="3.5" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-14" x="${sx.toFixed(1)}" y="${(sy - 14).toFixed(1)}" text-anchor="middle" font-size="15.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.5px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 30))}</text>`);
         });
       } else if (hasSchool) {
         const coordSchools = linkedList.filter((s) => s.latitude && s.longitude && s.latitude >= 20 && s.latitude <= 35 && s.longitude >= 65 && s.longitude <= 85);
         if (coordSchools.length > 0) {
           coordSchools.forEach((sc, idx) => {
             const [sx, sy] = proj(sc.longitude, sc.latitude);
-            labels.push(`<circle class="vt-map-pin" data-base-r="4.5" data-base-sw="1.2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.5" fill="${sc.hasPendingLocalRequest ? "#d97706" : "#15803d"}" stroke="#ffffff" stroke-width="1.2" />`);
-            labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.2" data-base-sw="2.3" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-6.5" x="${sx.toFixed(1)}" y="${(sy - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.3px;">${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 18))}</text>`);
+            labels.push(`<circle class="vt-map-pin" data-base-r="6.2" data-base-sw="1.6" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6.2" fill="${sc.hasPendingLocalRequest ? "#d97706" : "#15803d"}" stroke="#ffffff" stroke-width="1.6" />`);
+            labels.push(`<text class="vt-map-label vt-school-label" data-base-font="12.5" data-base-sw="3.0" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-9.5" x="${sx.toFixed(1)}" y="${(sy - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.0px;">${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 22))}</text>`);
           });
         } else {
-          labels.push(`<circle class="vt-map-pin" data-base-r="4.4" data-base-sw="1.1" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.4" fill="#dc2626" stroke="#ffffff" stroke-width="1.1" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.8" data-base-sw="2.4" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-6.5" x="${lx.toFixed(1)}" y="${(ly - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#7f1d1d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.4px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
+          labels.push(`<circle class="vt-map-pin" data-base-r="6.0" data-base-sw="1.5" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6.0" fill="#dc2626" stroke="#ffffff" stroke-width="1.5" />`);
+          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="13.0" data-base-sw="3.1" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-9.5" x="${lx.toFixed(1)}" y="${(ly - 9.5).toFixed(1)}" text-anchor="middle" font-size="13.0" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#7f1d1d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.1px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
         }
       } else if (primaryFeats.length <= 240) {
-        labels.push(`<text class="vt-map-label vt-village-label" data-base-font="7.8" data-base-sw="${satelliteEnabled ? "2.2" : "1.8"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="7.8" font-weight="600" fill="${satelliteEnabled ? "#ffffff" : "#0f172a"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:${satelliteEnabled ? "2.2px" : "1.8px"};">${escapeHtml(f.villageName)}</text>`);
+        labels.push(`<text class="vt-map-label vt-village-label" data-base-font="11.2" data-base-sw="${satelliteEnabled ? "2.8" : "2.4"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="11.2" font-weight="700" fill="${satelliteEnabled ? "#ffffff" : "#0f172a"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:${satelliteEnabled ? "2.8px" : "2.4px"};">${escapeHtml(f.villageName)}</text>`);
       }
     }
 
@@ -1615,7 +1782,12 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     applySvgViewportTransform();
   });
   $("vtFullscreenBtn").addEventListener("click", () => {
-    stageEl.classList.toggle("fullscreen");
+    const isFs = mapRootEl ? mapRootEl.classList.toggle("fullscreen") : stageEl.classList.toggle("fullscreen");
+    const fsBtn = $("vtFullscreenBtn");
+    if (fsBtn) {
+      fsBtn.textContent = isFs ? "✕" : "⛶";
+      fsBtn.title = isFs ? "फुलस्क्रीन बंद करें" : "फुलस्क्रीन (नीचे विद्यालय सूची स्क्रॉल करें)";
+    }
     if (satelliteEnabled) scheduleSatelliteTileUpdate(100);
   });
 
@@ -1707,10 +1879,11 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     zoomAroundSvgPoint(1.65, svgPt.x, svgPt.y);
   });
 
-  // Boot default Rajasthan State Map immediately!
+  // Boot default Rajasthan State Map immediately, then upgrade seamlessly with India 50-District GeoJSON!
   await ensureBaseRajasthanGeo();
   renderBreadcrumbs();
   renderCurrentMap();
+  loadIndia50DistrictsGeoJson().catch(() => {});
   loadSchoolsRegistry(false);
 
   return {
