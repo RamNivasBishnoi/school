@@ -8,39 +8,80 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
-  <title>परीक्षा व बोर्ड रिज़ल्ट — VidyaTrack Web</title>
+  <title>परीक्षा व बोर्ड परिणाम — VidyaTrack Web</title>
 </head>
 <body>
   <main class="page-container">
-    <!-- Board Exam Results: Direct Web Page ONLY (No Verification in Web Version) -->
-    <section class="card">
-      <div class="card-title">
-        <span>🌐 RBSE बोर्ड एग्जाम रिज़ल्ट (सीधा वेब पेज)</span>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <a href="./rbseMap.html" class="btn btn-soft btn-sm">🗺️ 2011 नक्शा व गाँव मैप</a>
-          <a id="boardOpenBtn" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">नई टैब में खोलें ↗</a>
+    <!-- Top Two-Tab Switcher: Default = School Exams & Marks, Second = Board Results (Map + RBSE Site) -->
+    <div class="vt-tabs no-print" role="tablist" aria-label="परीक्षा व बोर्ड टैब">
+      <button type="button" class="vt-tab-btn active" id="tabBtnSchoolExams" role="tab" aria-selected="true">
+        📝 विद्यालय परीक्षा व अंक
+      </button>
+      <button type="button" class="vt-tab-btn" id="tabBtnBoardResults" role="tab" aria-selected="false">
+        🗺️ बोर्ड परिणाम
+      </button>
+    </div>
+
+    <!-- ==================== TAB 1 (DEFAULT): SCHOOL EXAMS & MARKS ==================== -->
+    <section id="panelSchoolExams">
+      <section class="card">
+        <div class="card-title">
+          <span>📝 विद्यालय परीक्षा व प्राप्तांक</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;" class="no-print">
+            <button type="button" class="btn btn-primary btn-sm" id="saveMarksBtn" style="display:none;" disabled>
+              💾 बदले गए अंक सेव करें
+            </button>
+            <button type="button" class="btn btn-accent btn-sm" id="printMarksPdfBtn" disabled>
+              🖨️ अंक पत्रक PDF (प्रिंट / डाउनलोड)
+            </button>
+          </div>
         </div>
-      </div>
-      <p style="margin:0 0 10px 0;font-size:13px;color:var(--text-muted);">
-        वेब वर्जन में बोर्ड एग्जाम रिज़ल्ट सीधे वेब पेज पर उपलब्ध है। बोर्ड वेरिफिकेशन / ऑटो-रिज़ल्ट स्क्रेपिंग वेब वर्जन में शामिल नहीं है।
-      </p>
-      <iframe id="boardIframe" class="board-iframe" title="RBSE Board Exam Results"></iframe>
+
+        <div id="roleScopeBanner" class="alert-box alert-info" style="margin-bottom:10px;display:none;"></div>
+
+        <div class="toolbar no-print">
+          <select id="classFilter" style="flex:1 1 160px;"></select>
+          <select id="examFilter" style="flex:1 1 180px;">
+            <option value="">परीक्षा चुनें</option>
+          </select>
+          <select id="subjectFilter" style="flex:1 1 180px;">
+            <option value="">विषय चुनें</option>
+          </select>
+        </div>
+
+        <div id="examMetaBar" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-size:12.5px;font-weight:700;color:var(--text);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;"></div>
+
+        <div id="marksMount" class="loader-wrap">परीक्षा अंक लोड हो रहे हैं...</div>
+      </section>
+
+      <div id="appOnlyMount"></div>
     </section>
 
-    <section class="card" id="schoolExamsCard">
-      <div class="card-title">
-        <span>📝 विद्यालय परीक्षा व प्राप्तांक</span>
-      </div>
-      <div class="toolbar">
-        <select id="classFilter" style="flex:1 1 160px;"></select>
-        <select id="examFilter" style="flex:1 1 180px;">
-          <option value="">सभी परीक्षाएं</option>
-        </select>
-      </div>
-      <div id="marksMount" class="loader-wrap">परीक्षा अंक लोड व डिक्रिप्ट हो रहे हैं...</div>
-    </section>
+    <!-- ==================== TAB 2: BOARD RESULTS (4-LEVEL MAP + RBSE SITE) ==================== -->
+    <section id="panelBoardResults" style="display:none;">
+      <section class="card">
+        <div class="card-title">
+          <span>🗺️ राजस्थान बोर्ड परिणाम व 4-स्तरीय नक्शा (राज्य → जिला → उपखंड → गाँव)</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a href="./rbseMap.html" class="btn btn-soft btn-sm">⛶ पूर्ण पेज मैप</a>
+          </div>
+        </div>
+        <div id="boardMapHost" class="loader-wrap">राजस्थान का नक्शा तैयार हो रहा है...</div>
+      </section>
 
-    <div id="appOnlyMount"></div>
+      <section class="card">
+        <div class="card-title">
+          <span>🌐 RBSE बोर्ड परीक्षा परिणाम (आधिकारिक वेब पेज)</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a id="boardOpenBtn" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">नई टैब में खोलें ↗</a>
+          </div>
+        </div>
+        <p style="margin:0 0 10px 0;font-size:13px;color:var(--text-muted);">
+          बोर्ड परीक्षा परिणाम सीधे नीचे या नई टैब में देखें।
+        </p>
+        <iframe id="boardIframe" class="board-iframe" title="RBSE Board Exam Results"></iframe>
+      </section>
+    </section>
   </main>
 
   <script type="module">
@@ -48,63 +89,628 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      allocateNextEntityId,
+      saveExamMarkItem,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
+      openBrandedPrintDocument,
+      logWebActivity,
+      showToast,
       escapeHtml,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
+    import { mountInteractiveBoardMap } from "./assets/rbse-map-module.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
     if (session) {
       document.getElementById("boardOpenBtn").href = BOARD_RESULTS_URL;
-      document.getElementById("boardIframe").src = BOARD_RESULTS_URL;
 
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "RBSE बोर्ड रिज़ल्ट वेरिफिकेशन, परीक्षा अंक सूची डिज़ाइनर PDF, मार्कशीट PDF, एडमिट कार्ड व ऑनलाइन अंक प्रविष्टि केवल Android App में उपलब्ध हैं।"
+        "RBSE बोर्ड रिज़ल्ट ऑटो-वेरिफिकेशन, डिज़ाइनर मार्कशीट PDF और एडमिट कार्ड Android App में उपलब्ध हैं। वेब पर विषय अध्यापक अपने आवंटित विषय के अंक अपडेट कर सकते हैं और कक्षा/विषय अनुसार PDF प्रिंट/डाउनलोड कर सकते हैं।"
       ]);
 
+      // ==================== TWO-TAB MANAGEMENT ====================
+      const tabBtnSchool = document.getElementById("tabBtnSchoolExams");
+      const tabBtnBoard = document.getElementById("tabBtnBoardResults");
+      const panelSchool = document.getElementById("panelSchoolExams");
+      const panelBoard = document.getElementById("panelBoardResults");
+      let activeTab = "school";
+      let boardMapController = null;
+      let boardSiteLoaded = false;
+
+      async function switchTab(tabName) {
+        activeTab = tabName === "board" ? "board" : "school";
+        const isBoard = activeTab === "board";
+
+        tabBtnSchool.classList.toggle("active", !isBoard);
+        tabBtnSchool.setAttribute("aria-selected", String(!isBoard));
+        tabBtnBoard.classList.toggle("active", isBoard);
+        tabBtnBoard.setAttribute("aria-selected", String(isBoard));
+
+        panelSchool.style.display = isBoard ? "none" : "";
+        panelBoard.style.display = isBoard ? "" : "none";
+
+        if (isBoard) {
+          if (!boardSiteLoaded) {
+            boardSiteLoaded = true;
+            document.getElementById("boardIframe").src = BOARD_RESULTS_URL;
+          }
+          if (!boardMapController) {
+            const host = document.getElementById("boardMapHost");
+            boardMapController = await mountInteractiveBoardMap(host, session);
+          }
+          logWebActivity(session, "VIEW_BOARD_RESULTS_TAB", "बोर्ड परिणाम व राजस्थान मैप टैब खोला गया", "Board Results Tab").catch(() => {});
+        }
+      }
+
+      tabBtnSchool.addEventListener("click", () => switchTab("school"));
+      tabBtnBoard.addEventListener("click", () => switchTab("board"));
+
+      // ==================== SCHOOL EXAMS & MARKS STATE ====================
       let classesList = [];
+      let allClassesList = [];
       let studentsList = [];
       let subjectsList = [];
       let examsList = [];
       let marksList = [];
+      let teacherScope = null;
+      let draftMap = new Map(); // studentId -> { marksStr, isAbsent, remarks, existingMark, dirty }
 
-      const renderExamMarks = () => {
-        const cid = Number(document.getElementById("classFilter").value || 0);
-        const examNameFilter = document.getElementById("examFilter").value;
-        const mount = document.getElementById("marksMount");
+      const classSel = document.getElementById("classFilter");
+      const examSel = document.getElementById("examFilter");
+      const subSel = document.getElementById("subjectFilter");
+      const saveBtn = document.getElementById("saveMarksBtn");
+      const printBtn = document.getElementById("printMarksPdfBtn");
+      const metaBar = document.getElementById("examMetaBar");
+      const scopeBanner = document.getElementById("roleScopeBanner");
+      const marksMount = document.getElementById("marksMount");
 
-        const norm10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
-        const myMob = norm10(session.mobileNumber || session.username);
+      function computeGrade(marksNum, maxMarks, isAbsent) {
+        if (isAbsent) return "AB";
+        if (marksNum === null || marksNum === undefined || !Number.isFinite(marksNum)) return "-";
+        const max = Math.max(1, Number(maxMarks || 100));
+        const pct = (marksNum / max) * 100;
+        if (pct >= 90) return "A+";
+        if (pct >= 75) return "A";
+        if (pct >= 60) return "B";
+        if (pct >= 45) return "C";
+        if (pct >= 33) return "D";
+        return "F";
+      }
 
-        let classStudents = studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false);
+      function sortStudentsForRegister(list) {
+        return [...list].sort((a, b) => {
+          const ra = parseInt(String(a.rollNo || "").replace(/\D/g, ""), 10);
+          const rb = parseInt(String(b.rollNo || "").replace(/\D/g, ""), 10);
+          const aHas = Number.isFinite(ra) && ra > 0;
+          const bHas = Number.isFinite(rb) && rb > 0;
+          if (aHas && bHas && ra !== rb) return ra - rb;
+          if (aHas !== bHas) return aHas ? -1 : 1;
+          return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+        });
+      }
+
+      function getClassLabel(cid) {
+        const cls = allClassesList.find((c) => Number(c.id) === Number(cid));
+        if (!cls) return `Class #${cid}`;
+        return `${cls.className || `Class ${cls.id}`}${cls.section ? ` (${cls.section})` : ""}`;
+      }
+
+      function getSubjectLabel(sid) {
+        const sub = subjectsList.find((s) => Number(s.id) === Number(sid));
+        return sub?.subjectName || `Subject #${sid}`;
+      }
+
+      function getAllowedSubjectsForClass(cid) {
+        const cNum = Number(cid || 0);
+        if (session.role === "TEACHER") {
+          const allowedSet = teacherScope?.assignedSubjectIdsByClass?.get(cNum) || new Set();
+          return subjectsList
+            .filter((s) => allowedSet.has(Number(s.id)))
+            .sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+        }
+        // STANDARD_USER: all subjects linked to exams/marks of this class OR all school subjects
+        const classExamSubIds = new Set(
+          examsList.filter((e) => Number(e.classId) === cNum && Number(e.subjectId) > 0).map((e) => Number(e.subjectId))
+        );
+        const classStuIds = new Set(studentsList.filter((s) => Number(s.classId) === cNum).map((s) => Number(s.id)));
+        marksList.forEach((m) => {
+          if (classStuIds.has(Number(m.studentId)) && Number(m.subjectId) > 0) {
+            classExamSubIds.add(Number(m.subjectId));
+          }
+        });
+        const sortedAll = [...subjectsList].sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+        if (classExamSubIds.size === 0) return sortedAll;
+        const primary = sortedAll.filter((s) => classExamSubIds.has(Number(s.id)));
+        const others = sortedAll.filter((s) => !classExamSubIds.has(Number(s.id)));
+        return [...primary, ...others];
+      }
+
+      function findMatchingExam(cid, examName, subId) {
+        const cNum = Number(cid || 0);
+        const sNum = Number(subId || 0);
+        const targetName = String(examName || "").trim();
+        if (!targetName) return null;
+        return (
+          examsList.find((e) => Number(e.classId) === cNum && e.examName === targetName && sNum > 0 && Number(e.subjectId) === sNum) ||
+          examsList.find((e) => Number(e.classId) === cNum && e.examName === targetName) ||
+          examsList.find((e) => e.examName === targetName && sNum > 0 && Number(e.subjectId) === sNum) ||
+          examsList.find((e) => e.examName === targetName) ||
+          null
+        );
+      }
+
+      function findExistingMark(studentId, examObj, examName, subId) {
+        const sId = Number(studentId);
+        const subNum = Number(subId);
+        const exId = Number(examObj?.id || 0);
+        const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+        // Exact examId + subjectId match first
+        const exact = marksList.find(
+          (m) => Number(m.studentId) === sId && Number(m.subjectId) === subNum && exId > 0 && Number(m.examId) === exId
+        );
+        if (exact) return exact;
+        // Fallback: same examName + subjectId
+        return marksList.find((m) => {
+          if (Number(m.studentId) !== sId || Number(m.subjectId) !== subNum) return false;
+          const ex = examMap.get(Number(m.examId));
+          return (ex?.examName || m.examName || "") === examName;
+        }) || null;
+      }
+
+      function populateExamsForSelectedClass(preserveExam = "") {
+        const cid = Number(classSel.value || 0);
+        const namesSet = new Set();
+        const classStuIds = new Set(studentsList.filter((s) => Number(s.classId) === cid).map((s) => Number(s.id)));
+        const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+
+        examsList.forEach((e) => {
+          if (session.role === "PARENTS" || !cid || Number(e.classId) === cid || Number(e.classId || 0) === 0) {
+            if (e.examName) namesSet.add(e.examName);
+          }
+        });
+        // Also include any examName found via existing marks for this class
+        marksList.forEach((m) => {
+          if (!cid || classStuIds.has(Number(m.studentId))) {
+            const ex = examMap.get(Number(m.examId));
+            const nm = ex?.examName || m.examName || "";
+            if (nm) namesSet.add(nm);
+          }
+        });
+
+        const names = Array.from(namesSet);
         if (session.role === "PARENTS") {
-          classStudents = studentsList.filter((s) => {
+          examSel.innerHTML = `<option value="">सभी परीक्षाएं</option>` +
+            names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+        } else if (names.length === 0) {
+          examSel.innerHTML = `<option value="">इस कक्षा में कोई परीक्षा सेट नहीं</option>`;
+        } else {
+          const allOpt = session.role === "STANDARD_USER" ? `<option value="">सभी परीक्षाएं</option>` : "";
+          examSel.innerHTML = allOpt + names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+          if (preserveExam && names.includes(preserveExam)) {
+            examSel.value = preserveExam;
+          } else if (names.length > 0) {
+            examSel.value = names[0];
+          }
+        }
+      }
+
+      function populateSubjectsForSelectedClass(preserveSub = "") {
+        if (session.role === "PARENTS") {
+          subSel.style.display = "none";
+          return;
+        }
+        subSel.style.display = "";
+        const cid = Number(classSel.value || 0);
+        const subs = getAllowedSubjectsForClass(cid);
+
+        if (session.role === "TEACHER") {
+          if (subs.length === 0) {
+            subSel.innerHTML = `<option value="">इस कक्षा में कोई आवंटित विषय नहीं</option>`;
+          } else {
+            subSel.innerHTML = subs.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
+            if (preserveSub && subs.some((s) => String(s.id) === String(preserveSub))) {
+              subSel.value = String(preserveSub);
+            }
+          }
+        } else {
+          // STANDARD_USER: can view All Subjects OR pick a specific Subject for single-subject register/editing/PDF
+          subSel.innerHTML = `<option value="">सभी विषय (समग्र सूची)</option>` +
+            subs.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
+          if (preserveSub && subs.some((s) => String(s.id) === String(preserveSub))) {
+            subSel.value = String(preserveSub);
+          }
+        }
+      }
+
+      function updateDirtySaveButton() {
+        let dirtyCount = 0;
+        draftMap.forEach((d) => { if (d.dirty) dirtyCount++; });
+        if (dirtyCount > 0) {
+          saveBtn.style.display = "";
+          saveBtn.disabled = false;
+          saveBtn.textContent = `💾 बदले गए अंक सेव करें (${dirtyCount})`;
+        } else {
+          saveBtn.disabled = true;
+          saveBtn.textContent = "💾 बदले गए अंक सेव करें";
+        }
+      }
+
+      function renderMarksView() {
+        draftMap.clear();
+        const cid = Number(classSel.value || 0);
+        const examName = examSel.value || "";
+        const subId = Number(subSel.value || 0);
+
+        // ===== PARENTS VIEW (Read-Only Own Children) =====
+        if (session.role === "PARENTS") {
+          saveBtn.style.display = "none";
+          metaBar.style.display = "none";
+          const norm10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+          const myMob = norm10(session.mobileNumber || session.username);
+          const myChildren = studentsList.filter((s) => {
             const fm = norm10(s.fatherMobile);
             const mm = norm10(s.motherMobile);
             const gm = norm10(s.guardianMobile);
             return myMob && (fm === myMob || mm === myMob || gm === myMob);
           });
-        }
-        const studentIds = new Set(classStudents.map((s) => Number(s.id)));
-        const studentMap = new Map(classStudents.map((s) => [Number(s.id), s]));
-        const subjectMap = new Map(subjectsList.map((s) => [Number(s.id), s.subjectName || `Sub ${s.id}`]));
-        const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+          const childIds = new Set(myChildren.map((s) => Number(s.id)));
+          const childMap = new Map(myChildren.map((s) => [Number(s.id), s]));
+          const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
 
-        const matchingMarks = marksList.filter((m) => {
-          if (!studentIds.has(Number(m.studentId))) return false;
-          const ex = examMap.get(Number(m.examId));
-          const exName = ex?.examName || m.examName || "";
-          if (examNameFilter && exName !== examNameFilter) return false;
-          return true;
-        });
+          const matching = marksList.filter((m) => {
+            if (!childIds.has(Number(m.studentId))) return false;
+            const ex = examMap.get(Number(m.examId));
+            const nm = ex?.examName || m.examName || "";
+            if (examName && nm !== examName) return false;
+            return true;
+          });
 
-        if (matchingMarks.length === 0) {
-          mount.innerHTML = `<div class="empty-state">चुनी गई कक्षा/परीक्षा के लिए कोई प्राप्तांक रिकॉर्ड नहीं मिला।</div>`;
+          printBtn.disabled = matching.length === 0;
+          if (matching.length === 0) {
+            marksMount.innerHTML = `<div class="empty-state">आपके विद्यार्थी का कोई परीक्षा प्राप्तांक अभी उपलब्ध नहीं है।</div>`;
+            return;
+          }
+
+          marksMount.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>विद्यार्थी</th>
+                    <th>कक्षा</th>
+                    <th>परीक्षा</th>
+                    <th>विषय</th>
+                    <th>प्राप्तांक</th>
+                    <th>ग्रेड</th>
+                    <th>टिप्पणी</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${matching.map((m) => {
+                    const stu = childMap.get(Number(m.studentId));
+                    const ex = examMap.get(Number(m.examId));
+                    const exLabel = ex?.examName || m.examName || `Exam #${m.examId}`;
+                    const maxM = Number(m.maxMarks || ex?.maxMarks || 100);
+                    const marksTxt = m.isAbsent
+                      ? `<span class="badge badge-danger">अनुपस्थित (AB)</span>`
+                      : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(maxM)}`;
+                    return `
+                      <tr>
+                        <td><strong>${escapeHtml(stu?.fullName || `Student #${m.studentId}`)}</strong>${stu?.rollNo ? `<br><small style="color:var(--text-muted);">रोल नं.: ${escapeHtml(stu.rollNo)}</small>` : ""}</td>
+                        <td>${escapeHtml(getClassLabel(stu?.classId))}</td>
+                        <td>${escapeHtml(exLabel)}</td>
+                        <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
+                        <td>${marksTxt}</td>
+                        <td><span class="badge badge-primary">${escapeHtml(m.grade || computeGrade(Number(m.marksObtained), maxM, m.isAbsent))}</span></td>
+                        <td>${escapeHtml(m.remarks || "-")}</td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
           return;
         }
 
-        mount.innerHTML = `
+        // ===== TEACHER OR STANDARD_USER =====
+        if (!cid) {
+          saveBtn.style.display = "none";
+          printBtn.disabled = true;
+          metaBar.style.display = "none";
+          marksMount.innerHTML = `<div class="empty-state">${session.role === "TEACHER" ? "आपके खाते में अभी कोई कक्षा व विषय आवंटित नहीं है।" : "कृपया कक्षा चुनें।"}</div>`;
+          return;
+        }
+
+        const classStudents = sortStudentsForRegister(
+          studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false)
+        );
+
+        // Mode A: Editable Subject-Wise Marks Entry & Update Register (TEACHER always; STANDARD_USER when specific exam + subject chosen)
+        const canEditSpecificSubject = Boolean(examName && subId > 0) && (
+          session.role === "STANDARD_USER" ||
+          (session.role === "TEACHER" && teacherScope?.assignedSubjectIdsByClass?.get(cid)?.has(subId))
+        );
+
+        if (canEditSpecificSubject) {
+          const activeExam = findMatchingExam(cid, examName, subId);
+          const maxMarks = Number(activeExam?.maxMarks || 100);
+          const passingMarks = Number(activeExam?.passingMarks ?? activeExam?.minPassingMarks ?? Math.round(maxMarks * 0.33));
+          const examDate = activeExam?.examDate || "";
+
+          metaBar.style.display = "flex";
+          metaBar.innerHTML = `
+            <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
+            <span>📝 परीक्षा: <strong>${escapeHtml(examName)}</strong></span>
+            <span>📘 विषय: <strong>${escapeHtml(getSubjectLabel(subId))}</strong></span>
+            <span>🎯 पूर्णांक: <strong>${escapeHtml(maxMarks)}</strong> (उत्तीर्णांक: ${escapeHtml(passingMarks)})</span>
+            ${examDate ? `<span>📅 दिनांक: <strong>${escapeHtml(examDate)}</strong></span>` : ""}
+            <span>👨‍🎓 विद्यार्थी: <strong>${classStudents.length}</strong></span>
+          `;
+
+          if (classStudents.length === 0) {
+            saveBtn.style.display = "none";
+            printBtn.disabled = true;
+            marksMount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
+            return;
+          }
+
+          saveBtn.style.display = "";
+          saveBtn.disabled = true;
+          printBtn.disabled = false;
+
+          classStudents.forEach((stu) => {
+            const existing = findExistingMark(stu.id, activeExam, examName, subId);
+            const initMarksStr = existing && !existing.isAbsent && existing.marksObtained !== undefined && existing.marksObtained !== null
+              ? String(existing.marksObtained)
+              : "";
+            draftMap.set(Number(stu.id), {
+              student: stu,
+              existingMark: existing,
+              initMarksStr,
+              initAbsent: Boolean(existing?.isAbsent),
+              initRemarks: String(existing?.remarks || ""),
+              marksStr: initMarksStr,
+              isAbsent: Boolean(existing?.isAbsent),
+              remarks: String(existing?.remarks || ""),
+              dirty: false
+            });
+          });
+
+          marksMount.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:54px;">रोल नं.</th>
+                    <th>विद्यार्थी व पिता का नाम</th>
+                    <th style="width:128px;">प्राप्तांक (/${escapeHtml(maxMarks)})</th>
+                    <th style="width:74px;text-align:center;">अनुप. (AB)</th>
+                    <th style="width:72px;text-align:center;">ग्रेड</th>
+                    <th style="min-width:130px;">टिप्पणी</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${classStudents.map((stu, idx) => {
+                    const sid = Number(stu.id);
+                    const d = draftMap.get(sid);
+                    const numVal = d.marksStr !== "" ? Number(d.marksStr) : null;
+                    const grade = computeGrade(numVal, maxMarks, d.isAbsent);
+                    const gradeCls = grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success");
+                    return `
+                      <tr data-sid="${sid}">
+                        <td style="text-align:center;font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
+                        <td>
+                          <strong>${escapeHtml(stu.fullName || `Student #${sid}`)}</strong>
+                          ${stu.fatherName ? `<br><small style="color:var(--text-muted);">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            class="vt-marks-input mark-num-input"
+                            data-sid="${sid}"
+                            min="0"
+                            max="${maxMarks}"
+                            step="0.5"
+                            placeholder="0-${maxMarks}"
+                            value="${escapeHtml(d.isAbsent ? "" : d.marksStr)}"
+                            ${d.isAbsent ? "disabled" : ""}
+                          />
+                        </td>
+                        <td style="text-align:center;">
+                          <input
+                            type="checkbox"
+                            class="mark-ab-check"
+                            data-sid="${sid}"
+                            ${d.isAbsent ? "checked" : ""}
+                            style="width:20px;height:20px;cursor:pointer;accent-color:var(--danger);"
+                            aria-label="अनुपस्थित"
+                          />
+                        </td>
+                        <td style="text-align:center;">
+                          <span class="badge ${gradeCls} mark-grade-badge" data-sid="${sid}">${escapeHtml(grade)}</span>
+                        </td>
+                        <td>
+                          <input
+                            type="text"
+                            class="mark-rem-input"
+                            data-sid="${sid}"
+                            placeholder="वैकल्पिक टिप्पणी"
+                            value="${escapeHtml(d.remarks)}"
+                            style="width:100%;min-width:110px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;"
+                          />
+                        </td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+
+          const recomputeRow = (sid) => {
+            const d = draftMap.get(sid);
+            if (!d) return;
+            const numInput = marksMount.querySelector(`.mark-num-input[data-sid="${sid}"]`);
+            const badge = marksMount.querySelector(`.mark-grade-badge[data-sid="${sid}"]`);
+
+            d.dirty = (
+              String(d.marksStr).trim() !== String(d.initMarksStr).trim() ||
+              Boolean(d.isAbsent) !== Boolean(d.initAbsent) ||
+              String(d.remarks).trim() !== String(d.initRemarks).trim()
+            );
+
+            if (numInput) {
+              numInput.classList.toggle("changed", d.dirty);
+            }
+
+            const numVal = !d.isAbsent && d.marksStr !== "" ? Number(d.marksStr) : null;
+            const grade = computeGrade(numVal, maxMarks, d.isAbsent);
+            if (badge) {
+              badge.textContent = grade;
+              badge.className = `badge ${grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success")} mark-grade-badge`;
+            }
+            updateDirtySaveButton();
+          };
+
+          marksMount.querySelectorAll(".mark-num-input").forEach((inp) => {
+            inp.addEventListener("input", () => {
+              const sid = Number(inp.getAttribute("data-sid"));
+              const d = draftMap.get(sid);
+              if (!d) return;
+              const raw = inp.value.trim();
+              if (raw !== "" && Number(raw) > maxMarks) {
+                inp.value = String(maxMarks);
+                showToast(`अधिकतम अंक ${maxMarks} से अधिक नहीं हो सकते।`);
+              } else if (raw !== "" && Number(raw) < 0) {
+                inp.value = "0";
+              }
+              d.marksStr = inp.value.trim();
+              recomputeRow(sid);
+            });
+          });
+
+          marksMount.querySelectorAll(".mark-ab-check").forEach((chk) => {
+            chk.addEventListener("change", () => {
+              const sid = Number(chk.getAttribute("data-sid"));
+              const d = draftMap.get(sid);
+              if (!d) return;
+              d.isAbsent = chk.checked;
+              const numInput = marksMount.querySelector(`.mark-num-input[data-sid="${sid}"]`);
+              if (numInput) {
+                numInput.disabled = chk.checked;
+                if (chk.checked) {
+                  numInput.value = "";
+                  d.marksStr = "";
+                }
+              }
+              recomputeRow(sid);
+            });
+          });
+
+          marksMount.querySelectorAll(".mark-rem-input").forEach((inp) => {
+            inp.addEventListener("input", () => {
+              const sid = Number(inp.getAttribute("data-sid"));
+              const d = draftMap.get(sid);
+              if (!d) return;
+              d.remarks = inp.value;
+              recomputeRow(sid);
+            });
+          });
+
+          return;
+        }
+
+        // Mode B: STANDARD_USER All-Subjects / Consolidated Overview Table
+        saveBtn.style.display = "none";
+        const stuIds = new Set(classStudents.map((s) => Number(s.id)));
+        const stuMap = new Map(classStudents.map((s) => [Number(s.id), s]));
+        const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+
+        const matchingMarks = marksList.filter((m) => {
+          if (!stuIds.has(Number(m.studentId))) return false;
+          const ex = examMap.get(Number(m.examId));
+          const nm = ex?.examName || m.examName || "";
+          if (examName && nm !== examName) return false;
+          if (subId > 0 && Number(m.subjectId) !== subId) return false;
+          return true;
+        });
+
+        metaBar.style.display = "flex";
+        metaBar.innerHTML = `
+          <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
+          <span>📝 परीक्षा: <strong>${escapeHtml(examName || "सभी परीक्षाएं")}</strong></span>
+          <span>📘 विषय: <strong>${subId > 0 ? escapeHtml(getSubjectLabel(subId)) : "सभी विषय"}</strong></span>
+          <span>📊 कुल प्रविष्टियाँ: <strong>${matchingMarks.length}</strong></span>
+          <span style="color:var(--primary-dark);">💡 किसी एक परीक्षा व विषय को चुनकर आप सीधे अंक दर्ज/अपडेट व विषयवार PDF प्रिंट कर सकते हैं।</span>
+        `;
+
+        printBtn.disabled = classStudents.length === 0 && matchingMarks.length === 0;
+
+        if (matchingMarks.length === 0) {
+          marksMount.innerHTML = `<div class="empty-state">चुनी गई कक्षा/परीक्षा के लिए कोई प्राप्तांक रिकॉर्ड नहीं मिला। अंक दर्ज करने के लिए ऊपर परीक्षा और विषय चुनें।</div>`;
+          return;
+        }
+
+        // If a specific exam is selected with All Subjects, display a clean Student × Subject Matrix!
+        if (examName && !subId) {
+          const subIdsSet = new Set(matchingMarks.map((m) => Number(m.subjectId)).filter((x) => x > 0));
+          examsList
+            .filter((e) => Number(e.classId) === cid && e.examName === examName && Number(e.subjectId) > 0)
+            .forEach((e) => subIdsSet.add(Number(e.subjectId)));
+          const colSubIds = Array.from(subIdsSet).sort((a, b) => getSubjectLabel(a).localeCompare(getSubjectLabel(b)));
+
+          marksMount.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:50px;">रोल नं.</th>
+                    <th>विद्यार्थी</th>
+                    ${colSubIds.map((id) => `<th style="text-align:center;">${escapeHtml(getSubjectLabel(id))}</th>`).join("")}
+                    <th style="text-align:center;">कुल योग</th>
+                    <th style="text-align:center;">%</th>
+                    <th style="text-align:center;">ग्रेड</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${classStudents.map((stu, idx) => {
+                    let sumObt = 0;
+                    let sumMax = 0;
+                    const cells = colSubIds.map((sId) => {
+                      const exObj = findMatchingExam(cid, examName, sId);
+                      const m = findExistingMark(stu.id, exObj, examName, sId);
+                      if (!m) return `<td style="text-align:center;color:var(--text-muted);">-</td>`;
+                      const mx = Number(m.maxMarks || exObj?.maxMarks || 100);
+                      sumMax += mx;
+                      if (m.isAbsent) return `<td style="text-align:center;"><span class="badge badge-danger">AB</span></td>`;
+                      const val = Number(m.marksObtained || 0);
+                      sumObt += val;
+                      return `<td style="text-align:center;font-weight:700;">${escapeHtml(val)}<small style="color:var(--text-muted);">/${escapeHtml(mx)}</small></td>`;
+                    }).join("");
+                    const pct = sumMax > 0 ? ((sumObt / sumMax) * 100).toFixed(1) : "-";
+                    const gr = sumMax > 0 ? computeGrade(sumObt, sumMax, false) : "-";
+                    return `
+                      <tr>
+                        <td style="text-align:center;font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
+                        <td><strong>${escapeHtml(stu.fullName)}</strong>${stu.fatherName ? `<br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName)}</small>` : ""}</td>
+                        ${cells}
+                        <td style="text-align:center;font-weight:800;">${sumMax > 0 ? `${sumObt}/${sumMax}` : "-"}</td>
+                        <td style="text-align:center;font-weight:700;">${pct === "-" ? "-" : `${pct}%`}</td>
+                        <td style="text-align:center;"><span class="badge badge-primary">${escapeHtml(gr)}</span></td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
+          return;
+        }
+
+        // Fallback flat list when All Exams + All Subjects is selected
+        marksMount.innerHTML = `
           <div class="table-wrap">
             <table>
               <thead>
@@ -114,24 +720,26 @@
                   <th>विषय</th>
                   <th>प्राप्तांक</th>
                   <th>ग्रेड</th>
+                  <th>टिप्पणी</th>
                 </tr>
               </thead>
               <tbody>
-                ${matchingMarks.slice(0, 150).map((m) => {
-                  const stu = studentMap.get(Number(m.studentId));
+                ${matchingMarks.slice(0, 250).map((m) => {
+                  const stu = stuMap.get(Number(m.studentId));
                   const ex = examMap.get(Number(m.examId));
-                  const exName = ex?.examName || m.examName || `Exam #${m.examId}`;
-                  const subName = subjectMap.get(Number(m.subjectId)) || `Subject #${m.subjectId}`;
+                  const exLabel = ex?.examName || m.examName || `Exam #${m.examId}`;
+                  const mx = Number(m.maxMarks || ex?.maxMarks || 100);
                   const marksTxt = m.isAbsent
                     ? `<span class="badge badge-danger">अनुपस्थित (AB)</span>`
-                    : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(m.maxMarks || ex?.maxMarks || 100)}`;
+                    : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(mx)}`;
                   return `
                     <tr>
-                      <td><strong>${escapeHtml(stu?.fullName || `Student #${m.studentId}`)}</strong>${stu?.rollNo ? `<br><small style="color:var(--text-muted);">Roll: ${escapeHtml(stu.rollNo)}</small>` : ""}</td>
-                      <td>${escapeHtml(exName)}</td>
-                      <td>${escapeHtml(subName)}</td>
+                      <td><strong>${escapeHtml(stu?.fullName || `Student #${m.studentId}`)}</strong>${stu?.rollNo ? `<br><small style="color:var(--text-muted);">रोल नं.: ${escapeHtml(stu.rollNo)}</small>` : ""}</td>
+                      <td>${escapeHtml(exLabel)}</td>
+                      <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
                       <td>${marksTxt}</td>
                       <td><span class="badge badge-primary">${escapeHtml(m.grade || "-")}</span></td>
+                      <td>${escapeHtml(m.remarks || "-")}</td>
                     </tr>
                   `;
                 }).join("")}
@@ -139,26 +747,406 @@
             </table>
           </div>
         `;
-      };
+      }
 
-      const populateExamNamesForClass = () => {
-        const cid = Number(document.getElementById("classFilter").value || 0);
-        const exNames = new Set();
-        examsList.forEach((e) => {
-          if (!cid || Number(e.classId) === cid || session.role === "PARENTS") {
-            if (e.examName) exNames.add(e.examName);
-          }
+      // ==================== SAVE CHANGED MARKS (ENCRYPTED MARKS_V1) ====================
+      saveBtn.addEventListener("click", async () => {
+        const cid = Number(classSel.value || 0);
+        const examName = examSel.value || "";
+        const subId = Number(subSel.value || 0);
+        if (!cid || !examName || !subId) return;
+
+        // Enforce strict teacher scope on write too
+        if (session.role === "TEACHER" && !teacherScope?.assignedSubjectIdsByClass?.get(cid)?.has(subId)) {
+          showToast("आप केवल अपने आवंटित विषय और कक्षा के अंक ही अपडेट कर सकते हैं।");
+          return;
+        }
+
+        const dirtyEntries = [];
+        draftMap.forEach((d, sid) => {
+          if (d.dirty) dirtyEntries.push({ sid, d });
         });
-        const sel = document.getElementById("examFilter");
-        sel.innerHTML = `<option value="">सभी परीक्षाएं</option>` + Array.from(exNames).map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
-      };
+        if (dirtyEntries.length === 0) return;
 
-      document.getElementById("classFilter").addEventListener("change", () => {
-        populateExamNamesForClass();
-        renderExamMarks();
+        const activeExam = findMatchingExam(cid, examName, subId);
+        if (!activeExam) {
+          showToast("इस कक्षा/परीक्षा का रिकॉर्ड नहीं मिला। कृपया पहले परीक्षा सेट करें।");
+          return;
+        }
+
+        const maxMarks = Number(activeExam.maxMarks || 100);
+        const passingMarks = Number(activeExam.passingMarks ?? activeExam.minPassingMarks ?? Math.round(maxMarks * 0.33));
+
+        // Validate all dirty inputs
+        for (const { d } of dirtyEntries) {
+          if (!d.isAbsent) {
+            if (d.marksStr === "" || !Number.isFinite(Number(d.marksStr))) {
+              showToast(`${d.student.fullName} के लिए मान्य अंक दर्ज करें या अनुपस्थित (AB) चुनें।`);
+              return;
+            }
+            const val = Number(d.marksStr);
+            if (val < 0 || val > maxMarks) {
+              showToast(`${d.student.fullName} के अंक 0 से ${maxMarks} के बीच होने चाहिए।`);
+              return;
+            }
+          }
+        }
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = "सेव हो रहा है...";
+        try {
+          let savedCount = 0;
+          for (const { sid, d } of dirtyEntries) {
+            const marksObtained = d.isAbsent ? 0 : Number(d.marksStr);
+            const grade = computeGrade(marksObtained, maxMarks, d.isAbsent);
+            const markId = d.existingMark?.id
+              ? Number(d.existingMark.id)
+              : await allocateNextEntityId(session, "exam_marks", marksList);
+
+            const savedPlain = await saveExamMarkItem(session, {
+              id: markId,
+              examId: Number(activeExam.id),
+              studentId: sid,
+              subjectId: subId,
+              marksObtained,
+              writtenMarksObtained: marksObtained,
+              oralMarksObtained: 0,
+              maxMarks,
+              passingMarks,
+              grade,
+              isAbsent: Boolean(d.isAbsent),
+              remarks: String(d.remarks || "").trim()
+            });
+
+            const idx = marksList.findIndex((m) => Number(m.id) === markId);
+            if (idx >= 0) marksList[idx] = savedPlain;
+            else marksList.push(savedPlain);
+            savedCount++;
+          }
+
+          const clsLabel = getClassLabel(cid);
+          const subLabel = getSubjectLabel(subId);
+          await logWebActivity(
+            session,
+            "SAVE_EXAM_MARKS",
+            `${clsLabel} — ${examName} (${subLabel}) में ${savedCount} विद्यार्थियों के अंक अपडेट किए गए`,
+            `${clsLabel} | ${examName} | ${subLabel} (${savedCount} छात्र)`
+          ).catch(() => {});
+
+          showToast(`${savedCount} विद्यार्थियों के अंक सुरक्षित रूप से सेव हो गए ✓`);
+          renderMarksView();
+        } catch (err) {
+          showToast(`अंक सेव करने में त्रुटि: ${err.message}`);
+          updateDirtySaveButton();
+        }
       });
-      document.getElementById("examFilter").addEventListener("change", renderExamMarks);
 
+      // ==================== UNIFIED BRANDED PDF EXPORT (CLASS & SUBJECT WISE) ====================
+      printBtn.addEventListener("click", () => {
+        const cid = Number(classSel.value || 0);
+        const examName = examSel.value || "";
+        const subId = Number(subSel.value || 0);
+
+        // 1. PARENTS PDF
+        if (session.role === "PARENTS") {
+          const norm10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+          const myMob = norm10(session.mobileNumber || session.username);
+          const myChildren = studentsList.filter((s) =>
+            myMob && (norm10(s.fatherMobile) === myMob || norm10(s.motherMobile) === myMob || norm10(s.guardianMobile) === myMob)
+          );
+          const childIds = new Set(myChildren.map((s) => Number(s.id)));
+          const childMap = new Map(myChildren.map((s) => [Number(s.id), s]));
+          const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+          const rows = marksList.filter((m) => {
+            if (!childIds.has(Number(m.studentId))) return false;
+            const ex = examMap.get(Number(m.examId));
+            return !examName || (ex?.examName || m.examName || "") === examName;
+          });
+          const bodyHtml = `
+            <table>
+              <thead>
+                <tr>
+                  <th class="center" style="width:40px;">क्र.</th>
+                  <th>विद्यार्थी</th>
+                  <th>कक्षा</th>
+                  <th>परीक्षा</th>
+                  <th>विषय</th>
+                  <th class="center">पूर्णांक</th>
+                  <th class="center">प्राप्तांक</th>
+                  <th class="center">ग्रेड</th>
+                  <th>टिप्पणी</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map((m, i) => {
+                  const stu = childMap.get(Number(m.studentId));
+                  const ex = examMap.get(Number(m.examId));
+                  const mx = Number(m.maxMarks || ex?.maxMarks || 100);
+                  return `
+                    <tr>
+                      <td class="center">${i + 1}</td>
+                      <td><strong>${escapeHtml(stu?.fullName || "-")}</strong></td>
+                      <td>${escapeHtml(getClassLabel(stu?.classId))}</td>
+                      <td>${escapeHtml(ex?.examName || m.examName || "-")}</td>
+                      <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
+                      <td class="center">${escapeHtml(mx)}</td>
+                      <td class="center">${m.isAbsent ? `<span class="badge-ab">AB</span>` : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong>`}</td>
+                      <td class="center"><strong>${escapeHtml(m.grade || "-")}</strong></td>
+                      <td>${escapeHtml(m.remarks || "")}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          `;
+          openBrandedPrintDocument({
+            session,
+            title: "विद्यार्थी परीक्षा परिणाम पत्रक",
+            subtitle: examName || "समस्त परीक्षाएं",
+            metaItems: [`कुल प्रविष्टियाँ: ${rows.length}`],
+            bodyHtml,
+            landscape: false,
+            activityLabel: `Parent Marks PDF (${examName || "All"})`
+          });
+          return;
+        }
+
+        if (!cid) return;
+        const clsLabel = getClassLabel(cid);
+        const classStudents = sortStudentsForRegister(
+          studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false)
+        );
+
+        // 2. SPECIFIC SUBJECT MARKS ENTRY / RECORD SHEET PDF (For both Subject Teacher & Standard User)
+        if (examName && subId > 0) {
+          const subLabel = getSubjectLabel(subId);
+          const activeExam = findMatchingExam(cid, examName, subId);
+          const maxMarks = Number(activeExam?.maxMarks || 100);
+          const passingMarks = Number(activeExam?.passingMarks ?? activeExam?.minPassingMarks ?? Math.round(maxMarks * 0.33));
+
+          let appeared = 0, passed = 0, absent = 0;
+          const rowsHtml = classStudents.map((stu, idx) => {
+            const d = draftMap.get(Number(stu.id));
+            const existing = d ? null : findExistingMark(stu.id, activeExam, examName, subId);
+            const isAb = d ? d.isAbsent : Boolean(existing?.isAbsent);
+            const valStr = d ? d.marksStr : (existing && !existing.isAbsent && existing.marksObtained != null ? String(existing.marksObtained) : "");
+            const rem = d ? d.remarks : String(existing?.remarks || "");
+            const valNum = !isAb && valStr !== "" ? Number(valStr) : null;
+            const gr = computeGrade(valNum, maxMarks, isAb);
+
+            let statusHtml = "-";
+            if (isAb) {
+              absent++;
+              statusHtml = `<span class="badge-ab">अनुपस्थित (AB)</span>`;
+            } else if (valNum !== null && Number.isFinite(valNum)) {
+              appeared++;
+              if (valNum >= passingMarks) {
+                passed++;
+                statusHtml = `<span class="badge-pass">उत्तीर्ण</span>`;
+              } else {
+                statusHtml = `<span class="badge-fail">अनुत्तीर्ण</span>`;
+              }
+            }
+
+            return `
+              <tr>
+                <td class="center">${idx + 1}</td>
+                <td class="center">${escapeHtml(stu.rollNo || "-")}</td>
+                <td><strong>${escapeHtml(stu.fullName || "-")}</strong></td>
+                <td>${escapeHtml(stu.fatherName || "-")}</td>
+                <td class="center">${escapeHtml(maxMarks)}</td>
+                <td class="center"><strong>${isAb ? "AB" : (valStr !== "" ? escapeHtml(valStr) : "")}</strong></td>
+                <td class="center"><strong>${escapeHtml(gr)}</strong></td>
+                <td class="center">${statusHtml}</td>
+                <td>${escapeHtml(rem)}</td>
+              </tr>
+            `;
+          }).join("");
+
+          const bodyHtml = `
+            <table>
+              <thead>
+                <tr>
+                  <th class="center" style="width:36px;">क्र.</th>
+                  <th class="center" style="width:54px;">रोल नं.</th>
+                  <th>विद्यार्थी का नाम</th>
+                  <th>पिता का नाम</th>
+                  <th class="center" style="width:54px;">पूर्णांक</th>
+                  <th class="center" style="width:66px;">प्राप्तांक</th>
+                  <th class="center" style="width:46px;">ग्रेड</th>
+                  <th class="center" style="width:76px;">परिणाम</th>
+                  <th>टिप्पणी</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+            <div style="margin-top:10px;padding:7px 10px;border:1px solid #93c5fd;border-radius:8px;background:#f8fafc;font-size:11.5px;display:flex;flex-wrap:wrap;gap:12px;font-weight:700;">
+              <span>कुल विद्यार्थी: ${classStudents.length}</span>
+              <span>उपस्थित: ${appeared}</span>
+              <span>अनुपस्थित (AB): ${absent}</span>
+              <span>उत्तीर्ण: ${passed}</span>
+              <span>उत्तीर्ण %: ${appeared > 0 ? ((passed / appeared) * 100).toFixed(1) : "0.0"}%</span>
+            </div>
+            <div class="pdf-sign-row">
+              <div class="pdf-sign-col">विषय अध्यापक हस्ताक्षर<br><small>(${escapeHtml(session.displayName || "")})</small></div>
+              <div class="pdf-sign-col">कक्षाध्यापक हस्ताक्षर</div>
+              <div class="pdf-sign-col">प्रधानाचार्य / संस्था प्रधान</div>
+            </div>
+          `;
+
+          openBrandedPrintDocument({
+            session,
+            title: "विषयवार परीक्षा अंक प्रविष्टि पत्रक",
+            subtitle: `${clsLabel} — ${examName} — विषय: ${subLabel}`,
+            metaItems: [
+              `कक्षा: ${clsLabel}`,
+              `परीक्षा: ${examName}`,
+              `विषय: ${subLabel}`,
+              `पूर्णांक: ${maxMarks} (उत्तीर्णांक: ${passingMarks})`
+            ],
+            bodyHtml,
+            landscape: false,
+            activityLabel: `${clsLabel} | ${examName} | ${subLabel}`
+          });
+          return;
+        }
+
+        // 3. STANDARD_USER ALL-SUBJECTS CLASS-WISE CONSOLIDATED PDF
+        const stuIds = new Set(classStudents.map((s) => Number(s.id)));
+        const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+        const matchingMarks = marksList.filter((m) => {
+          if (!stuIds.has(Number(m.studentId))) return false;
+          const ex = examMap.get(Number(m.examId));
+          const nm = ex?.examName || m.examName || "";
+          if (examName && nm !== examName) return false;
+          return true;
+        });
+
+        if (examName) {
+          const subIdsSet = new Set(matchingMarks.map((m) => Number(m.subjectId)).filter((x) => x > 0));
+          examsList
+            .filter((e) => Number(e.classId) === cid && e.examName === examName && Number(e.subjectId) > 0)
+            .forEach((e) => subIdsSet.add(Number(e.subjectId)));
+          const colSubIds = Array.from(subIdsSet).sort((a, b) => getSubjectLabel(a).localeCompare(getSubjectLabel(b)));
+
+          const bodyHtml = `
+            <table>
+              <thead>
+                <tr>
+                  <th class="center" style="width:36px;">क्र.</th>
+                  <th class="center" style="width:52px;">रोल नं.</th>
+                  <th>विद्यार्थी व पिता का नाम</th>
+                  ${colSubIds.map((id) => `<th class="center">${escapeHtml(getSubjectLabel(id))}</th>`).join("")}
+                  <th class="center">योग</th>
+                  <th class="center">%</th>
+                  <th class="center">ग्रेड</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${classStudents.map((stu, idx) => {
+                  let sumObt = 0, sumMax = 0;
+                  const cells = colSubIds.map((sId) => {
+                    const exObj = findMatchingExam(cid, examName, sId);
+                    const m = findExistingMark(stu.id, exObj, examName, sId);
+                    if (!m) return `<td class="center">-</td>`;
+                    const mx = Number(m.maxMarks || exObj?.maxMarks || 100);
+                    sumMax += mx;
+                    if (m.isAbsent) return `<td class="center"><span class="badge-ab">AB</span></td>`;
+                    const val = Number(m.marksObtained || 0);
+                    sumObt += val;
+                    return `<td class="center"><strong>${escapeHtml(val)}</strong>/${escapeHtml(mx)}</td>`;
+                  }).join("");
+                  const pct = sumMax > 0 ? ((sumObt / sumMax) * 100).toFixed(1) : "-";
+                  const gr = sumMax > 0 ? computeGrade(sumObt, sumMax, false) : "-";
+                  return `
+                    <tr>
+                      <td class="center">${idx + 1}</td>
+                      <td class="center">${escapeHtml(stu.rollNo || "-")}</td>
+                      <td><strong>${escapeHtml(stu.fullName)}</strong>${stu.fatherName ? `<br><small>${escapeHtml(stu.fatherName)}</small>` : ""}</td>
+                      ${cells}
+                      <td class="center"><strong>${sumMax > 0 ? `${sumObt}/${sumMax}` : "-"}</strong></td>
+                      <td class="center">${pct === "-" ? "-" : `${pct}%`}</td>
+                      <td class="center"><strong>${escapeHtml(gr)}</strong></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+            <div class="pdf-sign-row">
+              <div class="pdf-sign-col">परीक्षा प्रभारी हस्ताक्षर</div>
+              <div class="pdf-sign-col">कक्षाध्यापक हस्ताक्षर</div>
+              <div class="pdf-sign-col">प्रधानाचार्य / संस्था प्रधान</div>
+            </div>
+          `;
+
+          openBrandedPrintDocument({
+            session,
+            title: "कक्षावार समग्र परीक्षा अंक तालिका",
+            subtitle: `${clsLabel} — ${examName} (सभी विषय)`,
+            metaItems: [`कक्षा: ${clsLabel}`, `परीक्षा: ${examName}`, `कुल विद्यार्थी: ${classStudents.length}`],
+            bodyHtml,
+            landscape: colSubIds.length >= 5,
+            activityLabel: `${clsLabel} | ${examName} | All Subjects`
+          });
+          return;
+        }
+
+        // All exams flat table PDF
+        const stuMap = new Map(classStudents.map((s) => [Number(s.id), s]));
+        const bodyHtml = `
+          <table>
+            <thead>
+              <tr>
+                <th class="center">क्र.</th>
+                <th>विद्यार्थी</th>
+                <th>परीक्षा</th>
+                <th>विषय</th>
+                <th class="center">प्राप्तांक</th>
+                <th class="center">ग्रेड</th>
+                <th>टिप्पणी</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${matchingMarks.map((m, i) => {
+                const stu = stuMap.get(Number(m.studentId));
+                const ex = examMap.get(Number(m.examId));
+                const mx = Number(m.maxMarks || ex?.maxMarks || 100);
+                return `
+                  <tr>
+                    <td class="center">${i + 1}</td>
+                    <td><strong>${escapeHtml(stu?.fullName || "-")}</strong></td>
+                    <td>${escapeHtml(ex?.examName || m.examName || "-")}</td>
+                    <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
+                    <td class="center">${m.isAbsent ? `<span class="badge-ab">AB</span>` : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(mx)}`}</td>
+                    <td class="center"><strong>${escapeHtml(m.grade || "-")}</strong></td>
+                    <td>${escapeHtml(m.remarks || "")}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        `;
+        openBrandedPrintDocument({
+          session,
+          title: "कक्षावार परीक्षा अंक विवरण",
+          subtitle: `${clsLabel} — सभी परीक्षाएं`,
+          metaItems: [`कक्षा: ${clsLabel}`, `कुल प्रविष्टियाँ: ${matchingMarks.length}`],
+          bodyHtml,
+          landscape: false,
+          activityLabel: `${clsLabel} | All Exams`
+        });
+      });
+
+      // ==================== FILTER LISTENERS ====================
+      classSel.addEventListener("change", () => {
+        populateExamsForSelectedClass();
+        populateSubjectsForSelectedClass();
+        renderMarksView();
+      });
+      examSel.addEventListener("change", renderMarksView);
+      subSel.addEventListener("change", renderMarksView);
+
+      // ==================== DATA LOADER ====================
       const loadExams = async (force = false) => {
         try {
           const [classes, students, subjects, exams, marks, teachers, periods, assignments] = await Promise.all([
@@ -171,47 +1159,79 @@
             session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
           ]);
-          const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
-          const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
-          classesList = scope.isTeacher
-            ? sortedAll.filter((c) => scope.assignedClassIds.has(Number(c.id)))
-            : sortedAll;
+
+          teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+          const sortedAll = [...classes].sort(
+            (a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id)
+          );
+          allClassesList = sortedAll;
+
+          if (teacherScope.isTeacher) {
+            // Strict Subject-Teacher scope: ONLY classes where the teacher has assigned subjects
+            classesList = sortedAll.filter((c) => {
+              const sSet = teacherScope.assignedSubjectIdsByClass.get(Number(c.id));
+              return sSet && sSet.size > 0;
+            });
+            scopeBanner.style.display = "";
+            scopeBanner.className = "alert-box alert-info";
+            scopeBanner.innerHTML = classesList.length > 0
+              ? `👩‍🏫 <strong>विषय अध्यापक मोड:</strong> आप केवल अपनी आवंटित कक्षाओं (${classesList.length}) व आवंटित विषयों के अंक प्रविष्ट/अपडेट कर सकते हैं और अपने रिकॉर्ड हेतु विषयवार PDF प्रिंट/डाउनलोड कर सकते हैं।`
+              : `⚠️ आपके खाते में अभी कोई कक्षा/विषय आवंटित नहीं है। कृपया संस्था प्रधान से विषय आवंटन करवाएँ।`;
+          } else if (session.role === "STANDARD_USER") {
+            classesList = sortedAll;
+            scopeBanner.style.display = "";
+            scopeBanner.className = "alert-box alert-success";
+            scopeBanner.innerHTML = `🏫 <strong>विद्यालय प्रबंधन मोड:</strong> आप सभी कक्षाओं व सभी विषयों के अंक देख/अपडेट कर सकते हैं तथा कक्षा व विषय अनुसार PDF प्रिंट/डाउनलोड कर सकते हैं।`;
+          } else {
+            classesList = sortedAll;
+            scopeBanner.style.display = "none";
+          }
+
           studentsList = students;
           subjectsList = subjects;
           examsList = exams;
           marksList = marks;
 
           const params = new URLSearchParams(window.location.search);
-          const initClassId = params.get("classId") || "";
-          const initExamName = params.get("examName") || "";
+          const initClassId = params.get("classId") || classSel.value || "";
+          const initExamName = params.get("examName") || examSel.value || "";
+          const initSubId = params.get("subjectId") || subSel.value || "";
 
-          const clsSel = document.getElementById("classFilter");
           if (session.role === "PARENTS") {
-            clsSel.style.display = "none";
+            classSel.style.display = "none";
           } else {
-            clsSel.innerHTML = classesList.length === 0
+            classSel.style.display = "";
+            classSel.innerHTML = classesList.length === 0
               ? `<option value="">कोई कक्षा आवंटित नहीं</option>`
               : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
             if (initClassId && classesList.some((c) => String(c.id) === String(initClassId))) {
-              clsSel.value = initClassId;
+              classSel.value = initClassId;
             }
           }
 
-          populateExamNamesForClass();
-          if (initExamName) {
-            const exSel = document.getElementById("examFilter");
-            if (Array.from(exSel.options).some((o) => o.value === initExamName)) {
-              exSel.value = initExamName;
-            }
-          }
-          renderExamMarks();
+          populateExamsForSelectedClass(initExamName);
+          populateSubjectsForSelectedClass(initSubId);
+          renderMarksView();
         } catch (err) {
-          document.getElementById("marksMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+          marksMount.innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
       };
 
-      initAppShell(session, "exams", "परीक्षा व बोर्ड रिज़ल्ट", () => loadExams(true));
+      initAppShell(session, "exams", "परीक्षा व बोर्ड परिणाम", async () => {
+        if (activeTab === "board" && boardMapController) {
+          await boardMapController.reload();
+        } else {
+          await loadExams(true);
+        }
+      });
+
       await loadExams(false);
+
+      // Support deep link ?tab=board
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get("tab") === "board") {
+        await switchTab("board");
+      }
     }
   </script>
 </body>
