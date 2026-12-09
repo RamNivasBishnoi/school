@@ -66,6 +66,7 @@
       allocateNextEntityId,
       saveSchoolEntityItem,
       renderAppOnlyNoticeBox,
+      logWebActivity,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -165,6 +166,12 @@
           };
           await saveSchoolEntityItem(session, "holidays", targetId, payload);
           holidaysList.push(payload);
+          logWebActivity(
+            session,
+            "ADD_HOLIDAY",
+            `अवकाश '${title}' (${startDate} से ${endDate}) जोड़ा गया`,
+            `${title} (${startDate})`
+          ).catch(() => {});
           closeModal();
           renderHolidays();
           showToast("नया अवकाश जुड़ गया ✓");
