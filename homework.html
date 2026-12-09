@@ -38,6 +38,7 @@
       saveHomeworkCheckItem,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
+      logWebActivity,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -245,6 +246,13 @@
             entry.existing = payload;
             saved++;
           }
+          const clsLabel = document.getElementById("classSelect").options[document.getElementById("classSelect").selectedIndex]?.text || `Class #${cid}`;
+          logWebActivity(
+            session,
+            "SAVE_HOMEWORK",
+            `${clsLabel} — ${subName} (${isoDate}) का ${saved} विद्यार्थियों का गृहकार्य सहेजा गया`,
+            `${clsLabel} | ${subName} | ${isoDate}`
+          ).catch(() => {});
           showToast(`${saved} विद्यार्थियों का गृहकार्य सहेजा गया ✓`);
         } catch (err) {
           showToast(`त्रुटि: ${err.message}`);
