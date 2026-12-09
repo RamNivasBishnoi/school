@@ -44,6 +44,10 @@
             <label for="fbPass">पासवर्ड (Password)</label>
             <input type="password" id="fbPass" required autocomplete="current-password" placeholder="कम से कम 6 अक्षर">
           </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#1e293b;cursor:pointer;user-select:none;">
+            <input type="checkbox" id="rememberEmailChk" checked style="width:17px;height:17px;accent-color:#1a4d8f;" />
+            <span>ईमेल पता ब्राउज़र में सेव रखें (Remember Email)</span>
+          </label>
           <button type="submit" class="btn btn-primary btn-block" id="emailLoginBtn">ईमेल से साइन-इन करें</button>
           <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
             <button type="button" class="btn btn-soft btn-sm" id="emailSignUpBtn" style="flex:1;">नया ईमेल खाता बनाएं</button>
@@ -52,7 +56,7 @@
         </form>
       </section>
 
-      <!-- STEP 2: VidyaTrack Username & Password Login -->
+      <!-- STEP 2: VidyaTrack Username / Mobile & Password Login -->
       <section id="step2Section" style="display:none;">
         <div class="alert-box alert-success" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div>
@@ -64,8 +68,8 @@
 
         <form id="schoolLoginForm" style="display:flex;flex-direction:column;gap:11px;">
           <div class="form-group">
-            <label for="vtUsername">यूज़रनेम (Admin / Teacher Code / Parent Mobile)</label>
-            <input type="text" id="vtUsername" required autocomplete="username" placeholder="जैसे: userone, TCH101 या अभिभावक मोबाइल">
+            <label for="vtUsername">यूज़रनेम या मोबाइल नंबर (Admin / Teacher Mobile / Parent Mobile)</label>
+            <input type="text" id="vtUsername" required autocomplete="username" placeholder="जैसे: userone, TCH101 या 10 अंकों का अध्यापक/अभिभावक मोबाइल">
           </div>
           <div class="form-group">
             <label for="vtPassword">स्कूल पासवर्ड</label>
@@ -75,11 +79,15 @@
             <label for="vtSchoolCode">विद्यालय चुनें (Multiple Schools)</label>
             <select id="vtSchoolCode"></select>
           </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#1e293b;cursor:pointer;user-select:none;">
+            <input type="checkbox" id="rememberSchoolLoginChk" checked style="width:17px;height:17px;accent-color:#1a4d8f;" />
+            <span>लॉगिन सेव रखें (अगली बार सीधे पोर्टल खुलेगा)</span>
+          </label>
           <button type="submit" class="btn btn-primary btn-block" id="schoolLoginBtn">पोर्टल में प्रवेश करें →</button>
         </form>
 
         <div class="alert-box alert-info" style="margin-top:12px;margin-bottom:0;font-size:12.5px;">
-          <strong>नोट:</strong> Web Version में <strong>Admin, Teacher और Parents</strong> लॉगिन कर सकते हैं।
+          <strong>नोट:</strong> Web Version में <strong>Admin, Teacher (कोड या मोबाइल नं. से) और Parents</strong> लॉगिन कर सकते हैं।
         </div>
       </section>
 
@@ -108,6 +116,8 @@
       authenticateSchoolUser,
       getWebSession,
       getHomeUrlForRole,
+      loadRememberedLogin,
+      saveRememberedLogin,
       fullLogout,
       maybeShowAndroidApkPopup,
       renderAppOnlyNoticeBox,
@@ -125,6 +135,19 @@
     const emailTextEl = document.getElementById("signedInEmailText");
     const schoolSelectGroup = document.getElementById("schoolSelectGroup");
     const schoolSelect = document.getElementById("vtSchoolCode");
+    const rememberEmailChk = document.getElementById("rememberEmailChk");
+    const rememberSchoolLoginChk = document.getElementById("rememberSchoolLoginChk");
+
+    // Pre-fill saved browser login preferences (never stores passwords or admin tokens)
+    const savedLoginPref = loadRememberedLogin();
+    rememberEmailChk.checked = savedLoginPref.rememberEmail;
+    rememberSchoolLoginChk.checked = savedLoginPref.rememberSchoolUser;
+    if (savedLoginPref.rememberEmail && savedLoginPref.savedEmail) {
+      document.getElementById("fbEmail").value = savedLoginPref.savedEmail;
+    }
+    if (savedLoginPref.rememberSchoolUser && savedLoginPref.savedUsername) {
+      document.getElementById("vtUsername").value = savedLoginPref.savedUsername;
+    }
 
     document.getElementById("directBoardLink").href = BOARD_RESULTS_URL;
     renderAppOnlyNoticeBox(document.getElementById("loginAppOnlyNotice"));
@@ -222,6 +245,10 @@
       showStatus("ईमेल सत्यापित हो रहा है...", "info");
       try {
         const res = await firebaseEmailSignIn(email, pass);
+        saveRememberedLogin({
+          rememberEmail: rememberEmailChk.checked,
+          savedEmail: rememberEmailChk.checked ? email : ""
+        });
         showStatus("", "info");
         switchToStep(2, res.user);
       } catch (err) {
@@ -242,7 +269,11 @@
       showStatus("नया ईमेल खाता बन रहा है...", "info");
       try {
         const res = await firebaseEmailSignUp(email, pass);
-        showStatus("ईमेल खाता सफलतापूर्वक बन गया! अब Step 2 में स्कूल यूज़रनेम/पासवर्ड दर्ज करें।", "success");
+        saveRememberedLogin({
+          rememberEmail: rememberEmailChk.checked,
+          savedEmail: rememberEmailChk.checked ? email : ""
+        });
+        showStatus("ईमेल खाता सफलतापूर्वक बन गया! अब Step 2 में स्कूल यूज़रनेम/मोबाइल व पासवर्ड दर्ज करें।", "success");
         switchToStep(2, res.user);
       } catch (err) {
         showFriendlyFirebaseError(err);
@@ -269,25 +300,34 @@
       await fullLogout();
     });
 
-    // Step 2: School Username & Password Login
+    // Step 2: School Username / Mobile & Password Login
     document.getElementById("schoolLoginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const username = document.getElementById("vtUsername").value.trim();
       const password = document.getElementById("vtPassword").value.trim();
       const chosenSchool = schoolSelectGroup.style.display !== "none" ? schoolSelect.value : "";
+      const rememberLogin = rememberSchoolLoginChk.checked;
       const btn = document.getElementById("schoolLoginBtn");
       btn.disabled = true;
       showStatus("स्कूल खाते की जांच हो रही है...", "info");
       try {
-        const result = await authenticateSchoolUser(username, password, chosenSchool);
+        const result = await authenticateSchoolUser(username, password, chosenSchool, rememberLogin);
         if (result.needsSchoolSelection) {
           schoolSelect.innerHTML = result.choices
             .map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.schoolName)} (कोड: ${escapeHtml(c.code)})</option>`)
             .join("");
+          if (savedLoginPref.savedSchoolCode && result.choices.some((c) => c.code === savedLoginPref.savedSchoolCode)) {
+            schoolSelect.value = savedLoginPref.savedSchoolCode;
+          }
           schoolSelectGroup.style.display = "block";
           showStatus("इस खाते से एक से अधिक विद्यालय जुड़े हैं — कृपया विद्यालय चुनकर दोबारा प्रवेश दबाएं।", "info");
           return;
         }
+        saveRememberedLogin({
+          rememberSchoolUser: rememberLogin,
+          savedUsername: rememberLogin ? username : "",
+          savedSchoolCode: rememberLogin ? (result.session.schoolCodeNumber || chosenSchool) : ""
+        });
         window.location.href = getHomeUrlForRole(result.session.role);
       } catch (err) {
         showStatus(escapeHtml(err?.message || "लॉगिन विफल रहा।"), "danger");
