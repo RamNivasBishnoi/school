@@ -255,6 +255,7 @@
       formatNotifDateTime,
       getNotifCategoryMeta,
       renderAppOnlyNoticeBox,
+      logWebActivity,
       showToast,
       escapeHtml,
       BOARD_RESULTS_URL
@@ -425,6 +426,12 @@
 
           await saveSchoolEntityItem(session, "teachers", Number(existing.id), payload);
           activeTeacherRecord = payload;
+          logWebActivity(
+            session,
+            "UPDATE_OWN_PROFILE",
+            `अध्यापक ${payload.fullName} ने अपनी प्रोफाइल अपडेट की`,
+            payload.fullName
+          ).catch(() => {});
           closeOwnModal();
           showToast("आपकी प्रोफाइल अपडेट हो गई ✓");
           await loadPortal(true);
