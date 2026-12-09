@@ -511,6 +511,20 @@ tr:last-child td { border-bottom: none; }
   overflow: hidden;
   touch-action: none;
 }
+.vt-map-root.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  padding: calc(10px + var(--safe-top)) 12px calc(24px + var(--safe-bottom)) 12px;
+}
+.vt-map-root.fullscreen .vt-map-stage {
+  height: clamp(460px, 74vh, 84vh) !important;
+  border-radius: 12px;
+}
 .vt-map-stage.fullscreen {
   position: fixed;
   inset: 0;
