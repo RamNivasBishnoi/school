@@ -35,7 +35,8 @@
       initAppShell,
       fetchSchoolEntity,
       allocateNextEntityId,
-      saveSchoolEntityItem,
+      saveStudentAttendanceItem,
+      resolveTeacherScope,
       renderAppOnlyNoticeBox,
       showToast,
       escapeHtml
@@ -92,6 +93,11 @@
           });
 
         const mount = document.getElementById("attTableMount");
+        if (!cid || classesList.length === 0) {
+          updateSummary();
+          mount.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">आप किसी भी कक्षा के कक्षाध्यापक (Class Teacher) के रूप में आवंटित नहीं हैं। विद्यार्थी उपस्थिति केवल संबंधित कक्षाध्यापक या कार्यालय द्वारा लगाई जा सकती है।</div>`;
+          return;
+        }
         if (classStudents.length === 0) {
           updateSummary();
           mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
@@ -219,8 +225,8 @@
               updatedAt: Date.now()
             };
 
-            await saveSchoolEntityItem(session, "attendance", targetId, payload);
-            const idx = attendanceList.findIndex((x) => Number(x.id) === targetId);
+            await saveStudentAttendanceItem(session, payload);
+            const idx = attendanceList.findIndex((x) => Number(x.targetId ?? x.studentId) === sid && normalizeDateMatches(x.date, isoDate));
             if (idx >= 0) attendanceList[idx] = payload;
             else attendanceList.push(payload);
             entry.existingRecord = payload;
@@ -240,19 +246,28 @@
 
       const loadAll = async (force = false) => {
         try {
-          const [classes, students, attendance] = await Promise.all([
+          const [classes, students, attendance, teachers] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
-            fetchSchoolEntity(session, "attendance", force).catch(() => [])
+            fetchSchoolEntity(session, "attendance", force).catch(() => []),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([])
           ]);
-          classesList = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          const scope = resolveTeacherScope(session, { teachers, classes });
+          const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          classesList = scope.isTeacher
+            ? sortedAll.filter((c) => scope.classTeacherClassIds.has(Number(c.id)))
+            : sortedAll;
           studentsList = students;
           attendanceList = attendance;
 
           const sel = document.getElementById("classSelect");
           const prev = sel.value || initialClassId;
-          sel.innerHTML = classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
+          sel.innerHTML = classesList.length === 0
+            ? `<option value="">कोई कक्षाध्यापक कक्षा आवंटित नहीं</option>`
+            : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
           if (prev && classesList.some((c) => String(c.id) === String(prev))) sel.value = prev;
+          document.getElementById("saveAttBtn").disabled = classesList.length === 0;
+          document.getElementById("markAllPresentBtn").disabled = classesList.length === 0;
           renderClassAttendance();
         } catch (err) {
           document.getElementById("attTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
