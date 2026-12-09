@@ -49,8 +49,14 @@
         "मासिक उपस्थिति रजिस्टर PDF, ऑटो अनुपस्थिति SMS व बायोमेट्रिक/GPS अध्यापक हाजिरी केवल Android App में उपलब्ध है।"
       ]);
 
+      const getLocalIsoDate = (d = new Date()) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      };
       const dateInput = document.getElementById("attDate");
-      dateInput.value = new Date().toISOString().slice(0, 10);
+      dateInput.value = getLocalIsoDate();
 
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
@@ -298,7 +304,8 @@
           const [classes, students, attendance, teachers] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
-            fetchSchoolEntity(session, "attendance", force).catch(() => []),
+            // Always fetch fresh attendance from cloud so recent Android App saves appear immediately
+            fetchSchoolEntity(session, "attendance", true).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([])
           ]);
           const scope = resolveTeacherScope(session, { teachers, classes });
