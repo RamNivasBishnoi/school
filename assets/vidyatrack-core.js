@@ -93,10 +93,13 @@ export async function decryptJsonObject(cipherText) {
 
 export async function decodeCredentialRecord(rawObj, fallbackKey = "") {
   if (!rawObj || typeof rawObj !== "object") return null;
-  let base = rawObj;
+  let base = { ...rawObj };
   if (typeof rawObj.encData === "string") {
     const dec = await decryptJsonObject(rawObj.encData);
-    base = dec || {};
+    if (dec && typeof dec === "object") {
+      base = { ...rawObj, ...dec };
+    }
+    delete base.encData;
   }
   const out = {};
   for (const [k, v] of Object.entries(base)) {
@@ -280,7 +283,7 @@ async function getCustomRtdbToken(webApiKey, email) {
 
 export async function getAuthTokenForUrl(targetBaseUrl, webApiKey = "") {
   const user = auth.currentUser || (await waitForFirebaseUser());
-  if (!user) throw new Error("Firebase Sign-In आवश्यक है। कृपया पहले ईमेल या Google से लॉगिन करें।");
+  if (!user) throw new Error("क्लाउड साइन-इन आवश्यक है। कृपया पहले ईमेल या Google से लॉगिन करें।");
   if (isPrimaryRtdbUrl(targetBaseUrl)) {
     return user.getIdToken();
   }
@@ -300,7 +303,7 @@ export async function rtdbGet(baseUrl, path, webApiKey = "") {
   const res = await fetch(url, { method: "GET" });
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
-    throw new Error(`Firebase Read Error (${res.status}): ${txt.slice(0, 140)}`);
+    throw new Error(`क्लाउड डेटा पढ़ने में त्रुटि (${res.status}): ${txt.slice(0, 140)}`);
   }
   return res.json();
 }
@@ -317,7 +320,7 @@ export async function rtdbPut(baseUrl, path, dataObj, webApiKey = "") {
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
-    throw new Error(`Firebase Write Error (${res.status}): ${txt.slice(0, 140)}`);
+    throw new Error(`डेटा सहेजने में त्रुटि (${res.status}): ${txt.slice(0, 140)}`);
   }
   return res.json();
 }
@@ -334,7 +337,7 @@ export async function rtdbPatch(baseUrl, path, dataObj, webApiKey = "") {
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
-    throw new Error(`Firebase Patch Error (${res.status}): ${txt.slice(0, 140)}`);
+    throw new Error(`डेटा अपडेट करने में त्रुटि (${res.status}): ${txt.slice(0, 140)}`);
   }
   return res.json();
 }
@@ -395,7 +398,10 @@ export function flattenAttendanceRecords(raw) {
 
 export function normalizeMobile10(raw) {
   const digits = String(raw || "").replace(/\D/g, "");
-  return digits.length >= 10 ? digits.slice(-10) : "";
+  if (digits.length === 10) return digits;
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  return "";
 }
 
 // Step 2: School Username/Password Auth + Session & Multi-School Resolution
@@ -458,46 +464,123 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
 
   const rawCreds = await rtdbGet(PRIMARY_RTDB_URL, "Users_Credentials");
   if (!rawCreds || typeof rawCreds !== "object") {
-    throw new Error("Firebase में Users_Credentials डेटा नहीं मिला।");
+    throw new Error("यूज़र खाता डेटा उपलब्ध नहीं है। कृपया थोड़ी देर बाद पुनः प्रयास करें।");
   }
 
+  const inputLower = cleanUser.toLowerCase();
   const inputMob10 = normalizeMobile10(cleanUser);
-  const matchedByUsername = [];
-  const matchedByMobile = [];
+  const candidateMap = new Map();
+  const decodedAll = [];
 
   for (const [key, val] of Object.entries(rawCreds)) {
-    if (!val || typeof val !== "object") continue;
+    if (key === "All_Payments" || !val || typeof val !== "object") continue;
     const dec = await decodeCredentialRecord(val, key);
     if (!dec) continue;
+    decodedAll.push(dec);
+    if (isWebAdminRole(dec.role, dec.username)) continue;
+
     const decUser = String(dec.username || "").trim().toLowerCase();
-    if (decUser === cleanUser.toLowerCase()) {
-      matchedByUsername.push(dec);
-    } else if (inputMob10.length === 10) {
-      const decMob10 = normalizeMobile10(dec.mobileNumber || dec.phone || "");
-      if (decMob10 && decMob10 === inputMob10) {
-        matchedByMobile.push(dec);
+    const decUserMob10 = normalizeMobile10(dec.username || "");
+    const decMob10 = normalizeMobile10(dec.mobileNumber || dec.phone || dec.mobile || dec.contactNumber || "");
+
+    const isDirectMatch = decUser === inputLower || (inputMob10.length === 10 && decUserMob10 === inputMob10);
+    const isMobileMatch = inputMob10.length === 10 && decMob10 === inputMob10;
+
+    if (isDirectMatch || isMobileMatch) {
+      const mapKey = decUser || key.toLowerCase();
+      if (!candidateMap.has(mapKey)) {
+        candidateMap.set(mapKey, { rec: dec, isDirect: isDirectMatch });
       }
     }
   }
 
-  const candidateUsers = matchedByUsername.length > 0 ? matchedByUsername : matchedByMobile;
-  if (candidateUsers.length === 0) {
-    throw new Error("यूज़रनेम या पंजीकृत मोबाइल नंबर नहीं मिला। कृपया सही विवरण जांचें।");
+  // Fallback for Teacher accounts whose User credential did not store mobileNumber yet,
+  // while their Teacher profile in the school's teachers node matches the entered 10-digit mobile.
+  if (inputMob10.length === 10) {
+    const existingHasPassMatch = Array.from(candidateMap.values()).some(
+      (c) => String(c.rec.password || "").trim() === cleanPass
+    );
+    if (!existingHasPassMatch) {
+      const teacherPassCandidates = decodedAll.filter((dec) => {
+        if (isWebAdminRole(dec.role, dec.username)) return false;
+        if (normalizeRole(dec.role) !== "TEACHER") return false;
+        if (String(dec.password || "").trim() !== cleanPass) return false;
+        const mapKey = String(dec.username || "").trim().toLowerCase();
+        return mapKey && !candidateMap.has(mapKey);
+      });
+      const schoolTeachersCache = new Map();
+      for (const dec of teacherPassCandidates) {
+        const codesForTch = String(dec.schoolCodeNumber || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const targetCodes = preferredSchoolCode ? [preferredSchoolCode.trim(), ...codesForTch] : codesForTch;
+        let matchedBySchoolProfile = false;
+        for (const sc of targetCodes) {
+          if (!sc) continue;
+          const safeC = sc.replace(/[.#$\[\]\/]/g, "_");
+          let tList = schoolTeachersCache.get(safeC);
+          if (!tList) {
+            tList = [];
+            try {
+              const sMeta = await rtdbGet(PRIMARY_RTDB_URL, `SCHOOLS/${safeC}`);
+              const sUrl = sMeta?.dataUrl && String(sMeta.dataUrl).startsWith("https://")
+                ? String(sMeta.dataUrl).replace(/\/+$/, "")
+                : PRIMARY_RTDB_URL;
+              const sNode = String(sMeta?.nodeName || "School_Data").trim() || "School_Data";
+              const sKey = String(sMeta?.webApiKey || "").trim();
+              const rawSess = await rtdbGet(sUrl, `${sNode}/sessions`, sKey).catch(() => null);
+              const sessArr = normalizeFirebaseCollection(rawSess);
+              const curSess = sessArr.find((s) => s.isCurrent === true) || sessArr[sessArr.length - 1];
+              const sSessKey = String(curSess?.sessionName || "2025-26").trim().replace(/[.#$\[\]\/]/g, "_");
+              const rawT = await rtdbGet(sUrl, `${sNode}/${sSessKey}/teachers`, sKey).catch(() => null);
+              tList = normalizeFirebaseCollection(rawT);
+            } catch (_) {}
+            schoolTeachersCache.set(safeC, tList);
+          }
+          const decU = String(dec.username || "").trim().toLowerCase();
+          const decTid = Number(dec.teacherId || 0);
+          const decTName = String(dec.teacherName || "").trim().toLowerCase();
+          const matchedT = tList.find((t) => {
+            const tMob = normalizeMobile10(t.mobileNumber || t.phone || "");
+            if (tMob !== inputMob10) return false;
+            if (decTid > 0 && Number(t.id) === decTid) return true;
+            if (decU && String(t.employeeCode || "").trim().toLowerCase() === decU) return true;
+            if (decTName && String(t.fullName || t.name || "").trim().toLowerCase() === decTName) return true;
+            return false;
+          });
+          if (matchedT) {
+            dec.mobileNumber = dec.mobileNumber || matchedT.mobileNumber || matchedT.phone || inputMob10;
+            if (!dec.teacherId && matchedT.id) dec.teacherId = matchedT.id;
+            if (!dec.teacherName && (matchedT.fullName || matchedT.name)) dec.teacherName = matchedT.fullName || matchedT.name;
+            matchedBySchoolProfile = true;
+            break;
+          }
+        }
+        if (matchedBySchoolProfile) {
+          candidateMap.set(String(dec.username || "").trim().toLowerCase(), { rec: dec, isDirect: false });
+        }
+      }
+    }
   }
 
-  const passMatches = candidateUsers.filter((u) => String(u.password || "").trim() === cleanPass);
+  const candidateEntries = Array.from(candidateMap.values());
+  if (candidateEntries.length === 0) {
+    throw new Error("यूज़र नहीं मिला (No user found)। कृपया सही यूज़रनेम या मोबाइल नंबर जांचें।");
+  }
+
+  const passMatches = candidateEntries.filter((c) => String(c.rec.password || "").trim() === cleanPass);
   if (passMatches.length === 0) {
     throw new Error("पासवर्ड गलत है। कृपया पुनः प्रयास करें।");
   }
-  if (matchedByUsername.length === 0 && passMatches.length > 1) {
+  const directPassMatches = passMatches.filter((c) => c.isDirect);
+  if (passMatches.length > 1 && directPassMatches.length !== 1) {
     throw new Error("इस मोबाइल नंबर पर एक से अधिक खाते एक ही पासवर्ड के साथ हैं। कृपया अपने User ID से लॉगिन करें।");
   }
-  const userRec = passMatches[0];
+  const userRec = (directPassMatches.length === 1 ? directPassMatches[0] : passMatches[0]).rec;
 
   if (isWebAdminRole(userRec.role, userRec.username)) {
-    throw new Error(
-      "यह खाता इस वेब पोर्टल पर सक्रिय नहीं है। कृपया सही यूज़रनेम जांचें।"
-    );
+    throw new Error("यूज़र नहीं मिला (No user found)। कृपया सही यूज़रनेम या मोबाइल नंबर जांचें।");
   }
 
   if (userRec.isLoginEnabled === false || String(userRec.status || "ACTIVE").toUpperCase() === "INACTIVE") {
@@ -635,8 +718,20 @@ export async function fetchSchoolEntity(session, entityName, forceRefresh = fals
     } catch (_) {}
   }
 
-  const path = resolveSchoolPath(session, entityName);
-  const raw = await rtdbGet(session.dataUrl, path, session.webApiKey);
+  let raw = null;
+  if (entityName === "time_table_periods" || entityName === "time_table") {
+    // Exact Android RTDB node is `time_table` (fallback to `time_table_periods` if empty)
+    const primaryPath = resolveSchoolPath(session, "time_table");
+    raw = await rtdbGet(session.dataUrl, primaryPath, session.webApiKey).catch(() => null);
+    if (!raw || (typeof raw === "object" && Object.keys(raw).length === 0)) {
+      const fallbackPath = resolveSchoolPath(session, "time_table_periods");
+      raw = await rtdbGet(session.dataUrl, fallbackPath, session.webApiKey).catch(() => null);
+    }
+  } else {
+    const path = resolveSchoolPath(session, entityName);
+    raw = await rtdbGet(session.dataUrl, path, session.webApiKey);
+  }
+
   let data = raw;
   if (entityName === "homework_checks") {
     data = flattenHomeworkRecords(raw);
@@ -650,6 +745,8 @@ export async function fetchSchoolEntity(session, entityName, forceRefresh = fals
       if (d) decoded.push(d);
     }
     data = decoded;
+  } else if (entityName === "School_Timing") {
+    data = raw && typeof raw === "object" ? raw : null;
   } else if (entityName !== "school_info" && !entityName.includes("/")) {
     data = normalizeFirebaseCollection(raw);
   }
@@ -1138,6 +1235,45 @@ export function startTeacherLiveNotificationWatcher(session) {
   setInterval(checkNow, 20000);
 }
 
+// Global Modal / Drawer Background Scroll Lock
+let _scrollLockInstalled = false;
+export function syncModalScrollLock() {
+  const hasOpen = Boolean(
+    document.querySelector(".modal-overlay.open, .vt-live-popup-overlay, .nav-drawer.open, .vt-map-stage.fullscreen, .map-stage.fullscreen")
+  );
+  document.documentElement.classList.toggle("modal-scroll-lock", hasOpen);
+  document.body.classList.toggle("modal-scroll-lock", hasOpen);
+}
+
+function installGlobalModalScrollLock() {
+  if (_scrollLockInstalled || typeof document === "undefined") return;
+  _scrollLockInstalled = true;
+  const obs = new MutationObserver(() => syncModalScrollLock());
+  obs.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["class"]
+  });
+  // Prevent background page scroll-bleed on touch devices when swiping overlay backdrop
+  document.addEventListener("touchmove", (e) => {
+    if (!document.body.classList.contains("modal-scroll-lock")) return;
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    // Allow map canvas pinch/pan inside fullscreen map stage
+    if (target.closest(".vt-map-stage.fullscreen, .map-stage.fullscreen")) return;
+    const scrollable = target.closest(".modal-body, .drawer-links, .vt-live-popup-card");
+    if (!scrollable) {
+      e.preventDefault();
+      return;
+    }
+    if (scrollable.scrollHeight <= scrollable.clientHeight + 1) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+  syncModalScrollLock();
+}
+
 // UI Shell, Toast, App-Only Notice Box & Android APK Download Popup
 export function showToast(msg) {
   const old = document.querySelector(".toast");
@@ -1361,11 +1497,12 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   if (onRefresh) {
     document.getElementById("shellRefreshBtn")?.addEventListener("click", () => {
       clearEntityCache(session);
-      showToast("Firebase से ताज़ा डेटा लोड हो रहा है...");
+      showToast("ताज़ा डेटा लोड किया जा रहा है...");
       onRefresh();
     });
   }
 
+  installGlobalModalScrollLock();
   maybeShowAndroidApkPopup();
   if (session.role === "TEACHER") {
     startTeacherLiveNotificationWatcher(session);
