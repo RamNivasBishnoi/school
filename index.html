@@ -166,9 +166,9 @@
       if (code === "auth/unauthorized-domain") {
         showStatus(
           `<strong>डोमेन अधिकृत नहीं है (unauthorized-domain):</strong><br>
-          कृपया Firebase Console → Authentication → Settings → <strong>Authorized domains</strong> में अपना
+          कृपया इस वेब पोर्टल के अधिकृत डोमेन (Authorized domains) में अपना
           <code>${escapeHtml(window.location.hostname)}</code> डोमेन जोड़ें।<br>
-          (ईमेल/पासवर्ड साइन-इन के बाद भी यही डोमेन सूची लागू होती है।)`,
+          (ईमेल/पासवर्ड साइन-इन के बाद भी यही डोमेन सुरक्षा नियम लागू होते हैं।)`,
           "danger"
         );
         return;
