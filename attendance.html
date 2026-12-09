@@ -57,25 +57,49 @@
       let classesList = [];
       let studentsList = [];
       let attendanceList = [];
-      // Map studentId -> { status, remarks, existingRecord }
+      // Map studentId -> { status, remarks, origStatus, origRemarks, existingRecord }
       const draftMap = new Map();
 
       const normalizeDateMatches = (rawDate, isoDate) => {
         const s = String(rawDate || "").trim();
         if (s.slice(0, 10) === isoDate) return true;
-        // Also match DD/MM/YYYY format if stored that way
         const [y, m, d] = isoDate.split("-");
         if (s === `${d}/${m}/${y}` || s === `${d}-${m}-${y}`) return true;
         return false;
       };
 
-      const updateSummary = () => {
+      const isEntryDirty = (entry) => {
+        if (!entry || !entry.status) return false;
+        const stChanged = entry.status !== entry.origStatus;
+        const remChanged = (entry.remarks || "").trim() !== (entry.origRemarks || "").trim();
+        return stChanged || remChanged;
+      };
+
+      const getDirtyEntries = () => {
+        const dirty = [];
+        for (const [sid, entry] of draftMap.entries()) {
+          if (isEntryDirty(entry)) dirty.push([sid, entry]);
+        }
+        return dirty;
+      };
+
+      const updateSummaryAndSaveState = () => {
         let p = 0;
-        let total = draftMap.size;
+        let savedOrSelected = 0;
+        const total = draftMap.size;
         for (const v of draftMap.values()) {
+          if (v.status) savedOrSelected++;
           if (v.status === "PRESENT") p++;
         }
-        document.getElementById("summaryBadge").textContent = `${p} / ${total} उपस्थित`;
+        const badgeText = savedOrSelected === 0
+          ? `0 / ${total} चिह्नित (सहेजा नहीं गया)`
+          : `${p} / ${total} उपस्थित`;
+        document.getElementById("summaryBadge").textContent = badgeText;
+
+        const saveBtn = document.getElementById("saveAttBtn");
+        const dirtyCount = getDirtyEntries().length;
+        saveBtn.disabled = classesList.length === 0 || dirtyCount === 0;
+        saveBtn.textContent = dirtyCount > 0 ? `💾 उपस्थिति सहेजें (${dirtyCount})` : "💾 उपस्थिति सहेजें";
       };
 
       const renderClassAttendance = () => {
@@ -94,12 +118,12 @@
 
         const mount = document.getElementById("attTableMount");
         if (!cid || classesList.length === 0) {
-          updateSummary();
+          updateSummaryAndSaveState();
           mount.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">आप किसी भी कक्षा के कक्षाध्यापक (Class Teacher) के रूप में आवंटित नहीं हैं। विद्यार्थी उपस्थिति केवल संबंधित कक्षाध्यापक या कार्यालय द्वारा लगाई जा सकती है।</div>`;
           return;
         }
         if (classStudents.length === 0) {
-          updateSummary();
+          updateSummaryAndSaveState();
           mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
           return;
         }
@@ -111,11 +135,19 @@
 
         classStudents.forEach((stu) => {
           const rec = dateRecs.find((a) => Number(a.targetId ?? a.studentId) === Number(stu.id)) || null;
-          const rawSt = String(rec?.meeting1Status || rec?.status || "PRESENT").toUpperCase();
-          const st = rawSt === "ABSENT" || rawSt === "A" ? "ABSENT" : rawSt === "LEAVE" || rawSt === "L" ? "LEAVE" : "PRESENT";
+          let savedStatus = "";
+          if (rec) {
+            const rawSt = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
+            if (rawSt === "PRESENT" || rawSt === "P") savedStatus = "PRESENT";
+            else if (rawSt === "ABSENT" || rawSt === "A") savedStatus = "ABSENT";
+            else if (rawSt === "LEAVE" || rawSt === "L") savedStatus = "LEAVE";
+          }
+          const savedRemarks = rec?.remarks || "";
           draftMap.set(Number(stu.id), {
-            status: st,
-            remarks: rec?.remarks || "",
+            status: savedStatus,
+            remarks: savedRemarks,
+            origStatus: savedStatus,
+            origRemarks: savedRemarks,
             existingRecord: rec
           });
         });
@@ -138,7 +170,11 @@
                   return `
                     <tr data-sid="${sid}">
                       <td><strong>${escapeHtml(stu.rollNo || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.admissionNo || "")}</small></td>
-                      <td><strong>${escapeHtml(stu.fullName || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small></td>
+                      <td>
+                        <strong>${escapeHtml(stu.fullName || "-")}</strong>
+                        ${!d.origStatus ? `<span class="badge badge-warn" style="margin-left:4px;font-size:10px;">लंबित</span>` : ""}
+                        <br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small>
+                      </td>
                       <td>
                         <div style="display:flex;gap:5px;flex-wrap:nowrap;">
                           <button type="button" class="btn btn-sm att-btn ${d.status === "PRESENT" ? "btn-accent" : "btn-outline"}" data-sid="${sid}" data-st="PRESENT">P</button>
@@ -171,7 +207,7 @@
                   : "btn-outline"
               );
             });
-            updateSummary();
+            updateSummaryAndSaveState();
           });
         });
 
@@ -179,11 +215,14 @@
           inp.addEventListener("input", () => {
             const sid = Number(inp.getAttribute("data-sid"));
             const entry = draftMap.get(sid);
-            if (entry) entry.remarks = inp.value;
+            if (entry) {
+              entry.remarks = inp.value;
+              updateSummaryAndSaveState();
+            }
           });
         });
 
-        updateSummary();
+        updateSummaryAndSaveState();
       };
 
       document.getElementById("markAllPresentBtn").addEventListener("click", () => {
@@ -192,7 +231,7 @@
           const bst = b.getAttribute("data-st");
           b.className = "btn btn-sm att-btn " + (bst === "PRESENT" ? "btn-accent" : "btn-outline");
         });
-        updateSummary();
+        updateSummaryAndSaveState();
         showToast("सभी को उपस्थित (P) चिह्नित किया गया। अब सहेजें दबाएं।");
       });
 
@@ -200,13 +239,14 @@
         const btn = document.getElementById("saveAttBtn");
         const cid = Number(document.getElementById("classSelect").value || 0);
         const isoDate = dateInput.value;
-        if (!cid || draftMap.size === 0) return;
+        const dirtyList = getDirtyEntries();
+        if (!cid || dirtyList.length === 0) return;
 
         btn.disabled = true;
         btn.textContent = "सहेजा जा रहा है...";
         try {
           let saved = 0;
-          for (const [sid, entry] of draftMap.entries()) {
+          for (const [sid, entry] of dirtyList) {
             const targetId = entry.existingRecord?.id
               ? Number(entry.existingRecord.id)
               : await allocateNextEntityId(session, "maxAttendanceId", attendanceList);
@@ -230,14 +270,15 @@
             if (idx >= 0) attendanceList[idx] = payload;
             else attendanceList.push(payload);
             entry.existingRecord = payload;
+            entry.origStatus = entry.status;
+            entry.origRemarks = payload.remarks;
             saved++;
           }
-          showToast(`${saved} विद्यार्थियों की उपस्थिति Firebase में सहेजी गई ✓`);
+          renderClassAttendance();
+          showToast(`${saved} विद्यार्थियों की उपस्थिति सहेजी गई ✓`);
         } catch (err) {
           showToast(`त्रुटि: ${err.message}`);
-        } finally {
-          btn.disabled = false;
-          btn.textContent = "💾 उपस्थिति सहेजें";
+          updateSummaryAndSaveState();
         }
       });
 
@@ -266,7 +307,6 @@
             ? `<option value="">कोई कक्षाध्यापक कक्षा आवंटित नहीं</option>`
             : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
           if (prev && classesList.some((c) => String(c.id) === String(prev))) sel.value = prev;
-          document.getElementById("saveAttBtn").disabled = classesList.length === 0;
           document.getElementById("markAllPresentBtn").disabled = classesList.length === 0;
           renderClassAttendance();
         } catch (err) {
