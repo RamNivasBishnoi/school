@@ -84,6 +84,19 @@
     </section>
   </main>
 
+  <!-- Centered Auto-Closing Marks Saved Popup (4 Seconds) -->
+  <div class="modal-overlay" id="marksSavedPopupOverlay" role="dialog" aria-modal="true" aria-labelledby="marksSavedPopupTitle">
+    <div class="modal-box" style="max-width:420px;text-align:center;">
+      <div class="modal-body" style="padding:24px 20px 18px;">
+        <div style="width:56px;height:56px;border-radius:50%;background:#dcfce7;color:#15803d;display:inline-flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;margin-bottom:12px;border:2px solid #86efac;">✓</div>
+        <h3 id="marksSavedPopupTitle" style="margin:0 0 8px;font-size:18px;font-weight:800;color:#14532d;">अंक सफलतापूर्वक सेव किए गए!</h3>
+        <p id="marksSavedPopupMsg" style="margin:0 0 12px;font-size:13.5px;color:var(--text);line-height:1.5;font-weight:600;"></p>
+        <div id="marksSavedPopupTimer" style="font-size:12px;color:var(--text-muted);font-weight:700;margin-bottom:14px;">यह संदेश 4 सेकंड में स्वतः बंद हो जाएगा...</div>
+        <button type="button" class="btn btn-primary btn-sm" id="marksSavedPopupCloseBtn" style="min-width:110px;">ठीक है</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
@@ -155,8 +168,42 @@
       let examDefinitionsList = [];
       let examTimeTablesList = [];
       let marksList = [];
+      let allRawMarksList = [];
       let teacherScope = null;
       let draftMap = new Map(); // studentId -> { marksStr, writtenStr, oralStr, isAbsent, existingMark, dirty }
+      let marksStatusFilter = "ALL"; // ALL | PENDING | COMPLETED
+      let marksSortOrder = "ROLL";   // ROLL | DESC | ASC
+      let marksPopupCloseTimer = null;
+      let marksPopupTickTimer = null;
+
+      function closeMarksSavedPopup() {
+        if (marksPopupCloseTimer) { clearTimeout(marksPopupCloseTimer); marksPopupCloseTimer = null; }
+        if (marksPopupTickTimer) { clearInterval(marksPopupTickTimer); marksPopupTickTimer = null; }
+        document.getElementById("marksSavedPopupOverlay")?.classList.remove("open");
+      }
+
+      function showMarksSavedPopup(messageText) {
+        closeMarksSavedPopup();
+        const overlay = document.getElementById("marksSavedPopupOverlay");
+        const msgEl = document.getElementById("marksSavedPopupMsg");
+        const timerEl = document.getElementById("marksSavedPopupTimer");
+        if (!overlay || !msgEl) return;
+        msgEl.textContent = messageText;
+        let secsLeft = 4;
+        if (timerEl) timerEl.textContent = `यह संदेश ${secsLeft} सेकंड में स्वतः बंद हो जाएगा...`;
+        overlay.classList.add("open");
+        marksPopupTickTimer = setInterval(() => {
+          secsLeft -= 1;
+          if (secsLeft > 0 && timerEl) {
+            timerEl.textContent = `यह संदेश ${secsLeft} सेकंड में स्वतः बंद हो जाएगा...`;
+          }
+        }, 1000);
+        marksPopupCloseTimer = setTimeout(() => {
+          closeMarksSavedPopup();
+        }, 4000);
+      }
+
+      document.getElementById("marksSavedPopupCloseBtn")?.addEventListener("click", closeMarksSavedPopup);
 
       const classSel = document.getElementById("classFilter");
       const examSel = document.getElementById("examFilter");
@@ -237,23 +284,84 @@
         return recSessId === 0 || recSessId === activeSessId;
       }
 
-      function resolveExamDisplayDate(cid, examName, subId, activeExam) {
+      function parseFlexibleExamDate(rawStr) {
+        const s = String(rawStr || "").trim();
+        if (!s) return null;
+        let m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+        if (m) {
+          const dd = Number(m[1]), mm = Number(m[2]), yyyy = Number(m[3]);
+          if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+            return new Date(yyyy, mm - 1, dd, 0, 0, 0, 0);
+          }
+        }
+        m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (m) {
+          const yyyy = Number(m[1]), mm = Number(m[2]), dd = Number(m[3]);
+          if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+            return new Date(yyyy, mm - 1, dd, 0, 0, 0, 0);
+          }
+        }
+        return null;
+      }
+
+      function resolveExamLockDateStr(cid, examName, subId, activeExam) {
         const cNum = Number(cid || 0);
         const sNum = Number(subId || 0);
         const targetName = String(examName || "").trim();
 
-        // 1. Exact subject exam date from exam_time_tables (matches Android ExamTimeTable)
-        if (targetName && cNum > 0 && sNum > 0) {
-          const tt = examTimeTablesList.find(
-            (t) => Number(t.classId) === cNum &&
-              String(t.examName || "").trim() === targetName &&
-              Number(t.subjectId) === sNum &&
-              String(t.examDate || "").trim()
+        // 1. Exact Android ExamTimeTable.scheduleJson match for subjectId, then flat examDate/startDate
+        if (targetName && cNum > 0) {
+          const classTts = examTimeTablesList.filter(
+            (t) => Number(t.classId) === cNum && String(t.examName || "").trim() === targetName
           );
-          if (tt?.examDate) return String(tt.examDate).trim();
+          for (const tt of classTts) {
+            if (sNum > 0 && tt.scheduleJson) {
+              try {
+                const arr = typeof tt.scheduleJson === "string" ? JSON.parse(tt.scheduleJson) : tt.scheduleJson;
+                if (Array.isArray(arr)) {
+                  const found = arr.find((o) => Number(o?.subjectId) === sNum && String(o?.date || "").trim());
+                  if (found?.date) return String(found.date).trim();
+                }
+              } catch (_) {}
+            }
+            if (sNum > 0 && Number(tt.subjectId) === sNum && String(tt.examDate || "").trim()) {
+              return String(tt.examDate).trim();
+            }
+          }
+          const ttStart = classTts.find((t) => String(t.startDate || "").trim());
+          if (ttStart?.startDate) return String(ttStart.startDate).trim();
         }
 
-        // 2. Exam definition startDate / endDate (matches Android ResultsScreen)
+        // 2. ExamDefinition startDate (exact Android parity)
+        if (targetName) {
+          const def = examDefinitionsList.find((d) => String(d.examName || "").trim() === targetName);
+          const sd = String(def?.startDate || "").trim();
+          if (sd) return sd;
+        }
+
+        // 3. Fallback to activeExam.examDate (ignore hardcoded legacy "15/09/2025" in non-2025 sessions)
+        const rawDate = String(activeExam?.examDate || "").trim();
+        if (!rawDate) return "";
+        const activeSessName = String(session.activeSessionName || session.sessionKey || "");
+        if (rawDate === "15/09/2025" && !activeSessName.includes("2025")) return "";
+        return rawDate;
+      }
+
+      function getExamDateLockState(cid, examName, subId, activeExam) {
+        const lockDateStr = resolveExamLockDateStr(cid, examName, subId, activeExam);
+        const parsed = parseFlexibleExamDate(lockDateStr);
+        if (!parsed) return { isLocked: false, lockDateStr: lockDateStr || "" };
+        const now = new Date();
+        const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+        // Exact Android ResultsScreen.kt parity: locked strictly before the scheduled exam date
+        const isLocked = parsed.getTime() > todayMidnight.getTime();
+        return { isLocked, lockDateStr };
+      }
+
+      function resolveExamDisplayDate(cid, examName, subId, activeExam) {
+        const lockStr = resolveExamLockDateStr(cid, examName, subId, activeExam);
+        if (lockStr) return lockStr;
+        const targetName = String(examName || "").trim();
         if (targetName) {
           const def = examDefinitionsList.find((d) => String(d.examName || "").trim() === targetName);
           const sd = String(def?.startDate || "").trim();
@@ -261,15 +369,7 @@
           if (sd && ed && ed !== sd) return `${sd} से ${ed}`;
           if (sd) return sd;
         }
-
-        // 3. Fallback to activeExam.examDate ONLY if it is NOT the hardcoded legacy placeholder "15/09/2025"
-        const rawDate = String(activeExam?.examDate || "").trim();
-        if (!rawDate) return "";
-        const activeSessName = String(session.activeSessionName || session.sessionKey || "");
-        if (rawDate === "15/09/2025" && !activeSessName.includes("2025")) {
-          return "";
-        }
-        return rawDate;
+        return "";
       }
 
       function findMatchingExam(cid, examName, subId) {
@@ -510,6 +610,7 @@
           const isSplitMode = writtenMax > 0 && oralMax > 0;
           const passingMarks = Number(activeExam.passingMarks ?? activeExam.minPassingMarks ?? Math.round(maxMarks * 0.33));
           const examDate = resolveExamDisplayDate(cid, examName, subId, activeExam);
+          const { isLocked: isDateLocked, lockDateStr } = getExamDateLockState(cid, examName, subId, activeExam);
 
           metaBar.style.display = "flex";
           metaBar.innerHTML = `
@@ -529,8 +630,7 @@
             return;
           }
 
-          saveBtn.style.display = "";
-          saveBtn.disabled = true;
+          saveBtn.style.display = isDateLocked ? "none" : "";
           printBtn.disabled = false;
 
           classStudents.forEach((stu) => {
@@ -564,225 +664,305 @@
             });
           });
 
-          marksMount.innerHTML = `
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th style="width:54px;">रोल नं.</th>
-                    <th>विद्यार्थी व पिता का नाम</th>
-                    ${isSplitMode
-                      ? `<th style="width:110px;">लिखित (/${escapeHtml(writtenMax)})</th>
-                         <th style="width:110px;">मौखिक (/${escapeHtml(oralMax)})</th>
-                         <th style="width:82px;text-align:center;">कुल (/${escapeHtml(maxMarks)})</th>`
-                      : `<th style="width:132px;">प्राप्तांक (/${escapeHtml(maxMarks)})</th>`
-                    }
-                    <th style="width:76px;text-align:center;">अनुप. (AB)</th>
-                    <th style="width:72px;text-align:center;">ग्रेड</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${classStudents.map((stu, idx) => {
-                    const sid = Number(stu.id);
-                    const d = draftMap.get(sid);
-                    const numVal = !d.isAbsent && d.marksStr !== "" ? Number(d.marksStr) : null;
-                    const grade = computeGrade(numVal, maxMarks, d.isAbsent);
-                    const gradeCls = grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success");
-                    return `
-                      <tr data-sid="${sid}">
-                        <td style="text-align:center;font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
-                        <td>
-                          <strong>${escapeHtml(stu.fullName || `Student #${sid}`)}</strong>
-                          ${stu.fatherName ? `<br><small style="color:var(--text-muted);">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}
-                        </td>
-                        ${isSplitMode ? `
-                          <td>
-                            <input
-                              type="number"
-                              class="vt-marks-input mark-written-input"
-                              data-sid="${sid}"
-                              min="0"
-                              max="${writtenMax}"
-                              step="0.5"
-                              placeholder="0-${writtenMax}"
-                              value="${escapeHtml(d.isAbsent ? "" : d.writtenStr)}"
-                              ${d.isAbsent ? "disabled" : ""}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              class="vt-marks-input mark-oral-input"
-                              data-sid="${sid}"
-                              min="0"
-                              max="${oralMax}"
-                              step="0.5"
-                              placeholder="0-${oralMax}"
-                              value="${escapeHtml(d.isAbsent ? "" : d.oralStr)}"
-                              ${d.isAbsent ? "disabled" : ""}
-                            />
-                          </td>
-                          <td style="text-align:center;font-weight:800;">
-                            <span class="mark-total-label" data-sid="${sid}">${d.isAbsent ? "AB" : (d.marksStr !== "" ? escapeHtml(d.marksStr) : "-")}</span>
-                          </td>
-                        ` : `
-                          <td>
-                            <input
-                              type="number"
-                              class="vt-marks-input mark-num-input"
-                              data-sid="${sid}"
-                              min="0"
-                              max="${maxMarks}"
-                              step="0.5"
-                              placeholder="0-${maxMarks}"
-                              value="${escapeHtml(d.isAbsent ? "" : d.marksStr)}"
-                              ${d.isAbsent ? "disabled" : ""}
-                            />
-                          </td>
-                        `}
-                        <td style="text-align:center;">
-                          <input
-                            type="checkbox"
-                            class="mark-ab-check"
-                            data-sid="${sid}"
-                            ${d.isAbsent ? "checked" : ""}
-                            style="width:20px;height:20px;cursor:pointer;accent-color:var(--danger);"
-                            aria-label="अनुपस्थित"
-                          />
-                        </td>
-                        <td style="text-align:center;">
-                          <span class="badge ${gradeCls} mark-grade-badge" data-sid="${sid}">${escapeHtml(grade)}</span>
-                        </td>
+          const isEntryCompleted = (d) => Boolean(d && (d.isAbsent || String(d.marksStr).trim() !== ""));
+
+          const paintMarksTableBody = () => {
+            let pendingCount = 0;
+            let completedCount = 0;
+            classStudents.forEach((stu) => {
+              const d = draftMap.get(Number(stu.id));
+              if (isEntryCompleted(d)) completedCount++;
+              else pendingCount++;
+            });
+
+            let visibleStudents = classStudents.filter((stu) => {
+              const d = draftMap.get(Number(stu.id));
+              const done = isEntryCompleted(d);
+              if (marksStatusFilter === "PENDING") return !done;
+              if (marksStatusFilter === "COMPLETED") return done;
+              return true;
+            });
+
+            if (marksSortOrder === "DESC" || marksSortOrder === "ASC") {
+              visibleStudents = [...visibleStudents].sort((a, b) => {
+                const da = draftMap.get(Number(a.id));
+                const db = draftMap.get(Number(b.id));
+                const aHas = da && !da.isAbsent && String(da.marksStr).trim() !== "" && Number.isFinite(Number(da.marksStr));
+                const bHas = db && !db.isAbsent && String(db.marksStr).trim() !== "" && Number.isFinite(Number(db.marksStr));
+                if (aHas && !bHas) return -1;
+                if (!aHas && bHas) return 1;
+                if (!aHas && !bHas) return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+                const va = Number(da.marksStr);
+                const vb = Number(db.marksStr);
+                if (va !== vb) return marksSortOrder === "DESC" ? (vb - va) : (va - vb);
+                return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+              });
+            }
+
+            const lockBannerHtml = isDateLocked ? `
+              <div class="alert-box alert-danger" style="margin-bottom:12px;font-weight:700;">
+                🔒 <strong>प्रविष्टि लॉक (Entry Locked):</strong> इस परीक्षा/विषय की निर्धारित तिथि <strong>${escapeHtml(lockDateStr)}</strong> है। निर्धारित तिथि से पूर्व अंकों की प्रविष्टि संभव नहीं है।
+              </div>
+            ` : "";
+
+            const filterBarHtml = `
+              <div class="no-print" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);">
+                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                  <button type="button" class="btn btn-sm marks-filter-btn ${marksStatusFilter === "ALL" ? "btn-primary" : "btn-outline"}" data-filter="ALL">सभी (${classStudents.length})</button>
+                  <button type="button" class="btn btn-sm marks-filter-btn ${marksStatusFilter === "PENDING" ? "btn-primary" : "btn-outline"}" data-filter="PENDING">⏳ बाकी (${pendingCount})</button>
+                  <button type="button" class="btn btn-sm marks-filter-btn ${marksStatusFilter === "COMPLETED" ? "btn-primary" : "btn-outline"}" data-filter="COMPLETED">✅ पूर्ण (${completedCount})</button>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                  <button type="button" class="btn btn-sm marks-sort-btn ${marksSortOrder === "ROLL" ? "btn-accent" : "btn-outline"}" data-sort="ROLL">रोल नं.</button>
+                  <button type="button" class="btn btn-sm marks-sort-btn ${marksSortOrder === "DESC" ? "btn-accent" : "btn-outline"}" data-sort="DESC">⬇️ घटते क्रम</button>
+                  <button type="button" class="btn btn-sm marks-sort-btn ${marksSortOrder === "ASC" ? "btn-accent" : "btn-outline"}" data-sort="ASC">⬆️ बढ़ते क्रम</button>
+                </div>
+              </div>
+            `;
+
+            const tableHtml = visibleStudents.length === 0
+              ? `<div class="empty-state">${marksStatusFilter === "PENDING" ? "सभी विद्यार्थियों के अंक प्रविष्ट हो चुके हैं! 🎉" : "इस फ़िल्टर में कोई विद्यार्थी नहीं मिला।"}</div>`
+              : `
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style="width:54px;">रोल नं.</th>
+                        <th>विद्यार्थी व पिता का नाम</th>
+                        ${isSplitMode
+                          ? `<th style="width:110px;">लिखित (/${escapeHtml(writtenMax)})</th>
+                             <th style="width:110px;">मौखिक (/${escapeHtml(oralMax)})</th>
+                             <th style="width:82px;text-align:center;">कुल (/${escapeHtml(maxMarks)})</th>`
+                          : `<th style="width:132px;">प्राप्तांक (/${escapeHtml(maxMarks)})</th>`
+                        }
+                        <th style="width:76px;text-align:center;">अनुप. (AB)</th>
+                        <th style="width:72px;text-align:center;">ग्रेड</th>
                       </tr>
-                    `;
-                  }).join("")}
-                </tbody>
-              </table>
-            </div>
-          `;
+                    </thead>
+                    <tbody>
+                      ${visibleStudents.map((stu, idx) => {
+                        const sid = Number(stu.id);
+                        const d = draftMap.get(sid);
+                        const numVal = !d.isAbsent && d.marksStr !== "" ? Number(d.marksStr) : null;
+                        const grade = computeGrade(numVal, maxMarks, d.isAbsent);
+                        const gradeCls = grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success");
+                        const inputDisabled = isDateLocked || d.isAbsent;
+                        return `
+                          <tr data-sid="${sid}">
+                            <td style="text-align:center;font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
+                            <td>
+                              <strong>${escapeHtml(stu.fullName || `Student #${sid}`)}</strong>
+                              ${stu.fatherName ? `<br><small style="color:var(--text-muted);">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}
+                            </td>
+                            ${isSplitMode ? `
+                              <td>
+                                <input
+                                  type="number"
+                                  class="vt-marks-input mark-written-input${d.dirty ? " changed" : ""}"
+                                  data-sid="${sid}"
+                                  min="0"
+                                  max="${writtenMax}"
+                                  step="0.5"
+                                  placeholder="0-${writtenMax}"
+                                  value="${escapeHtml(d.isAbsent ? "" : d.writtenStr)}"
+                                  ${inputDisabled ? "disabled" : ""}
+                                />
+                              </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  class="vt-marks-input mark-oral-input${d.dirty ? " changed" : ""}"
+                                  data-sid="${sid}"
+                                  min="0"
+                                  max="${oralMax}"
+                                  step="0.5"
+                                  placeholder="0-${oralMax}"
+                                  value="${escapeHtml(d.isAbsent ? "" : d.oralStr)}"
+                                  ${inputDisabled ? "disabled" : ""}
+                                />
+                              </td>
+                              <td style="text-align:center;font-weight:800;">
+                                <span class="mark-total-label" data-sid="${sid}">${d.isAbsent ? "AB" : (d.marksStr !== "" ? escapeHtml(d.marksStr) : "-")}</span>
+                              </td>
+                            ` : `
+                              <td>
+                                <input
+                                  type="number"
+                                  class="vt-marks-input mark-num-input${d.dirty ? " changed" : ""}"
+                                  data-sid="${sid}"
+                                  min="0"
+                                  max="${maxMarks}"
+                                  step="0.5"
+                                  placeholder="0-${maxMarks}"
+                                  value="${escapeHtml(d.isAbsent ? "" : d.marksStr)}"
+                                  ${inputDisabled ? "disabled" : ""}
+                                />
+                              </td>
+                            `}
+                            <td style="text-align:center;">
+                              <input
+                                type="checkbox"
+                                class="mark-ab-check"
+                                data-sid="${sid}"
+                                ${d.isAbsent ? "checked" : ""}
+                                ${isDateLocked ? "disabled" : ""}
+                                style="width:20px;height:20px;cursor:${isDateLocked ? "not-allowed" : "pointer"};accent-color:var(--danger);"
+                                aria-label="अनुपस्थित"
+                              />
+                            </td>
+                            <td style="text-align:center;">
+                              <span class="badge ${gradeCls} mark-grade-badge" data-sid="${sid}">${escapeHtml(grade)}</span>
+                            </td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              `;
 
-          const recomputeRow = (sid) => {
-            const d = draftMap.get(sid);
-            if (!d) return;
-            const numInput = marksMount.querySelector(`.mark-num-input[data-sid="${sid}"]`);
-            const wInput = marksMount.querySelector(`.mark-written-input[data-sid="${sid}"]`);
-            const oInput = marksMount.querySelector(`.mark-oral-input[data-sid="${sid}"]`);
-            const totLbl = marksMount.querySelector(`.mark-total-label[data-sid="${sid}"]`);
-            const badge = marksMount.querySelector(`.mark-grade-badge[data-sid="${sid}"]`);
+            marksMount.innerHTML = lockBannerHtml + filterBarHtml + tableHtml;
 
-            if (isSplitMode && !d.isAbsent) {
-              if (d.writtenStr === "" && d.oralStr === "") {
-                d.marksStr = "";
-              } else {
-                const wVal = d.writtenStr !== "" ? Number(d.writtenStr) : 0;
-                const oVal = d.oralStr !== "" ? Number(d.oralStr) : 0;
-                d.marksStr = String(Number((wVal + oVal).toFixed(2)));
-              }
-            }
-
-            d.dirty = isSplitMode
-              ? (
-                String(d.writtenStr).trim() !== String(d.initWrittenStr).trim() ||
-                String(d.oralStr).trim() !== String(d.initOralStr).trim() ||
-                Boolean(d.isAbsent) !== Boolean(d.initAbsent)
-              )
-              : (
-                String(d.marksStr).trim() !== String(d.initMarksStr).trim() ||
-                Boolean(d.isAbsent) !== Boolean(d.initAbsent)
-              );
-
-            if (numInput) numInput.classList.toggle("changed", d.dirty);
-            if (wInput) wInput.classList.toggle("changed", d.dirty);
-            if (oInput) oInput.classList.toggle("changed", d.dirty);
-            if (totLbl) totLbl.textContent = d.isAbsent ? "AB" : (d.marksStr !== "" ? d.marksStr : "-");
-
-            const numVal = !d.isAbsent && d.marksStr !== "" ? Number(d.marksStr) : null;
-            const grade = computeGrade(numVal, maxMarks, d.isAbsent);
-            if (badge) {
-              badge.textContent = grade;
-              badge.className = `badge ${grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success")} mark-grade-badge`;
-            }
-            updateDirtySaveButton();
-          };
-
-          if (isSplitMode) {
-            marksMount.querySelectorAll(".mark-written-input").forEach((inp) => {
-              inp.addEventListener("input", () => {
-                const sid = Number(inp.getAttribute("data-sid"));
-                const d = draftMap.get(sid);
-                if (!d) return;
-                const raw = inp.value.trim();
-                if (raw !== "" && Number(raw) > writtenMax) {
-                  inp.value = String(writtenMax);
-                  showToast(`अधिकतम लिखित अंक ${writtenMax} से अधिक नहीं हो सकते।`);
-                } else if (raw !== "" && Number(raw) < 0) {
-                  inp.value = "0";
-                }
-                d.writtenStr = inp.value.trim();
-                recomputeRow(sid);
+            marksMount.querySelectorAll(".marks-filter-btn").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                marksStatusFilter = btn.getAttribute("data-filter") || "ALL";
+                paintMarksTableBody();
               });
             });
-            marksMount.querySelectorAll(".mark-oral-input").forEach((inp) => {
-              inp.addEventListener("input", () => {
-                const sid = Number(inp.getAttribute("data-sid"));
-                const d = draftMap.get(sid);
-                if (!d) return;
-                const raw = inp.value.trim();
-                if (raw !== "" && Number(raw) > oralMax) {
-                  inp.value = String(oralMax);
-                  showToast(`अधिकतम मौखिक/प्रायोगिक अंक ${oralMax} से अधिक नहीं हो सकते।`);
-                } else if (raw !== "" && Number(raw) < 0) {
-                  inp.value = "0";
-                }
-                d.oralStr = inp.value.trim();
-                recomputeRow(sid);
+            marksMount.querySelectorAll(".marks-sort-btn").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                marksSortOrder = btn.getAttribute("data-sort") || "ROLL";
+                paintMarksTableBody();
               });
             });
-          } else {
-            marksMount.querySelectorAll(".mark-num-input").forEach((inp) => {
-              inp.addEventListener("input", () => {
-                const sid = Number(inp.getAttribute("data-sid"));
-                const d = draftMap.get(sid);
-                if (!d) return;
-                const raw = inp.value.trim();
-                if (raw !== "" && Number(raw) > maxMarks) {
-                  inp.value = String(maxMarks);
-                  showToast(`अधिकतम अंक ${maxMarks} से अधिक नहीं हो सकते।`);
-                } else if (raw !== "" && Number(raw) < 0) {
-                  inp.value = "0";
-                }
-                d.marksStr = inp.value.trim();
-                recomputeRow(sid);
-              });
-            });
-          }
 
-          marksMount.querySelectorAll(".mark-ab-check").forEach((chk) => {
-            chk.addEventListener("change", () => {
-              const sid = Number(chk.getAttribute("data-sid"));
+            if (isDateLocked) return;
+
+            const recomputeRow = (sid) => {
               const d = draftMap.get(sid);
               if (!d) return;
-              d.isAbsent = chk.checked;
               const numInput = marksMount.querySelector(`.mark-num-input[data-sid="${sid}"]`);
               const wInput = marksMount.querySelector(`.mark-written-input[data-sid="${sid}"]`);
               const oInput = marksMount.querySelector(`.mark-oral-input[data-sid="${sid}"]`);
-              if (numInput) {
-                numInput.disabled = chk.checked;
-                if (chk.checked) { numInput.value = ""; d.marksStr = ""; }
-              }
-              if (wInput) {
-                wInput.disabled = chk.checked;
-                if (chk.checked) { wInput.value = ""; d.writtenStr = ""; }
-              }
-              if (oInput) {
-                oInput.disabled = chk.checked;
-                if (chk.checked) { oInput.value = ""; d.oralStr = ""; }
-              }
-              if (chk.checked) d.marksStr = "";
-              recomputeRow(sid);
-            });
-          });
+              const totLbl = marksMount.querySelector(`.mark-total-label[data-sid="${sid}"]`);
+              const badge = marksMount.querySelector(`.mark-grade-badge[data-sid="${sid}"]`);
 
+              if (isSplitMode && !d.isAbsent) {
+                if (d.writtenStr === "" && d.oralStr === "") {
+                  d.marksStr = "";
+                } else {
+                  const wVal = d.writtenStr !== "" ? Number(d.writtenStr) : 0;
+                  const oVal = d.oralStr !== "" ? Number(d.oralStr) : 0;
+                  d.marksStr = String(Number((wVal + oVal).toFixed(2)));
+                }
+              }
+
+              d.dirty = isSplitMode
+                ? (
+                  String(d.writtenStr).trim() !== String(d.initWrittenStr).trim() ||
+                  String(d.oralStr).trim() !== String(d.initOralStr).trim() ||
+                  Boolean(d.isAbsent) !== Boolean(d.initAbsent)
+                )
+                : (
+                  String(d.marksStr).trim() !== String(d.initMarksStr).trim() ||
+                  Boolean(d.isAbsent) !== Boolean(d.initAbsent)
+                );
+
+              if (numInput) numInput.classList.toggle("changed", d.dirty);
+              if (wInput) wInput.classList.toggle("changed", d.dirty);
+              if (oInput) oInput.classList.toggle("changed", d.dirty);
+              if (totLbl) totLbl.textContent = d.isAbsent ? "AB" : (d.marksStr !== "" ? d.marksStr : "-");
+
+              const numVal = !d.isAbsent && d.marksStr !== "" ? Number(d.marksStr) : null;
+              const grade = computeGrade(numVal, maxMarks, d.isAbsent);
+              if (badge) {
+                badge.textContent = grade;
+                badge.className = `badge ${grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success")} mark-grade-badge`;
+              }
+              updateDirtySaveButton();
+            };
+
+            if (isSplitMode) {
+              marksMount.querySelectorAll(".mark-written-input").forEach((inp) => {
+                inp.addEventListener("input", () => {
+                  const sid = Number(inp.getAttribute("data-sid"));
+                  const d = draftMap.get(sid);
+                  if (!d) return;
+                  const raw = inp.value.trim();
+                  if (raw !== "" && Number(raw) > writtenMax) {
+                    inp.value = String(writtenMax);
+                    showToast(`अधिकतम लिखित अंक ${writtenMax} से अधिक नहीं हो सकते।`);
+                  } else if (raw !== "" && Number(raw) < 0) {
+                    inp.value = "0";
+                  }
+                  d.writtenStr = inp.value.trim();
+                  recomputeRow(sid);
+                });
+              });
+              marksMount.querySelectorAll(".mark-oral-input").forEach((inp) => {
+                inp.addEventListener("input", () => {
+                  const sid = Number(inp.getAttribute("data-sid"));
+                  const d = draftMap.get(sid);
+                  if (!d) return;
+                  const raw = inp.value.trim();
+                  if (raw !== "" && Number(raw) > oralMax) {
+                    inp.value = String(oralMax);
+                    showToast(`अधिकतम मौखिक/प्रायोगिक अंक ${oralMax} से अधिक नहीं हो सकते।`);
+                  } else if (raw !== "" && Number(raw) < 0) {
+                    inp.value = "0";
+                  }
+                  d.oralStr = inp.value.trim();
+                  recomputeRow(sid);
+                });
+              });
+            } else {
+              marksMount.querySelectorAll(".mark-num-input").forEach((inp) => {
+                inp.addEventListener("input", () => {
+                  const sid = Number(inp.getAttribute("data-sid"));
+                  const d = draftMap.get(sid);
+                  if (!d) return;
+                  const raw = inp.value.trim();
+                  if (raw !== "" && Number(raw) > maxMarks) {
+                    inp.value = String(maxMarks);
+                    showToast(`अधिकतम अंक ${maxMarks} से अधिक नहीं हो सकते।`);
+                  } else if (raw !== "" && Number(raw) < 0) {
+                    inp.value = "0";
+                  }
+                  d.marksStr = inp.value.trim();
+                  recomputeRow(sid);
+                });
+              });
+            }
+
+            marksMount.querySelectorAll(".mark-ab-check").forEach((chk) => {
+              chk.addEventListener("change", () => {
+                const sid = Number(chk.getAttribute("data-sid"));
+                const d = draftMap.get(sid);
+                if (!d) return;
+                d.isAbsent = chk.checked;
+                const numInput = marksMount.querySelector(`.mark-num-input[data-sid="${sid}"]`);
+                const wInput = marksMount.querySelector(`.mark-written-input[data-sid="${sid}"]`);
+                const oInput = marksMount.querySelector(`.mark-oral-input[data-sid="${sid}"]`);
+                if (numInput) {
+                  numInput.disabled = chk.checked;
+                  if (chk.checked) { numInput.value = ""; d.marksStr = ""; }
+                }
+                if (wInput) {
+                  wInput.disabled = chk.checked;
+                  if (chk.checked) { wInput.value = ""; d.writtenStr = ""; }
+                }
+                if (oInput) {
+                  oInput.disabled = chk.checked;
+                  if (chk.checked) { oInput.value = ""; d.oralStr = ""; }
+                }
+                if (chk.checked) d.marksStr = "";
+                recomputeRow(sid);
+              });
+            });
+          };
+
+          paintMarksTableBody();
+          updateDirtySaveButton();
           return;
         }
 
@@ -936,6 +1116,13 @@
           return;
         }
 
+        // Strict Exam Date Lock guard on write (matches Android)
+        const { isLocked: isDateLocked, lockDateStr } = getExamDateLockState(cid, examName, subId, activeExam);
+        if (isDateLocked) {
+          showToast(`प्रविष्टि लॉक: इस परीक्षा की निर्धारित तिथि ${lockDateStr} से पूर्व अंक दर्ज नहीं किए जा सकते।`);
+          return;
+        }
+
         const maxMarks = Number(activeExam.maxMarks || 100);
         const writtenMax = Number(activeExam.writtenMarks || 0);
         const oralMax = Number(activeExam.oralMarks || 0);
@@ -981,7 +1168,7 @@
             const grade = computeGrade(marksObtained, maxMarks, d.isAbsent);
             const markId = d.existingMark?.id
               ? Number(d.existingMark.id)
-              : await allocateNextEntityId(session, "exam_marks", marksList);
+              : await allocateNextEntityId(session, "maxExamMarkId", allRawMarksList.length ? allRawMarksList : marksList);
 
             const savedPlain = await saveExamMarkItem(session, {
               id: markId,
@@ -1001,6 +1188,11 @@
             const idx = marksList.findIndex((m) => Number(m.id) === markId);
             if (idx >= 0) marksList[idx] = savedPlain;
             else marksList.push(savedPlain);
+
+            const rawIdx = allRawMarksList.findIndex((m) => Number(m.id) === markId);
+            if (rawIdx >= 0) allRawMarksList[rawIdx] = savedPlain;
+            else allRawMarksList.push(savedPlain);
+
             savedCount++;
           }
 
@@ -1013,8 +1205,9 @@
             `${clsLabel} | ${examName} | ${subLabel} (${savedCount} छात्र)`
           ).catch(() => {});
 
-          showToast(`${savedCount} विद्यार्थियों के अंक सुरक्षित रूप से सेव हो गए ✓`);
           renderMarksView();
+          updateDirtySaveButton();
+          showMarksSavedPopup(`${clsLabel} • ${examName} (${subLabel}) में ${savedCount} विद्यार्थियों के अंक सफलतापूर्वक सेव व क्लाउड सिंक हो गए।`);
         } catch (err) {
           showToast(`अंक सेव करने में त्रुटि: ${err.message}`);
           updateDirtySaveButton();
@@ -1376,8 +1569,9 @@
           examDefinitionsList = (Array.isArray(rawExamDefs) ? rawExamDefs : []).filter(belongsToActiveSession);
           examTimeTablesList = (Array.isArray(rawExamTimeTables) ? rawExamTimeTables : []).filter(belongsToActiveSession);
           examsList = (Array.isArray(rawExams) ? rawExams : []).filter(belongsToActiveSession);
+          allRawMarksList = Array.isArray(rawMarks) ? [...rawMarks] : [];
           const validActiveExamIds = new Set(examsList.map((e) => Number(e.id)));
-          marksList = (Array.isArray(rawMarks) ? rawMarks : []).filter((m) => validActiveExamIds.has(Number(m.examId)));
+          marksList = allRawMarksList.filter((m) => validActiveExamIds.has(Number(m.examId)));
 
           const params = new URLSearchParams(window.location.search);
           const initClassId = params.get("classId") || classSel.value || "";
