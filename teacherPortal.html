@@ -36,8 +36,8 @@
       </div>
       <div class="kpi-card">
         <div class="kpi-label">प्राप्त वेतन (सत्र)</div>
-        <div class="kpi-value" id="kpiSalaryPaid">--</div>
-        <div class="kpi-sub" id="kpiSalaryCount">भुगतान रिकॉर्ड</div>
+        <div class="kpi-value" id="kpiSalaryPaid">*****</div>
+        <div class="kpi-sub" id="kpiSalaryCount">भुगतान रिकॉर्ड (देखने हेतु क्लिक करें)</div>
       </div>
     </section>
 
@@ -101,6 +101,7 @@
     <section class="card">
       <div class="card-title">
         <span>💰 हालिया वेतन भुगतान</span>
+        <button type="button" class="btn btn-soft btn-sm" id="toggleAllSalariesBtn" style="display:none;">👁️ वेतन दिखाएं</button>
       </div>
       <div id="salaryHistoryWrap" class="loader-wrap">वेतन विवरण लोड हो रहा है...</div>
     </section>
@@ -474,15 +475,40 @@
           activeTeacherRecord = myTeacher;
           editOwnBtn.style.display = (myTeacher && session.role === "TEACHER") ? "" : "none";
 
+          const makeMaskedSalaryHtml = (amountNum, compact = false) => {
+            const realStr = `₹${Math.round(Number(amountNum || 0)).toLocaleString("en-IN")}`;
+            if (session.role !== "TEACHER") return `<strong>${escapeHtml(realStr)}</strong>`;
+            const padStyle = compact ? "padding:2px 8px;font-size:13px;" : "padding:3px 10px;font-size:inherit;";
+            return `<button type="button" class="salary-mask-btn" data-real="${escapeHtml(realStr)}" data-revealed="0" title="वेतन देखने या छुपाने के लिए क्लिक करें" style="display:inline-flex;align-items:center;gap:5px;border:1px dashed var(--primary);background:#eff6ff;color:#1e3a8a;border-radius:8px;font-weight:800;cursor:pointer;${padStyle}"><span class="sal-val">*****</span><span class="sal-eye" style="font-size:12px;">👁️</span></button>`;
+          };
+
+          const bindSalaryMaskToggles = (rootEl) => {
+            if (!rootEl) return;
+            rootEl.querySelectorAll(".salary-mask-btn").forEach((btn) => {
+              if (btn.dataset.bound === "1") return;
+              btn.dataset.bound = "1";
+              btn.addEventListener("click", () => {
+                const isRev = btn.getAttribute("data-revealed") === "1";
+                const nextRev = !isRev;
+                btn.setAttribute("data-revealed", nextRev ? "1" : "0");
+                const valEl = btn.querySelector(".sal-val");
+                const eyeEl = btn.querySelector(".sal-eye");
+                if (valEl) valEl.textContent = nextRev ? (btn.getAttribute("data-real") || "₹0") : "*****";
+                if (eyeEl) eyeEl.textContent = nextRev ? "🙈" : "👁️";
+              });
+            });
+          };
+
           if (myTeacher) {
             document.getElementById("teacherHeader").textContent = `👩‍🏫 ${myTeacher.fullName || myTeacher.name || session.displayName}`;
             document.getElementById("teacherProfileBox").innerHTML = `
               <div><strong>कर्मचारी कोड:</strong> ${escapeHtml(myTeacher.employeeCode || "-")} &nbsp;|&nbsp;
               <strong>विषय:</strong> ${escapeHtml(myTeacher.teachingSubjects || "-")}</div>
-              <div style="margin-top:4px;"><strong>मोबाइल:</strong> ${escapeHtml(myTeacher.mobileNumber || myTeacher.phone || "-")} &nbsp;|&nbsp;
-              <strong>मूल वेतन:</strong> ₹${Number(myTeacher.baseSalary || 0).toLocaleString("en-IN")}</div>
+              <div style="margin-top:6px;"><strong>मोबाइल:</strong> ${escapeHtml(myTeacher.mobileNumber || myTeacher.phone || "-")} &nbsp;|&nbsp;
+              <strong>मूल वेतन:</strong> ${makeMaskedSalaryHtml(myTeacher.baseSalary || 0, true)}</div>
               ${myTeacher.address ? `<div style="margin-top:4px;"><strong>पता:</strong> ${escapeHtml(myTeacher.address)}</div>` : ""}
             `;
+            bindSalaryMaskToggles(document.getElementById("teacherProfileBox"));
           } else {
             document.getElementById("teacherHeader").textContent = `👩‍🏫 ${session.displayName}`;
             document.getElementById("teacherProfileBox").innerHTML = `
@@ -789,13 +815,22 @@
             .filter((s) => myTeacherId && Number(s.teacherId) === myTeacherId)
             .sort((a, b) => String(b.paymentDate || "").localeCompare(String(a.paymentDate || "")));
           const totalSal = mySalaries.reduce((sum, s) => sum + Number(s.netPaid ?? s.amount ?? 0), 0);
-          document.getElementById("kpiSalaryPaid").textContent = `₹${Math.round(totalSal).toLocaleString("en-IN")}`;
-          document.getElementById("kpiSalaryCount").textContent = `${mySalaries.length} भुगतान`;
+          const kpiSalEl = document.getElementById("kpiSalaryPaid");
+          kpiSalEl.innerHTML = makeMaskedSalaryHtml(totalSal, false);
+          bindSalaryMaskToggles(kpiSalEl);
+          document.getElementById("kpiSalaryCount").textContent = session.role === "TEACHER"
+            ? `${mySalaries.length} भुगतान (देखने हेतु क्लिक करें)`
+            : `${mySalaries.length} भुगतान`;
 
           const salBox = document.getElementById("salaryHistoryWrap");
+          const toggleAllBtn = document.getElementById("toggleAllSalariesBtn");
           if (mySalaries.length === 0) {
+            toggleAllBtn.style.display = "none";
             salBox.innerHTML = `<div class="empty-state">इस सत्र का कोई वेतन भुगतान रिकॉर्ड नहीं मिला।</div>`;
           } else {
+            toggleAllBtn.style.display = session.role === "TEACHER" ? "" : "none";
+            toggleAllBtn.dataset.allShown = "0";
+            toggleAllBtn.textContent = "👁️ वेतन दिखाएं";
             salBox.innerHTML = `
               <div class="table-wrap">
                 <table>
@@ -805,7 +840,7 @@
                       <tr>
                         <td>${escapeHtml(s.paymentDate || "-")}</td>
                         <td>${escapeHtml(s.monthYear || "-")}</td>
-                        <td><strong>₹${Number(s.netPaid ?? s.amount ?? 0).toLocaleString("en-IN")}</strong></td>
+                        <td>${makeMaskedSalaryHtml(s.netPaid ?? s.amount ?? 0, true)}</td>
                         <td><span class="badge badge-success">${escapeHtml(s.paymentMode || "CASH")}</span></td>
                         <td>${escapeHtml(s.remarks || "-")}</td>
                       </tr>
@@ -814,6 +849,19 @@
                 </table>
               </div>
             `;
+            bindSalaryMaskToggles(salBox);
+            toggleAllBtn.onclick = () => {
+              const showAll = toggleAllBtn.dataset.allShown !== "1";
+              toggleAllBtn.dataset.allShown = showAll ? "1" : "0";
+              toggleAllBtn.textContent = showAll ? "🙈 वेतन छुपाएं" : "👁️ वेतन दिखाएं";
+              salBox.querySelectorAll(".salary-mask-btn").forEach((b) => {
+                b.setAttribute("data-revealed", showAll ? "1" : "0");
+                const valEl = b.querySelector(".sal-val");
+                const eyeEl = b.querySelector(".sal-eye");
+                if (valEl) valEl.textContent = showAll ? (b.getAttribute("data-real") || "₹0") : "*****";
+                if (eyeEl) eyeEl.textContent = showAll ? "🙈" : "👁️";
+              });
+            };
           }
         } catch (err) {
           document.getElementById("teacherProfileBox").innerHTML = `<span style="color:var(--danger);">त्रुटि: ${escapeHtml(err.message)}</span>`;
