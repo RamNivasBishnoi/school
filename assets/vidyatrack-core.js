@@ -823,10 +823,12 @@ export async function emitLiveSignal(session, entityKey, subPathRelative) {
       { entity: entityKey, op: "put", path: `/${subPathRelative}`, scope: session.sessionKey, sender: "vidyatrack_web", ts: now },
       session.webApiKey
     );
+    const versionPatch = { [entityKey]: now };
+    if (entityKey === "exam_marks") versionPatch.exams = now;
     await rtdbPatch(
       session.dataUrl,
       `${session.nodeName}/system_config/meta_versions/${session.sessionKey}`,
-      { [entityKey]: now },
+      versionPatch,
       session.webApiKey
     );
   } catch (_) {}
@@ -869,6 +871,21 @@ export async function saveStudentAttendanceItem(session, payloadObj) {
   await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
   clearEntityCache(session, "attendance");
   await emitLiveSignal(session, "attendance", `${session.sessionKey}/attendance/student_attendance/${attKey}`);
+  return attKey;
+}
+
+// Exact Android Firebase RTDB parity for Teacher Attendance:
+// <nodeName>/<sessionKey>/attendance/teacher_attendance/TEACHER_<targetId>_<sanitizedDate>
+export async function saveTeacherAttendanceItem(session, payloadObj) {
+  const sanitizedDate = String(payloadObj.date || new Date().toISOString().slice(0, 10))
+    .trim()
+    .replace(/[.#$\[\]\/]/g, "_");
+  const targetId = Number(payloadObj.targetId || payloadObj.teacherId || 0);
+  const attKey = `TEACHER_${targetId}_${sanitizedDate}`;
+  const path = resolveSchoolPath(session, `attendance/teacher_attendance/${attKey}`);
+  await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
+  clearEntityCache(session, "attendance");
+  await emitLiveSignal(session, "attendance", `${session.sessionKey}/attendance/teacher_attendance/${attKey}`);
   return attKey;
 }
 
