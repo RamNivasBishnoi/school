@@ -479,3 +479,34 @@ tr:last-child td { border-bottom: none; }
   gap: 8px;
 }
 
+/* Prevent background page / list scrolling whenever a modal, popup, drawer or fullscreen map is open */
+html.modal-scroll-lock,
+body.modal-scroll-lock {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  touch-action: none;
+}
+.modal-overlay.open,
+.vt-live-popup-overlay {
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+.modal-body,
+.drawer-links,
+.vt-live-popup-card {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+/* Clickable student table row for opening Student Profile modal */
+tr.clickable-stu-row {
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+tr.clickable-stu-row:hover {
+  background: #eff6ff;
+}
+tr.clickable-stu-row:active {
+  background: #dbeafe;
+}
