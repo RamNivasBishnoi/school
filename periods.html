@@ -59,23 +59,69 @@
       document.getElementById("printBtn").addEventListener("click", () => window.print());
 
       const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dayHiMap = {
+        monday: "सोमवार",
+        tuesday: "मंगलवार",
+        wednesday: "बुधवार",
+        thursday: "गुरुवार",
+        friday: "शुक्रवार",
+        saturday: "शनिवार"
+      };
       const todayName = dayNames[new Date().getDay()];
       const daySel = document.getElementById("daySelect");
       if (todayName !== "Sunday") daySel.value = todayName;
+      else daySel.value = "ALL";
 
       let classesList = [];
       let teachersList = [];
       let subjectsList = [];
       let periodsList = [];
+      let timingByPeriodNo = new Map();
+      let activeTimingLabel = "";
       let classMap = new Map();
+      let classOrderMap = new Map();
       let teacherMap = new Map();
       let subjectMap = new Map();
+
+      const parseSchoolTimingSlots = (timingNode) => {
+        const map = new Map();
+        activeTimingLabel = "";
+        if (!timingNode || typeof timingNode !== "object") return map;
+        const activeProf = String(timingNode.activeProfile || "SUMMER").toUpperCase();
+        activeTimingLabel = activeProf === "WINTER" ? "शीतकालीन समय-सारणी (Winter)" : "ग्रीष्मकालीन समय-सारणी (Summer)";
+        const rawList = activeProf === "WINTER"
+          ? (timingNode.winterTimings || timingNode.timings || timingNode.summerTimings)
+          : (timingNode.summerTimings || timingNode.timings || timingNode.winterTimings);
+        const arr = Array.isArray(rawList)
+          ? rawList
+          : (rawList && typeof rawList === "object" ? Object.values(rawList) : []);
+        let periodSeq = 0;
+        arr.forEach((slot) => {
+          if (!slot || typeof slot !== "object") return;
+          const nm = String(slot.name || "").trim();
+          const lower = nm.toLowerCase();
+          if (lower.includes("prayer") || lower.includes("प्रार्थना") || lower.includes("interval") || lower.includes("recess") || lower.includes("मध्यांतर") || lower.includes("break")) {
+            return;
+          }
+          const numMatch = nm.match(/(\d+)/);
+          const pNo = numMatch ? Number(numMatch[1]) : (periodSeq + 1);
+          periodSeq = Math.max(periodSeq + 1, pNo);
+          if (slot.startTime || slot.endTime) {
+            map.set(pNo, { startTime: String(slot.startTime || ""), endTime: String(slot.endTime || ""), name: nm });
+          }
+        });
+        return map;
+      };
 
       const matchesDay = (rawDay, filterDay) => {
         if (filterDay === "ALL") return true;
         const d = String(rawDay || "").trim().toLowerCase();
+        if (!d || d === "all" || d === "daily" || d === "everyday" || d === "mon-sat" || d === "monday-saturday" || d === "सभी दिन") {
+          return true;
+        }
         const f = filterDay.toLowerCase();
-        return d === f || d === f.slice(0, 3) || d === "all" || d === "daily";
+        const fHi = dayHiMap[f] || "";
+        return d === f || d === f.slice(0, 3) || d.includes(f) || (fHi && d.includes(fHi));
       };
 
       const renderPeriods = () => {
@@ -86,13 +132,14 @@
         const filtered = periodsList
           .filter((p) => {
             if (!matchesDay(p.dayOfWeek, dayVal)) return false;
-            if (clsId && String(p.classId) !== String(clsId)) return false;
-            if (tchId && String(p.teacherId) !== String(tchId) && String(p.secondTeacherId) !== String(tchId)) return false;
+            if (clsId && String(p.classId) !== String(clsId) && String(p.mergedWithClassId || "") !== String(clsId)) return false;
+            if (tchId && String(p.teacherId) !== String(tchId) && String(p.secondTeacherId || "") !== String(tchId)) return false;
             return true;
           })
           .sort((a, b) => {
-            const cDiff = Number(a.classId || 0) - Number(b.classId || 0);
-            if (cDiff !== 0) return cDiff;
+            const ordA = classOrderMap.get(Number(a.classId)) ?? Number(a.classId || 0);
+            const ordB = classOrderMap.get(Number(b.classId)) ?? Number(b.classId || 0);
+            if (ordA !== ordB) return ordA - ordB;
             return Number(a.periodNumber || 0) - Number(b.periodNumber || 0);
           });
 
@@ -102,7 +149,12 @@
           return;
         }
 
+        const profileBanner = activeTimingLabel
+          ? `<div style="font-size:12px;color:var(--primary-dark);font-weight:700;margin-bottom:8px;">⏱️ सक्रिय विद्यालय समय: ${escapeHtml(activeTimingLabel)} • कुल ${filtered.length} कालांश</div>`
+          : "";
+
         mount.innerHTML = `
+          ${profileBanner}
           <div class="table-wrap">
             <table>
               <thead>
@@ -119,18 +171,22 @@
                 ${filtered.map((p) => {
                   const clsName = classMap.get(Number(p.classId)) || `Class ${p.classId}`;
                   const mergedCls = Number(p.mergedWithClassId) > 0 ? classMap.get(Number(p.mergedWithClassId)) : "";
-                  const sub1 = subjectMap.get(Number(p.subjectId)) || `Subject #${p.subjectId}`;
+                  const sub1 = subjectMap.get(Number(p.subjectId)) || (Number(p.subjectId) > 0 ? `Subject #${p.subjectId}` : "-");
                   const sub2 = Number(p.secondSubjectId) > 0 ? subjectMap.get(Number(p.secondSubjectId)) : "";
                   const t1 = teacherMap.get(Number(p.teacherId)) || (Number(p.teacherId) > 0 ? `Teacher #${p.teacherId}` : "-");
                   const t2 = Number(p.secondTeacherId) > 0 ? (teacherMap.get(Number(p.secondTeacherId)) || `Teacher #${p.secondTeacherId}`) : "";
+                  const slotTiming = timingByPeriodNo.get(Number(p.periodNumber || 0));
+                  const startT = String(p.startTime || slotTiming?.startTime || "").trim();
+                  const endT = String(p.endTime || slotTiming?.endTime || "").trim();
+                  const timeText = startT ? (endT ? `${startT} - ${endT}` : startT) : "-";
                   return `
                     <tr>
                       <td>
                         <strong>${escapeHtml(clsName)}</strong>
                         ${mergedCls ? `<br><span class="badge badge-warn">+ ${escapeHtml(mergedCls)}</span>` : ""}
                       </td>
-                      <td><span class="badge badge-primary">P-${escapeHtml(p.periodNumber)}</span></td>
-                      <td style="white-space:nowrap;">${escapeHtml(p.startTime || "")}${p.endTime ? ` - ${escapeHtml(p.endTime)}` : ""}</td>
+                      <td><span class="badge badge-primary">P-${escapeHtml(p.periodNumber || "-")}</span></td>
+                      <td style="white-space:nowrap;">${escapeHtml(timeText)}</td>
                       <td>
                         <strong>${escapeHtml(sub1)}</strong>
                         ${sub2 ? `<br><small style="color:var(--text-muted);">+ ${escapeHtml(sub2)}</small>` : ""}
@@ -139,7 +195,7 @@
                         <div>${escapeHtml(t1)}${p.primaryTeacherRole ? ` <small style="color:var(--text-muted);">(${escapeHtml(p.primaryTeacherRole)})</small>` : ""}</div>
                         ${t2 ? `<div style="font-size:12px;color:var(--accent);">+ ${escapeHtml(t2)}${p.secondTeacherRole ? ` (${escapeHtml(p.secondTeacherRole)})` : ""}</div>` : ""}
                       </td>
-                      <td>${escapeHtml(p.dayOfWeek || "-")}${p.roomNumber ? `<br><small style="color:var(--text-muted);">Room: ${escapeHtml(p.roomNumber)}</small>` : ""}</td>
+                      <td>${escapeHtml(p.dayOfWeek || "दैनिक")}${p.roomNumber ? `<br><small style="color:var(--text-muted);">Room: ${escapeHtml(p.roomNumber)}</small>` : ""}</td>
                     </tr>
                   `;
                 }).join("")}
@@ -155,14 +211,16 @@
 
       const loadPeriods = async (force = false) => {
         try {
-          const [classes, teachers, subjects, periods, assignments] = await Promise.all([
+          const [classes, teachers, subjects, periods, assignments, schoolTiming] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
-            fetchSchoolEntity(session, "time_table_periods", force).catch(() => []),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
+            fetchSchoolEntity(session, "time_table", force).catch(() => []),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
+            fetchSchoolEntity(session, "School_Timing", force).catch(() => null)
           ]);
 
+          timingByPeriodNo = parseSchoolTimingSlots(schoolTiming);
           const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           const sortedClasses = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
           classesList = scope.isTeacher
@@ -175,6 +233,7 @@
             : periods;
 
           classMap = new Map(sortedClasses.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+          classOrderMap = new Map(sortedClasses.map((c, idx) => [Number(c.id), idx]));
           teacherMap = new Map(teachersList.map((t) => [Number(t.id), t.fullName || `Teacher #${t.id}`]));
           subjectMap = new Map(subjectsList.map((s) => [Number(s.id), s.subjectName || `Sub ${s.id}`]));
 
