@@ -114,11 +114,42 @@ export async function decodeCredentialRecord(rawObj, fallbackKey = "") {
   return out;
 }
 
+export async function encryptString(plainText) {
+  const text = String(plainText ?? "");
+  if (!text) return "";
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await getAesKey();
+    const cipherBuf = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, tagLength: 128 },
+      key,
+      new TextEncoder().encode(text)
+    );
+    const cipherBytes = new Uint8Array(cipherBuf);
+    const combined = new Uint8Array(iv.length + cipherBytes.length);
+    combined.set(iv, 0);
+    combined.set(cipherBytes, iv.length);
+    let bin = "";
+    for (let i = 0; i < combined.length; i++) bin += String.fromCharCode(combined[i]);
+    return ENC_PREFIX + btoa(bin);
+  } catch (e) {
+    console.warn("encryptString failed:", e);
+    return text;
+  }
+}
+
+export async function encryptJsonObject(obj) {
+  return encryptString(JSON.stringify(obj || {}));
+}
+
 export async function decodeExamMarkRecord(rawObj) {
   if (!rawObj || typeof rawObj !== "object") return null;
   if (typeof rawObj.encPayload === "string") {
     const dec = await decryptJsonObject(rawObj.encPayload);
-    if (dec) return dec;
+    if (dec) {
+      if (!dec.id && rawObj.id) dec.id = rawObj.id;
+      return dec;
+    }
   }
   return rawObj;
 }
@@ -169,6 +200,12 @@ export async function checkGoogleRedirectResult() {
 }
 
 export async function fullLogout() {
+  const cur = getWebSession();
+  if (cur) {
+    try {
+      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से पूर्ण लॉगआउट किया`, `Role: ${cur.role}`);
+    } catch (_) {}
+  }
   localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.clear();
@@ -176,7 +213,13 @@ export async function fullLogout() {
   window.location.href = "./index.html";
 }
 
-export function logoutSchoolUserOnly() {
+export async function logoutSchoolUserOnly() {
+  const cur = getWebSession();
+  if (cur) {
+    try {
+      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से यूज़र लॉगआउट किया`, `Role: ${cur.role}`);
+    } catch (_) {}
+  }
   localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.clear();
@@ -693,6 +736,12 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
   };
 
   saveWebSession(sessionObj, Boolean(rememberSession));
+  logWebActivity(
+    sessionObj,
+    "WEB_LOGIN",
+    `${sessionObj.displayName || sessionObj.username} (${getDisplayRoleLabel(sessionObj.role)}) ने वेब पोर्टल पर लॉगिन किया`,
+    `School: ${sessionObj.schoolName} (${sessionObj.schoolCodeNumber || "-"}) • Session: ${sessionObj.activeSessionName}`
+  ).catch(() => {});
   return { needsSchoolSelection: false, session: sessionObj };
 }
 
@@ -861,6 +910,463 @@ export async function saveHomeworkCheckItem(session, payloadObj) {
   clearEntityCache(session, "homework_checks");
   await emitLiveSignal(session, "homework_checks", `${session.sessionKey}/${relPath}`);
   return relPath;
+}
+
+// Exact Android Firebase RTDB parity for Exam Marks (AES-256-GCM MARKS_V1 encrypted):
+// <nodeName>/<sessionKey>/exam_marks/<id>
+export async function saveExamMarkItem(session, markObj) {
+  const now = Date.now();
+  const sessId = Number(session.activeSessionId || 1);
+  const id = Number(markObj.id || 0);
+  const plain = {
+    id,
+    currentSessionId: sessId,
+    examId: Number(markObj.examId || 0),
+    studentId: Number(markObj.studentId || 0),
+    subjectId: Number(markObj.subjectId || 1),
+    marksObtained: Number(markObj.marksObtained || 0),
+    writtenMarksObtained: Number(
+      markObj.writtenMarksObtained !== undefined ? markObj.writtenMarksObtained : (markObj.marksObtained || 0)
+    ),
+    oralMarksObtained: Number(markObj.oralMarksObtained || 0),
+    maxMarks: Number(markObj.maxMarks || 100),
+    passingMarks: Number(markObj.passingMarks || 33),
+    grade: String(markObj.grade || "-"),
+    isAbsent: Boolean(markObj.isAbsent),
+    remarks: String(markObj.remarks || ""),
+    updatedAt: now
+  };
+  const encPayload = await encryptJsonObject(plain);
+  const wrapped = {
+    id,
+    currentSessionId: sessId,
+    encType: "MARKS_V1",
+    encPayload,
+    updatedAt: now
+  };
+  await saveSchoolEntityItem(session, "exam_marks", id, wrapped);
+  return plain;
+}
+
+// ==================== WEB USER ACTIVITY LOGGING (Android TeacherActivityLog RTDB Parity) ====================
+const ACTIVITY_QUEUE_KEY = "vt_web_activity_log_queue_v1";
+let _activitySeq = 0;
+
+function formatActivityDateTime(ms) {
+  try {
+    return new Date(ms).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true
+    });
+  } catch (_) {
+    return new Date(ms).toISOString().replace("T", " ").slice(0, 19);
+  }
+}
+
+function loadActivityQueue() {
+  try {
+    const raw = localStorage.getItem(ACTIVITY_QUEUE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveActivityQueue(list) {
+  try {
+    localStorage.setItem(ACTIVITY_QUEUE_KEY, JSON.stringify((list || []).slice(-120)));
+  } catch (_) {}
+}
+
+export async function logWebActivity(session, actionType, description, targetDetails = "") {
+  if (!session || !session.dataUrl || !session.nodeName) return false;
+  const now = Date.now();
+  _activitySeq = (_activitySeq + 1) % 90;
+  const logId = now * 100 + 10 + _activitySeq;
+  const sessId = Number(session.activeSessionId || 1);
+  const cleanTarget = String(targetDetails || "").trim();
+  const taggedTarget = cleanTarget ? `${cleanTarget} [Web]` : "[Web]";
+
+  const plainLog = {
+    id: logId,
+    currentSessionId: sessId,
+    sessionId: sessId,
+    userId: 0,
+    username: String(session.username || "").trim(),
+    teacherId: Number(session.teacherId || 0),
+    teacherName: String(session.displayName || session.username || "Web User").trim(),
+    actionType: String(actionType || "WEB_ACTION").trim().toUpperCase(),
+    description: String(description || "").trim().slice(0, 260),
+    targetDetails: taggedTarget.slice(0, 240),
+    timestamp: now,
+    dateTimeFormatted: formatActivityDateTime(now),
+    updatedAt: now
+  };
+
+  const encryptLog = String(session.role || "").toUpperCase() === "STANDARD_USER";
+  let payloadToSend = plainLog;
+  if (encryptLog) {
+    payloadToSend = {
+      id: logId,
+      currentSessionId: sessId,
+      sessionId: sessId,
+      encType: "LOG_V1",
+      encPayload: await encryptJsonObject(plainLog),
+      updatedAt: now
+    };
+  }
+
+  const queueItem = {
+    id: logId,
+    dataUrl: session.dataUrl,
+    webApiKey: session.webApiKey || "",
+    nodeName: session.nodeName,
+    sessionKey: session.sessionKey,
+    path: resolveSchoolPath(session, `activity_logs/${logId}`),
+    payload: payloadToSend
+  };
+
+  const q = loadActivityQueue();
+  q.push(queueItem);
+  saveActivityQueue(q);
+
+  return flushPendingWebActivityLogs(session);
+}
+
+let _flushingLogs = false;
+export async function flushPendingWebActivityLogs(session = null) {
+  if (_flushingLogs) return true;
+  const queue = loadActivityQueue();
+  if (queue.length === 0) return true;
+  _flushingLogs = true;
+  const remaining = [];
+  let anySynced = false;
+  let lastSessionMeta = session;
+  try {
+    for (const item of queue) {
+      if (!item || !item.dataUrl || !item.path || !item.payload) continue;
+      try {
+        await rtdbPut(item.dataUrl, item.path, item.payload, item.webApiKey || "");
+        anySynced = true;
+        if (!lastSessionMeta && item.nodeName && item.sessionKey) {
+          lastSessionMeta = {
+            dataUrl: item.dataUrl,
+            webApiKey: item.webApiKey || "",
+            nodeName: item.nodeName,
+            sessionKey: item.sessionKey
+          };
+        }
+      } catch (_) {
+        remaining.push(item);
+      }
+    }
+    saveActivityQueue(remaining);
+    if (anySynced && lastSessionMeta) {
+      await emitLiveSignal(lastSessionMeta, "activity_logs", `${lastSessionMeta.sessionKey}/activity_logs`).catch(() => {});
+    }
+    return remaining.length === 0;
+  } finally {
+    _flushingLogs = false;
+  }
+}
+
+// ==================== UNIFIED BRANDED PDF PRINT / DOWNLOAD ENGINE ====================
+export function getWebPortalLink() {
+  try {
+    const loc = window.location;
+    if (!loc || !loc.origin || loc.origin === "null") {
+      return "https://itsmeramtheboss.github.io/vidyatrack/";
+    }
+    const dir = loc.pathname.replace(/\/[^\/]*$/, "/");
+    return `${loc.origin}${dir}`;
+  } catch (_) {
+    return "https://itsmeramtheboss.github.io/vidyatrack/";
+  }
+}
+
+export function openBrandedPrintDocument({
+  session,
+  title = "VidyaTrack रिपोर्ट",
+  subtitle = "",
+  metaItems = [],
+  bodyHtml = "",
+  landscape = false,
+  activityLabel = ""
+} = {}) {
+  const schoolName = session?.schoolName || "VidyaTrack School";
+  const sessionName = session?.activeSessionName || "-";
+  const schoolAddress = session?.schoolAddress || "";
+  const schoolPhone = session?.schoolPhone || "";
+  const schoolCode = session?.schoolCodeNumber || "";
+  const webLink = getWebPortalLink();
+  const printedAt = formatActivityDateTime(Date.now());
+  const printedBy = session?.displayName || session?.username || "";
+
+  const subInfoParts = [];
+  if (schoolAddress) subInfoParts.push(schoolAddress);
+  if (schoolCode) subInfoParts.push(`स्कूल कोड: ${schoolCode}`);
+  if (schoolPhone) subInfoParts.push(`मोबाइल: ${schoolPhone}`);
+
+  const metaChips = [
+    `सत्र: ${sessionName}`,
+    ...metaItems.filter(Boolean),
+    printedBy ? `प्रिंट कर्ता: ${printedBy}` : "",
+    `दिनांक: ${printedAt}`
+  ].filter(Boolean);
+
+  const docHtml = `<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)} — ${escapeHtml(schoolName)}</title>
+  <style>
+    @page {
+      size: A4 ${landscape ? "landscape" : "portrait"};
+      margin: 11mm 10mm 16mm 10mm;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: "Noto Sans Devanagari", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      line-height: 1.42;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .pdf-header {
+      border: 2px solid #1a4d8f;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      background: #f0f6ff;
+      text-align: center;
+    }
+    .pdf-school-name {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 800;
+      color: #0f2f5c;
+      letter-spacing: 0.2px;
+    }
+    .pdf-school-sub {
+      margin: 3px 0 0 0;
+      font-size: 11.5px;
+      color: #334155;
+      font-weight: 600;
+    }
+    .pdf-doc-title {
+      margin: 7px 0 2px 0;
+      display: inline-block;
+      background: #1a4d8f;
+      color: #ffffff;
+      padding: 3px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .pdf-doc-subtitle {
+      margin: 4px 0 0 0;
+      font-size: 12px;
+      font-weight: 700;
+      color: #1e293b;
+    }
+    .pdf-meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px 14px;
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px dashed #93c5fd;
+      font-size: 11px;
+      font-weight: 700;
+      color: #1e293b;
+    }
+    .pdf-body {
+      padding-bottom: 28px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+      font-size: 11.5px;
+    }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    th, td {
+      border: 1px solid #334155;
+      padding: 5px 7px;
+      text-align: left;
+      color: #0f172a;
+      vertical-align: middle;
+    }
+    th {
+      background: #dbeafe;
+      color: #0f2f5c;
+      font-weight: 800;
+    }
+    tbody tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+    .num, .center { text-align: center; }
+    .badge-pass { color: #166534; font-weight: 800; }
+    .badge-fail { color: #b91c1c; font-weight: 800; }
+    .badge-ab { color: #9a3412; font-weight: 800; }
+    .pdf-sign-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      margin-top: 28px;
+      padding-top: 16px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #1e293b;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .pdf-sign-col {
+      min-width: 160px;
+      text-align: center;
+      border-top: 1px solid #475569;
+      padding-top: 4px;
+    }
+    .pdf-footer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      border-top: 1.5px solid #1a4d8f;
+      background: #ffffff;
+      padding: 5px 4px 2px 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 10px;
+      color: #334155;
+    }
+    .pdf-footer-brand {
+      font-weight: 800;
+      color: #0f2f5c;
+    }
+    .pdf-footer-link {
+      font-weight: 700;
+      color: #1a4d8f;
+      word-break: break-all;
+      text-align: right;
+    }
+    .pdf-spacer-foot td {
+      border: none !important;
+      height: 18px;
+      background: transparent !important;
+    }
+  </style>
+</head>
+<body>
+  <header class="pdf-header">
+    <h1 class="pdf-school-name">${escapeHtml(schoolName)}</h1>
+    ${subInfoParts.length ? `<div class="pdf-school-sub">${escapeHtml(subInfoParts.join("  •  "))}</div>` : ""}
+    <div class="pdf-doc-title">${escapeHtml(title)}</div>
+    ${subtitle ? `<div class="pdf-doc-subtitle">${escapeHtml(subtitle)}</div>` : ""}
+    <div class="pdf-meta-bar">
+      ${metaChips.map((m) => `<span>${escapeHtml(m)}</span>`).join("")}
+    </div>
+  </header>
+
+  <section class="pdf-body">
+    ${bodyHtml}
+  </section>
+
+  <footer class="pdf-footer">
+    <span class="pdf-footer-brand">Created with Vidya Track</span>
+    <span class="pdf-footer-link">🌐 ${escapeHtml(webLink)}</span>
+  </footer>
+</body>
+</html>`;
+
+  if (session) {
+    logWebActivity(
+      session,
+      "PRINT_PDF",
+      `${title} PDF प्रिंट/डाउनलोड किया गया`,
+      activityLabel || subtitle || title
+    ).catch(() => {});
+  }
+
+  // Hidden iframe print — works reliably without popup-blocker issues on mobile & desktop
+  const oldFrame = document.getElementById("vtBrandedPrintFrame");
+  if (oldFrame) oldFrame.remove();
+  const iframe = document.createElement("iframe");
+  iframe.id = "vtBrandedPrintFrame";
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  iframe.style.visibility = "hidden";
+  document.body.appendChild(iframe);
+
+  const iDoc = iframe.contentWindow?.document;
+  if (!iDoc) {
+    showToast("प्रिंट प्रीव्यू नहीं खुल सका। कृपया ब्राउज़र सेटिंग जांचें।");
+    return;
+  }
+  iDoc.open();
+  iDoc.write(docHtml);
+  iDoc.close();
+
+  const triggerPrint = () => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch (_) {
+      window.print();
+    }
+  };
+  setTimeout(triggerPrint, 280);
+}
+
+export function injectPrintBrandingForCurrentPage(session, pageTitle = "") {
+  if (typeof document === "undefined" || !session) return;
+  document.getElementById("vtPagePrintHeader")?.remove();
+  document.getElementById("vtPagePrintFooter")?.remove();
+  const webLink = getWebPortalLink();
+  const subParts = [
+    session.schoolAddress || "",
+    session.schoolCodeNumber ? `कोड: ${session.schoolCodeNumber}` : "",
+    session.schoolPhone ? `मोबाइल: ${session.schoolPhone}` : ""
+  ].filter(Boolean);
+
+  const topHtml = `
+    <div id="vtPagePrintHeader" class="vt-print-only-header">
+      <div class="vt-p-school">${escapeHtml(session.schoolName || "VidyaTrack School")}</div>
+      ${subParts.length ? `<div class="vt-p-sub">${escapeHtml(subParts.join(" • "))}</div>` : ""}
+      <div class="vt-p-meta">
+        <span><strong>सत्र:</strong> ${escapeHtml(session.activeSessionName || "-")}</span>
+        ${pageTitle ? `<span>• <strong>${escapeHtml(pageTitle)}</strong></span>` : ""}
+        <span>• <strong>दिनांक:</strong> ${escapeHtml(formatActivityDateTime(Date.now()))}</span>
+      </div>
+    </div>
+  `;
+  const bottomHtml = `
+    <div id="vtPagePrintFooter" class="vt-print-only-footer">
+      <span class="vt-pf-left">Created with Vidya Track</span>
+      <span class="vt-pf-right">🌐 ${escapeHtml(webLink)}</span>
+    </div>
+  `;
+  const mainEl = document.querySelector("main.page-container") || document.body;
+  mainEl.insertAdjacentHTML("afterbegin", topHtml);
+  document.body.insertAdjacentHTML("beforeend", bottomHtml);
 }
 
 // Strict Android-parity Teacher Role & Class Teacher Scope Resolver
@@ -1058,6 +1564,12 @@ export async function sendTeacherLiveNotification(session, payload) {
     seenByTeachers: {}
   };
   await saveSchoolEntityItem(session, "teacher_live_notifications", id, fullPayload);
+  logWebActivity(
+    session,
+    "SEND_LIVE_NOTIFICATION",
+    `शिक्षक लाइव अलर्ट भेजा गया: ${fullPayload.title}`,
+    `${fullPayload.category} | ${fullPayload.targetMode}`
+  ).catch(() => {});
   return fullPayload;
 }
 
@@ -1068,6 +1580,12 @@ export async function deleteTeacherLiveNotification(session, notifId) {
   await rtdbPut(session.dataUrl, path, null, session.webApiKey);
   clearEntityCache(session, "teacher_live_notifications");
   await emitLiveSignal(session, "teacher_live_notifications", `${session.sessionKey}/teacher_live_notifications/${cleanId}`);
+  logWebActivity(
+    session,
+    "DELETE_LIVE_NOTIFICATION",
+    `शिक्षक लाइव अलर्ट हटाया गया (${cleanId})`,
+    cleanId
+  ).catch(() => {});
 }
 
 export async function markTeacherNotificationSeen(session, notifId, teacherId, teacherName) {
@@ -1503,6 +2021,20 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   }
 
   installGlobalModalScrollLock();
+  injectPrintBrandingForCurrentPage(session, pageTitle);
+  flushPendingWebActivityLogs(session).catch(() => {});
+  try {
+    const visitKey = `vt_visit_${activeKey}`;
+    if (!sessionStorage.getItem(visitKey)) {
+      sessionStorage.setItem(visitKey, "1");
+      logWebActivity(
+        session,
+        "WEB_PAGE_VIEW",
+        `${pageTitle || activeKey} पेज खोला गया`,
+        `Page: ${activeKey} • Role: ${session.role}`
+      ).catch(() => {});
+    }
+  } catch (_) {}
   maybeShowAndroidApkPopup();
   if (session.role === "TEACHER") {
     startTeacherLiveNotificationWatcher(session);
