@@ -9,6 +9,30 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
   <title>गृहकार्य जांच — VidyaTrack Web</title>
+  <style>
+    .hw-filter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 8px 0 10px 0;
+    }
+    .hw-chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      min-height: 34px;
+    }
+    .hw-chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+  </style>
 </head>
 <body>
   <main class="page-container">
@@ -23,6 +47,37 @@
         <select id="subjectSelect" style="flex:1 1 160px;"></select>
         <button type="button" class="btn btn-primary btn-sm" id="saveHwBtn">💾 गृहकार्य सहेजें</button>
       </div>
+
+      <!-- Android HomeworkTrackerScreen Parity Filters -->
+      <div class="toolbar" style="margin-top:4px;margin-bottom:4px;">
+        <input type="search" id="hwSearchInput" placeholder="🔍 विद्यार्थी नाम, रोल या पिता का नाम खोजें..." style="flex:1 1 200px;" />
+        <select id="hwTimeFilter" style="flex:0 1 175px;" aria-label="समय अवधि फ़िल्टर">
+          <option value="SELECTED_DATE">📅 चुनी हुई तारीख</option>
+          <option value="TODAY">आज (Today)</option>
+          <option value="THIS_WEEK">इस सप्ताह</option>
+          <option value="LAST_7">पिछले 7 दिन</option>
+          <option value="LAST_10">पिछले 10 दिन</option>
+          <option value="LAST_15">पिछले 15 दिन</option>
+          <option value="LAST_30">पिछले 30 दिन</option>
+          <option value="ALL">सभी रिकॉर्ड</option>
+        </select>
+        <select id="hwSortSelect" style="flex:0 1 175px;" aria-label="क्रमबद्ध करें">
+          <option value="NAME_ASC">क्रम: A → Z (नाम)</option>
+          <option value="NAME_DESC">क्रम: Z → A (नाम)</option>
+          <option value="ROLL_ASC">क्रम: रोल नं.</option>
+          <option value="LATEST_CHECK">क्रम: नवीनतम चेक</option>
+          <option value="OLDEST_CHECK">क्रम: सबसे पुराना चेक</option>
+        </select>
+      </div>
+
+      <div class="hw-filter-chips" id="hwStatusChipBar">
+        <button type="button" class="hw-chip active" data-st="ALL">सभी</button>
+        <button type="button" class="hw-chip" data-st="CHECKED">✓ पूर्ण (Checked)</button>
+        <button type="button" class="hw-chip" data-st="DOUBLE_CHECKED">✓✓ डबल चेक</button>
+        <button type="button" class="hw-chip" data-st="NOT_CHECKED">⏳ बाकी (Pending)</button>
+        <button type="button" class="hw-chip" data-st="HAS_NOTES">📝 नोट्स</button>
+      </div>
+
       <div id="hwTableMount" class="loader-wrap">डेटा लोड हो रहा है...</div>
     </section>
 
@@ -49,8 +104,23 @@
         "डबल-चेक स्लॉट, गृहकार्य फोटो अटैचमेंट व अभिभावक WhatsApp/SMS अलर्ट केवल Android App में उपलब्ध हैं।"
       ]);
 
+      const getLocalIsoDate = (d = new Date()) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      };
+
+      const toIsoDate = (raw) => {
+        const s = String(raw || "").trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+        const m = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
+        if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+        return "";
+      };
+
       const dateInput = document.getElementById("hwDate");
-      dateInput.value = new Date().toISOString().slice(0, 10);
+      dateInput.value = getLocalIsoDate();
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
 
@@ -59,7 +129,10 @@
       let studentsList = [];
       let hwRecords = [];
       let teacherScope = { isTeacher: false, classTeacherClassIds: new Set(), assignedClassIds: new Set(), assignedSubjectIdsByClass: new Map() };
+
+      // Draft map keyed by studentId for currently selected (classId, subjectId, hwDate)
       const draftMap = new Map();
+      let activeStatusFilter = "ALL"; // ALL | CHECKED | DOUBLE_CHECKED | NOT_CHECKED | HAS_NOTES
 
       const updateSummary = () => {
         let done = 0;
@@ -88,83 +161,219 @@
           classesList.length === 0 || (teacherScope.isTeacher && clsSubjects.length === 0);
       };
 
-      const renderHomeworkTable = () => {
+      const rebuildDraftForSelection = () => {
         const cid = Number(document.getElementById("classSelect").value || 0);
         const subRaw = document.getElementById("subjectSelect").value;
         const subId = Number(subRaw || 0);
         const isoDate = dateInput.value;
         draftMap.clear();
 
-        const mount = document.getElementById("hwTableMount");
         if (!cid || (teacherScope.isTeacher && (!subRaw || subId <= 0))) {
           updateSummary();
-          mount.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">आपको इस कक्षा में कोई विषय आवंटित नहीं है। गृहकार्य जांच में केवल आपकी आवंटित कक्षाएं व आवंटित विषय ही दिखाई देते हैं।</div>`;
           return;
         }
 
-        const classStudents = studentsList
-          .filter((s) => Number(s.classId) === cid && s.isActive !== false)
-          .sort((a, b) => String(a.fullName || "").localeCompare(String(b.fullName || "")));
-
-        if (classStudents.length === 0) {
-          updateSummary();
-          mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
-          return;
-        }
-
-        const dateMatches = (raw) => {
-          const s = String(raw || "").trim();
-          if (s.slice(0, 10) === isoDate) return true;
-          const [y, m, d] = isoDate.split("-");
-          return s === `${d}/${m}/${y}` || s === `${d}-${m}-${y}`;
-        };
-
+        const classStudents = studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false);
         classStudents.forEach((stu) => {
           const sid = Number(stu.id);
           const existing = hwRecords.find((h) =>
             Number(h.studentId) === sid &&
             Number(h.classId) === cid &&
             Number(h.subjectId || 0) === subId &&
-            dateMatches(h.checkDate)
+            toIsoDate(h.checkDate) === isoDate
           ) || null;
           draftMap.set(sid, {
             isChecked: Boolean(existing?.isChecked),
+            isDoubleChecked: Boolean(existing?.isDoubleChecked),
             remarks: existing?.remarks || "",
             existing
           });
         });
+        updateSummary();
+      };
+
+      const getTimeWindowCutoffIso = (windowKey) => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        if (windowKey === "TODAY") return getLocalIsoDate(today);
+        if (windowKey === "THIS_WEEK") {
+          const d = new Date(today);
+          const day = d.getDay(); // 0=Sun
+          const diff = day === 0 ? 6 : day - 1; // Monday start
+          d.setDate(d.getDate() - diff);
+          return getLocalIsoDate(d);
+        }
+        const daysMap = { LAST_7: 6, LAST_10: 9, LAST_15: 14, LAST_30: 29 };
+        if (daysMap[windowKey] != null) {
+          const d = new Date(today);
+          d.setDate(d.getDate() - daysMap[windowKey]);
+          return getLocalIsoDate(d);
+        }
+        return "";
+      };
+
+      const renderHomeworkTable = (preserveDraft = true) => {
+        if (!preserveDraft) rebuildDraftForSelection();
+
+        const cid = Number(document.getElementById("classSelect").value || 0);
+        const subRaw = document.getElementById("subjectSelect").value;
+        const subId = Number(subRaw || 0);
+        const isoDate = dateInput.value;
+        const mount = document.getElementById("hwTableMount");
+
+        if (!cid || (teacherScope.isTeacher && (!subRaw || subId <= 0))) {
+          updateSummary();
+          mount.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">आपको इस कक्षा में कोई विषय आवंटित नहीं है। गृहकार्य जांच में केवल आपकी आवंटित कक्षाएं व आवंटित विषय ही दिखाई देते हैं।</div>`;
+          return;
+        }
+
+        const classStudents = studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false);
+        if (classStudents.length === 0) {
+          updateSummary();
+          mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
+          return;
+        }
+
+        const searchQ = (document.getElementById("hwSearchInput").value || "").trim().toLowerCase();
+        const timeWindow = document.getElementById("hwTimeFilter").value || "SELECTED_DATE";
+        const sortMode = document.getElementById("hwSortSelect").value || "NAME_ASC";
+        const cutoffIso = getTimeWindowCutoffIso(timeWindow);
+
+        // Build per-student historical stats for this class + subject (within chosen time window)
+        const subRecords = hwRecords.filter((h) => Number(h.classId) === cid && Number(h.subjectId || 0) === subId);
+
+        const enriched = classStudents.map((stu) => {
+          const sid = Number(stu.id);
+          const draft = draftMap.get(sid) || { isChecked: false, isDoubleChecked: false, remarks: "", existing: null };
+
+          let matchingRecs = subRecords.filter((h) => Number(h.studentId) === sid);
+          if (timeWindow === "SELECTED_DATE") {
+            matchingRecs = matchingRecs.filter((h) => toIsoDate(h.checkDate) === isoDate);
+          } else if (cutoffIso) {
+            matchingRecs = matchingRecs.filter((h) => {
+              const dt = toIsoDate(h.checkDate);
+              return dt && dt >= cutoffIso;
+            });
+          }
+
+          let latestTs = 0;
+          let latestDate = "";
+          let anyChecked = false;
+          let anyDoubleChecked = false;
+          let anyNotes = false;
+
+          matchingRecs.forEach((h) => {
+            const ts = Number(h.checkTimestamp || 0) || (toIsoDate(h.checkDate) ? new Date(`${toIsoDate(h.checkDate)}T00:00:00`).getTime() : 0);
+            if (h.isChecked) {
+              anyChecked = true;
+              if (ts >= latestTs) {
+                latestTs = ts;
+                latestDate = toIsoDate(h.checkDate);
+              }
+            }
+            if (h.isDoubleChecked) anyDoubleChecked = true;
+            if (String(h.remarks || "").trim().length > 0) anyNotes = true;
+          });
+
+          // Reflect live unsaved draft state for selected date
+          const effChecked = timeWindow === "SELECTED_DATE" ? draft.isChecked : (anyChecked || draft.isChecked);
+          const effDouble = timeWindow === "SELECTED_DATE" ? draft.isDoubleChecked : (anyDoubleChecked || draft.isDoubleChecked);
+          const effNotes = timeWindow === "SELECTED_DATE" ? Boolean((draft.remarks || "").trim()) : (anyNotes || Boolean((draft.remarks || "").trim()));
+          if (draft.isChecked && latestTs === 0) {
+            latestTs = Date.now();
+            latestDate = isoDate;
+          }
+
+          return {
+            stu,
+            sid,
+            draft,
+            effChecked,
+            effDouble,
+            effNotes,
+            latestTs,
+            latestDate,
+            checkCountInWindow: matchingRecs.filter((h) => h.isChecked).length
+          };
+        });
+
+        // Apply Search + Status Filter
+        const filtered = enriched.filter((item) => {
+          if (searchQ) {
+            const hay = `${item.stu.fullName || ""} ${item.stu.rollNo || ""} ${item.stu.fatherName || ""} ${item.stu.admissionNo || ""}`.toLowerCase();
+            if (!hay.includes(searchQ)) return false;
+          }
+          if (activeStatusFilter === "CHECKED") return item.effChecked;
+          if (activeStatusFilter === "DOUBLE_CHECKED") return item.effDouble;
+          if (activeStatusFilter === "NOT_CHECKED") return !item.effChecked;
+          if (activeStatusFilter === "HAS_NOTES") return item.effNotes;
+          return true;
+        });
+
+        // Apply Sorting
+        filtered.sort((a, b) => {
+          if (sortMode === "NAME_DESC") {
+            return String(b.stu.fullName || "").localeCompare(String(a.stu.fullName || ""));
+          }
+          if (sortMode === "ROLL_ASC") {
+            const rA = Number(a.stu.rollNo || 999999);
+            const rB = Number(b.stu.rollNo || 999999);
+            return rA !== rB ? rA - rB : String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+          }
+          if (sortMode === "LATEST_CHECK") {
+            if (b.latestTs !== a.latestTs) return b.latestTs - a.latestTs;
+            return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+          }
+          if (sortMode === "OLDEST_CHECK") {
+            const aVal = a.latestTs || Number.MAX_SAFE_INTEGER;
+            const bVal = b.latestTs || Number.MAX_SAFE_INTEGER;
+            if (aVal !== bVal) return aVal - bVal;
+            return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+          }
+          return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+        });
+
+        if (filtered.length === 0) {
+          mount.innerHTML = `<div class="empty-state">चयनित फ़िल्टर के अनुसार कोई विद्यार्थी नहीं मिला।</div>`;
+          updateSummary();
+          return;
+        }
 
         mount.innerHTML = `
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">
+            दिखाए जा रहे विद्यार्थी: <strong>${filtered.length}</strong> / ${classStudents.length}
+            ${timeWindow !== "SELECTED_DATE" ? ` • चयनित तारीख (${escapeHtml(isoDate)}) के लिए नीचे से सीधे अपडेट व सेव कर सकते हैं` : ""}
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>रोल / नाम</th>
-                  <th>गृहकार्य स्थिति</th>
+                  <th>गृहकार्य स्थिति (${escapeHtml(isoDate)})</th>
                   <th>टिप्पणी</th>
                 </tr>
               </thead>
               <tbody>
-                ${classStudents.map((stu) => {
-                  const sid = Number(stu.id);
-                  const d = draftMap.get(sid);
-                  return `
-                    <tr>
-                      <td>
-                        <strong>${escapeHtml(stu.fullName || "-")}</strong>
-                        <div style="font-size:11.5px;color:var(--text-muted);">Roll: ${escapeHtml(stu.rollNo || "-")} • ${escapeHtml(stu.fatherName || "")}</div>
-                      </td>
-                      <td>
-                        <button type="button" class="btn btn-sm hw-toggle-btn ${d.isChecked ? "btn-accent" : "btn-outline"}" data-sid="${sid}">
-                          ${d.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण"}
-                        </button>
-                      </td>
-                      <td>
-                        <input type="text" class="hw-rem-inp" data-sid="${sid}" value="${escapeHtml(d.remarks)}" placeholder="वैकल्पिक टिप्पणी" style="min-height:36px;padding:6px 8px;min-width:130px;" />
-                      </td>
-                    </tr>
-                  `;
-                }).join("")}
+                ${filtered.map(({ stu, sid, draft, effDouble, latestDate, checkCountInWindow }) => `
+                  <tr>
+                    <td>
+                      <strong>${escapeHtml(stu.fullName || "-")}</strong>
+                      ${effDouble ? `<span class="badge badge-primary" style="margin-left:4px;font-size:10px;">✓✓ डबल</span>` : ""}
+                      <div style="font-size:11.5px;color:var(--text-muted);">
+                        Roll: ${escapeHtml(stu.rollNo || "-")} • ${escapeHtml(stu.fatherName || "")}
+                        ${timeWindow !== "SELECTED_DATE" && latestDate ? ` • अंतिम चेक: ${escapeHtml(latestDate)} (${checkCountInWindow} बार)` : ""}
+                      </div>
+                    </td>
+                    <td>
+                      <button type="button" class="btn btn-sm hw-toggle-btn ${draft.isChecked ? "btn-accent" : "btn-outline"}" data-sid="${sid}">
+                        ${draft.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण"}
+                      </button>
+                    </td>
+                    <td>
+                      <input type="text" class="hw-rem-inp" data-sid="${sid}" value="${escapeHtml(draft.remarks)}" placeholder="वैकल्पिक टिप्पणी" style="min-height:36px;padding:6px 8px;min-width:130px;" />
+                    </td>
+                  </tr>
+                `).join("")}
               </tbody>
             </table>
           </div>
@@ -192,6 +401,18 @@
 
         updateSummary();
       };
+
+      document.querySelectorAll("#hwStatusChipBar .hw-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          activeStatusFilter = chip.getAttribute("data-st") || "ALL";
+          document.querySelectorAll("#hwStatusChipBar .hw-chip").forEach((c) => c.classList.toggle("active", c === chip));
+          renderHomeworkTable(true);
+        });
+      });
+
+      document.getElementById("hwSearchInput").addEventListener("input", () => renderHomeworkTable(true));
+      document.getElementById("hwTimeFilter").addEventListener("change", () => renderHomeworkTable(true));
+      document.getElementById("hwSortSelect").addEventListener("change", () => renderHomeworkTable(true));
 
       document.getElementById("saveHwBtn").addEventListener("click", async () => {
         const btn = document.getElementById("saveHwBtn");
@@ -253,6 +474,7 @@
             `${clsLabel} — ${subName} (${isoDate}) का ${saved} विद्यार्थियों का गृहकार्य सहेजा गया`,
             `${clsLabel} | ${subName} | ${isoDate}`
           ).catch(() => {});
+          renderHomeworkTable(true);
           showToast(`${saved} विद्यार्थियों का गृहकार्य सहेजा गया ✓`);
         } catch (err) {
           showToast(`त्रुटि: ${err.message}`);
@@ -264,10 +486,10 @@
 
       document.getElementById("classSelect").addEventListener("change", () => {
         populateSubjectsForClass();
-        renderHomeworkTable();
+        renderHomeworkTable(false);
       });
-      document.getElementById("subjectSelect").addEventListener("change", renderHomeworkTable);
-      dateInput.addEventListener("change", renderHomeworkTable);
+      document.getElementById("subjectSelect").addEventListener("change", () => renderHomeworkTable(false));
+      dateInput.addEventListener("change", () => renderHomeworkTable(false));
 
       const loadAll = async (force = false) => {
         try {
@@ -282,7 +504,6 @@
           ]);
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
-          // Strictly include ONLY classes that have at least one assigned subject for this teacher
           classesList = teacherScope.isTeacher
             ? sortedAll.filter((c) => {
                 const cid = Number(c.id);
@@ -303,7 +524,7 @@
           if (prev && classesList.some((c) => String(c.id) === String(prev))) clsSel.value = prev;
 
           populateSubjectsForClass();
-          renderHomeworkTable();
+          renderHomeworkTable(false);
         } catch (err) {
           document.getElementById("hwTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
