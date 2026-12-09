@@ -32,6 +32,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 const SESSION_KEY = "vt_web_session_v1";
+const REMEMBER_LOGIN_KEY = "vt_web_remember_login_v1";
 const CUSTOM_TOKEN_KEY = "vt_web_custom_tokens_v1";
 const APK_DISMISS_KEY = "vt_android_apk_dismiss_at";
 
@@ -166,6 +167,7 @@ export async function checkGoogleRedirectResult() {
 
 export async function fullLogout() {
   localStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.clear();
   try { await signOut(auth); } catch (_) {}
   window.location.href = "./index.html";
@@ -173,8 +175,49 @@ export async function fullLogout() {
 
 export function logoutSchoolUserOnly() {
   localStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.clear();
   window.location.href = "./index.html";
+}
+
+export function loadRememberedLogin() {
+  try {
+    const raw = localStorage.getItem(REMEMBER_LOGIN_KEY);
+    if (!raw) return { rememberEmail: true, savedEmail: "", rememberSchoolUser: true, savedUsername: "", savedSchoolCode: "" };
+    const parsed = JSON.parse(raw);
+    return {
+      rememberEmail: parsed.rememberEmail !== false,
+      savedEmail: String(parsed.savedEmail || "").trim(),
+      rememberSchoolUser: parsed.rememberSchoolUser !== false,
+      savedUsername: String(parsed.savedUsername || "").trim(),
+      savedSchoolCode: String(parsed.savedSchoolCode || "").trim()
+    };
+  } catch (_) {
+    return { rememberEmail: true, savedEmail: "", rememberSchoolUser: true, savedUsername: "", savedSchoolCode: "" };
+  }
+}
+
+export function saveRememberedLogin(patch = {}) {
+  try {
+    const current = loadRememberedLogin();
+    const next = {
+      rememberEmail: patch.rememberEmail !== undefined ? Boolean(patch.rememberEmail) : current.rememberEmail,
+      savedEmail: patch.savedEmail !== undefined ? String(patch.savedEmail || "").trim() : current.savedEmail,
+      rememberSchoolUser: patch.rememberSchoolUser !== undefined ? Boolean(patch.rememberSchoolUser) : current.rememberSchoolUser,
+      savedUsername: patch.savedUsername !== undefined ? String(patch.savedUsername || "").trim() : current.savedUsername,
+      savedSchoolCode: patch.savedSchoolCode !== undefined ? String(patch.savedSchoolCode || "").trim() : current.savedSchoolCode
+    };
+    if (!next.rememberEmail) next.savedEmail = "";
+    if (!next.rememberSchoolUser) {
+      next.savedUsername = "";
+      next.savedSchoolCode = "";
+    }
+    localStorage.setItem(REMEMBER_LOGIN_KEY, JSON.stringify(next));
+  } catch (_) {}
+}
+
+export function clearRememberedLogin() {
+  try { localStorage.removeItem(REMEMBER_LOGIN_KEY); } catch (_) {}
 }
 
 // Custom RTDB Token Support (Exact match with FirebaseSyncManager.kt)
@@ -328,18 +371,52 @@ export function flattenHomeworkRecords(raw) {
   return results;
 }
 
+export function flattenAttendanceRecords(raw) {
+  const results = [];
+  const walk = (node, parentKey = "") => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { node.forEach((n) => walk(n, parentKey)); return; }
+    const looksLikeAtt = ("targetId" in node || "studentId" in node) && ("date" in node || "meeting1Status" in node || "status" in node);
+    if (looksLikeAtt) {
+      const inferredType = node.targetType || (parentKey === "teacher_attendance" ? "TEACHER" : "STUDENT");
+      results.push({ ...node, targetType: inferredType });
+      return;
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "currentSessionId" || k === "sessionId") continue;
+      if (v && typeof v === "object") {
+        walk(v, k === "student_attendance" || k === "teacher_attendance" ? k : parentKey);
+      }
+    }
+  };
+  walk(raw);
+  return results;
+}
+
+export function normalizeMobile10(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
 // Step 2: School Username/Password Auth + Session & Multi-School Resolution
 export function getWebSession() {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch (_) {
     return null;
   }
 }
 
-export function saveWebSession(sessionObj) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
+export function saveWebSession(sessionObj, remember = true) {
+  const serialized = JSON.stringify(sessionObj);
+  if (remember) {
+    localStorage.setItem(SESSION_KEY, serialized);
+    sessionStorage.removeItem(SESSION_KEY);
+  } else {
+    sessionStorage.setItem(SESSION_KEY, serialized);
+    localStorage.removeItem(SESSION_KEY);
+  }
 }
 
 export function isWebAdminRole(role, username = "") {
@@ -372,11 +449,11 @@ export function getHomeUrlForRole(role) {
   return "./dashBoard.html";
 }
 
-export async function authenticateSchoolUser(usernameInput, passwordInput, preferredSchoolCode = "") {
+export async function authenticateSchoolUser(usernameInput, passwordInput, preferredSchoolCode = "", rememberSession = true) {
   const cleanUser = String(usernameInput || "").trim();
   const cleanPass = String(passwordInput || "").trim();
   if (!cleanUser || !cleanPass) {
-    throw new Error("कृपया यूज़रनेम और पासवर्ड दोनों दर्ज करें।");
+    throw new Error("कृपया यूज़रनेम / मोबाइल नंबर और पासवर्ड दोनों दर्ज करें।");
   }
 
   const rawCreds = await rtdbGet(PRIMARY_RTDB_URL, "Users_Credentials");
@@ -384,24 +461,38 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
     throw new Error("Firebase में Users_Credentials डेटा नहीं मिला।");
   }
 
-  const matchedUsers = [];
+  const inputMob10 = normalizeMobile10(cleanUser);
+  const matchedByUsername = [];
+  const matchedByMobile = [];
+
   for (const [key, val] of Object.entries(rawCreds)) {
     if (!val || typeof val !== "object") continue;
     const dec = await decodeCredentialRecord(val, key);
     if (!dec) continue;
-    if (String(dec.username || "").trim().toLowerCase() === cleanUser.toLowerCase()) {
-      matchedUsers.push(dec);
+    const decUser = String(dec.username || "").trim().toLowerCase();
+    if (decUser === cleanUser.toLowerCase()) {
+      matchedByUsername.push(dec);
+    } else if (inputMob10.length === 10) {
+      const decMob10 = normalizeMobile10(dec.mobileNumber || dec.phone || "");
+      if (decMob10 && decMob10 === inputMob10) {
+        matchedByMobile.push(dec);
+      }
     }
   }
 
-  if (matchedUsers.length === 0) {
-    throw new Error("यूज़रनेम नहीं मिला। कृपया सही यूज़रनेम जांचें।");
+  const candidateUsers = matchedByUsername.length > 0 ? matchedByUsername : matchedByMobile;
+  if (candidateUsers.length === 0) {
+    throw new Error("यूज़रनेम या पंजीकृत मोबाइल नंबर नहीं मिला। कृपया सही विवरण जांचें।");
   }
 
-  const userRec = matchedUsers.find((u) => String(u.password || "").trim() === cleanPass);
-  if (!userRec) {
+  const passMatches = candidateUsers.filter((u) => String(u.password || "").trim() === cleanPass);
+  if (passMatches.length === 0) {
     throw new Error("पासवर्ड गलत है। कृपया पुनः प्रयास करें।");
   }
+  if (matchedByUsername.length === 0 && passMatches.length > 1) {
+    throw new Error("इस मोबाइल नंबर पर एक से अधिक खाते एक ही पासवर्ड के साथ हैं। कृपया अपने User ID से लॉगिन करें।");
+  }
+  const userRec = passMatches[0];
 
   if (isWebAdminRole(userRec.role, userRec.username)) {
     throw new Error(
@@ -474,14 +565,34 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
     .trim()
     .replace(/[.#$\[\]\/]/g, "_");
 
+  // Auto-resolve teacherId & displayName from school teachers node if TEACHER login came via mobile or missing teacherId
+  let resolvedTeacherId = Number(userRec.teacherId || 0);
+  let resolvedDisplayName = userRec.teacherName || userRec.username;
+  if (roleNorm === "TEACHER" && resolvedTeacherId <= 0) {
+    try {
+      const rawTch = await rtdbGet(dataUrl, `${nodeName}/${sessionKey}/teachers`, webApiKey);
+      const tList = normalizeFirebaseCollection(rawTch);
+      const uLower = String(userRec.username || "").trim().toLowerCase();
+      const mob10 = normalizeMobile10(userRec.mobileNumber || cleanUser);
+      const matchTch =
+        tList.find((t) => String(t.employeeCode || "").trim().toLowerCase() === uLower && uLower) ||
+        tList.find((t) => mob10 && normalizeMobile10(t.mobileNumber || t.phone || "") === mob10) ||
+        tList.find((t) => String(t.fullName || t.name || "").trim().toLowerCase() === String(userRec.teacherName || "").trim().toLowerCase());
+      if (matchTch) {
+        resolvedTeacherId = Number(matchTch.id || 0);
+        if (matchTch.fullName || matchTch.name) resolvedDisplayName = matchTch.fullName || matchTch.name;
+      }
+    } catch (_) {}
+  }
+
   const fbUser = auth.currentUser;
   const sessionObj = {
     firebaseEmail: fbUser?.email || "",
     username: userRec.username,
     role: roleNorm,
     rawRole: userRec.role || roleNorm,
-    teacherId: Number(userRec.teacherId || 0),
-    displayName: userRec.teacherName || userRec.username,
+    teacherId: resolvedTeacherId,
+    displayName: resolvedDisplayName,
     mobileNumber: userRec.mobileNumber || "",
     schoolCodeNumber: chosenCode || schoolInfo?.schoolCodeNumber || "",
     schoolName: schoolInfo?.schoolName || schoolMeta?.schoolName || "VidyaTrack School",
@@ -494,10 +605,11 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
     activeSessionId: Number(activeSession.id || 1),
     activeSessionName: activeSession.sessionName || "2025-26",
     sessionKey,
+    rememberSession: Boolean(rememberSession),
     loggedInAt: Date.now()
   };
 
-  saveWebSession(sessionObj);
+  saveWebSession(sessionObj, Boolean(rememberSession));
   return { needsSchoolSelection: false, session: sessionObj };
 }
 
@@ -528,6 +640,8 @@ export async function fetchSchoolEntity(session, entityName, forceRefresh = fals
   let data = raw;
   if (entityName === "homework_checks") {
     data = flattenHomeworkRecords(raw);
+  } else if (entityName === "attendance") {
+    data = flattenAttendanceRecords(raw);
   } else if (entityName === "exam_marks") {
     const list = normalizeFirebaseCollection(raw);
     const decoded = [];
@@ -545,7 +659,12 @@ export async function fetchSchoolEntity(session, entityName, forceRefresh = fals
 }
 
 export function clearEntityCache(session, entityName = null) {
-  if (!entityName) { sessionStorage.clear(); return; }
+  if (!entityName) {
+    const keptSession = sessionStorage.getItem(SESSION_KEY);
+    sessionStorage.clear();
+    if (keptSession) sessionStorage.setItem(SESSION_KEY, keptSession);
+    return;
+  }
   sessionStorage.removeItem(`vt_cache_${session.nodeName}_${session.sessionKey}_${entityName}`);
 }
 
@@ -590,6 +709,144 @@ export async function saveSchoolEntityItem(session, entityName, id, payloadObj) 
   await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
   clearEntityCache(session, entityName);
   await emitLiveSignal(session, entityName, `${session.sessionKey}/${entityName}/${id}`);
+}
+
+// Exact Android Firebase RTDB parity for Student Attendance:
+// <nodeName>/<sessionKey>/attendance/student_attendance/STUDENT_<targetId>_<sanitizedDate>
+export async function saveStudentAttendanceItem(session, payloadObj) {
+  const sanitizedDate = String(payloadObj.date || new Date().toISOString().slice(0, 10))
+    .trim()
+    .replace(/[.#$\[\]\/]/g, "_");
+  const targetId = Number(payloadObj.targetId || payloadObj.studentId || 0);
+  const attKey = `STUDENT_${targetId}_${sanitizedDate}`;
+  const path = resolveSchoolPath(session, `attendance/student_attendance/${attKey}`);
+  await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
+  clearEntityCache(session, "attendance");
+  await emitLiveSignal(session, "attendance", `${session.sessionKey}/attendance/student_attendance/${attKey}`);
+  return attKey;
+}
+
+const ENGLISH_MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December"
+];
+
+function parseCheckDateParts(rawDate) {
+  const s = String(rawDate || "").trim();
+  let yyyy = 0, mm = 0, dd = 0;
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) {
+    yyyy = Number(m[1]); mm = Number(m[2]); dd = Number(m[3]);
+  } else {
+    m = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
+    if (m) { dd = Number(m[1]); mm = Number(m[2]); yyyy = Number(m[3]); }
+  }
+  if (!yyyy || mm < 1 || mm > 12 || dd < 1 || dd > 31) {
+    const d = new Date();
+    yyyy = d.getFullYear(); mm = d.getMonth() + 1; dd = d.getDate();
+  }
+  const yy = String(yyyy).slice(-2);
+  const monthNode = `${ENGLISH_MONTHS[mm - 1]}_${yy}`;
+  const dayNode = `${String(dd).padStart(2, "0")}_${String(mm).padStart(2, "0")}_${yy}`;
+  return { monthNode, dayNode };
+}
+
+// Exact Android Firebase RTDB parity for Homework Checks:
+// <nodeName>/<sessionKey>/homework_checks/<MMMM_yy>/<dd_MM_yy>/cls_<classId>_sub_<subjectId>/<id>
+export async function saveHomeworkCheckItem(session, payloadObj) {
+  const { monthNode, dayNode } = parseCheckDateParts(payloadObj.checkDate);
+  const cid = Number(payloadObj.classId || 0);
+  const subId = Number(payloadObj.subjectId || 0);
+  const id = Number(payloadObj.id || 0);
+  const relPath = `homework_checks/${monthNode}/${dayNode}/cls_${cid}_sub_${subId}/${id}`;
+  const path = resolveSchoolPath(session, relPath);
+  await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
+  clearEntityCache(session, "homework_checks");
+  await emitLiveSignal(session, "homework_checks", `${session.sessionKey}/${relPath}`);
+  return relPath;
+}
+
+// Strict Android-parity Teacher Role & Class Teacher Scope Resolver
+export function resolveTeacherScope(session, { teachers = [], classes = [], periods = [], assignments = [] } = {}) {
+  const isTeacher = String(session?.role || "").toUpperCase() === "TEACHER";
+  if (!isTeacher) {
+    const allIds = new Set((classes || []).map((c) => Number(c.id)).filter((id) => id > 0));
+    return {
+      isTeacher: false,
+      myTeacher: null,
+      myTeacherId: 0,
+      classTeacherClassIds: allIds,
+      assignedClassIds: allIds,
+      assignedSubjectIdsByClass: new Map(),
+      canViewOrEditStudentProfile: () => true
+    };
+  }
+
+  const sessMob10 = normalizeMobile10(session?.mobileNumber || session?.username);
+  const sessUserLower = String(session?.username || "").trim().toLowerCase();
+  const sessNameLower = String(session?.displayName || "").trim().toLowerCase();
+
+  const myTeacher =
+    (teachers || []).find((t) => Number(session?.teacherId) > 0 && Number(t.id) === Number(session.teacherId)) ||
+    (teachers || []).find((t) => sessUserLower && String(t.employeeCode || "").trim().toLowerCase() === sessUserLower) ||
+    (teachers || []).find((t) => sessMob10 && normalizeMobile10(t.mobileNumber || t.phone || "") === sessMob10) ||
+    (teachers || []).find((t) => sessNameLower && String(t.fullName || t.name || "").trim().toLowerCase() === sessNameLower) ||
+    null;
+
+  const myTeacherId = Number(myTeacher?.id || session?.teacherId || 0);
+  const classTeacherClassIds = new Set();
+  const assignedClassIds = new Set();
+  const assignedSubjectIdsByClass = new Map();
+
+  const addAssignedSubject = (cid, sid) => {
+    const cNum = Number(cid || 0);
+    const sNum = Number(sid || 0);
+    if (cNum <= 0) return;
+    assignedClassIds.add(cNum);
+    if (sNum > 0) {
+      if (!assignedSubjectIdsByClass.has(cNum)) assignedSubjectIdsByClass.set(cNum, new Set());
+      assignedSubjectIdsByClass.get(cNum).add(sNum);
+    }
+  };
+
+  if (myTeacherId > 0) {
+    (classes || []).forEach((c) => {
+      const cid = Number(c.id || 0);
+      if (cid <= 0) return;
+      if (Number(c.classTeacherId) === myTeacherId || Number(myTeacher?.classTeacherOfClassId) === cid) {
+        classTeacherClassIds.add(cid);
+        assignedClassIds.add(cid);
+      }
+    });
+
+    (periods || []).forEach((p) => {
+      const isPrimary = Number(p.teacherId) === myTeacherId;
+      const isSecond = Number(p.secondTeacherId) === myTeacherId;
+      if (!isPrimary && !isSecond) return;
+      if (p.classId) {
+        addAssignedSubject(p.classId, isPrimary ? p.subjectId : (p.secondSubjectId || p.subjectId));
+      }
+      if (Number(p.mergedWithClassId) > 0) {
+        addAssignedSubject(p.mergedWithClassId, isPrimary ? p.subjectId : (p.secondSubjectId || p.subjectId));
+      }
+    });
+
+    (assignments || []).forEach((a) => {
+      if (Number(a.teacherId) === myTeacherId && a.classId) {
+        addAssignedSubject(a.classId, a.subjectId);
+      }
+    });
+  }
+
+  return {
+    isTeacher: true,
+    myTeacher,
+    myTeacherId,
+    classTeacherClassIds,
+    assignedClassIds,
+    assignedSubjectIdsByClass,
+    canViewOrEditStudentProfile: (studentClassId) => classTeacherClassIds.has(Number(studentClassId))
+  };
 }
 
 // ==================== LIVE TEACHER NOTIFICATIONS (Expiry + Seen Tracking) ====================
