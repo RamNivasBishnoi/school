@@ -99,6 +99,49 @@ const DIST_COLORS = [
   "#fde68a", "#bfdbfe", "#bbf7d0", "#fecdd3", "#ddd6fe", "#fed7aa", "#a5f3fc", "#fbcfe8", "#c7d2fe", "#d9f99d"
 ];
 
+// Calibrated Rajasthan WGS-84 bounds matching Android RajasthanVillageMapManager
+const RAJ_MIN_LON = 69.4839;
+const RAJ_MAX_LON = 78.2680;
+const RAJ_MIN_LAT = 23.0630;
+const RAJ_MAX_LAT = 30.1973;
+const RAJ_MAP_MARGIN = 28.0;
+const RAJ_SCALE_X = (1000.0 - 2.0 * RAJ_MAP_MARGIN) / (RAJ_MAX_LON - RAJ_MIN_LON);
+const RAJ_SCALE_Y = (913.8 - 2.0 * RAJ_MAP_MARGIN) / (RAJ_MAX_LAT - RAJ_MIN_LAT);
+const ESRI_SATELLITE_TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile";
+
+function lonLatToRajMap(lon, lat) {
+  return [
+    RAJ_MAP_MARGIN + (lon - RAJ_MIN_LON) * RAJ_SCALE_X,
+    RAJ_MAP_MARGIN + (RAJ_MAX_LAT - lat) * RAJ_SCALE_Y
+  ];
+}
+
+function rajMapToLonLat(mx, my) {
+  return [
+    RAJ_MIN_LON + (mx - RAJ_MAP_MARGIN) / RAJ_SCALE_X,
+    RAJ_MAX_LAT - (my - RAJ_MAP_MARGIN) / RAJ_SCALE_Y
+  ];
+}
+
+function lonToTileX(lon, z) {
+  return ((lon + 180.0) / 360.0) * Math.pow(2, z);
+}
+
+function latToTileY(lat, z) {
+  const clamped = Math.max(-85.0511, Math.min(85.0511, lat));
+  const rad = (clamped * Math.PI) / 180.0;
+  return ((1.0 - Math.log(Math.tan(rad) + 1.0 / Math.cos(rad)) / Math.PI) / 2.0) * Math.pow(2, z);
+}
+
+function tileXToLon(tx, z) {
+  return (tx / Math.pow(2, z)) * 360.0 - 180.0;
+}
+
+function tileYToLat(ty, z) {
+  const n = Math.PI - (2.0 * Math.PI * ty) / Math.pow(2, z);
+  return (180.0 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+
 function normKey(s) {
   return String(s || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -200,6 +243,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
 
       <div class="vt-map-stage" id="vtMapStage" style="height:clamp(390px, 60vh, 660px);touch-action:none;">
         <div class="vt-map-controls">
+          <button type="button" class="vt-map-ctrl-btn" id="vtSatelliteBtn" title="सेटेलाइट दृश्य चालू/बंद करें" aria-pressed="false" style="width:auto;padding:0 10px;font-size:11.5px;font-weight:800;white-space:nowrap;">🛰️ सेटेलाइट</button>
           <button type="button" class="vt-map-ctrl-btn" id="vtZoomInBtn" title="ज़ूम इन">+</button>
           <button type="button" class="vt-map-ctrl-btn" id="vtZoomOutBtn" title="ज़ूम आउट">−</button>
           <button type="button" class="vt-map-ctrl-btn" id="vtZoomResetBtn" title="रीसेट">⟲</button>
@@ -209,6 +253,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           <g id="vtMapViewportGroup"></g>
         </svg>
         <div class="vt-map-legend" id="vtMapLegend">राजस्थान नक्शा (डिफ़ॉल्ट) • स्लाइड व ज़ूम करें</div>
+        <div id="vtSatAttribution" style="display:none;position:absolute;right:8px;bottom:8px;z-index:6;background:rgba(15,23,42,0.82);color:#e2e8f0;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:6px;pointer-events:none;border:1px solid rgba(148,163,184,0.35);">© Esri World Imagery</div>
       </div>
 
       <section class="card" style="margin-top:14px;margin-bottom:0;">
@@ -304,6 +349,107 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
   let mapTransform = { scale: 1, tx: 0, ty: 0 };
   let suppressNextPolyClick = false;
   let currentModalSchool = null;
+  let satelliteEnabled = false;
+  let currentGeoProjection = null; // { lonLatToSvg(lon, lat), svgToLonLat(sx, sy), minZoom, maxZoom }
+  let satTileTimer = null;
+  let lastSatTileSig = "";
+
+  function syncSatelliteToggleUi() {
+    const satBtn = $("vtSatelliteBtn");
+    const attrEl = $("vtSatAttribution");
+    if (satBtn) {
+      satBtn.setAttribute("aria-pressed", satelliteEnabled ? "true" : "false");
+      satBtn.textContent = satelliteEnabled ? "🛰️ सेटेलाइट ✓" : "🛰️ सेटेलाइट";
+      satBtn.style.background = satelliteEnabled ? "#0284c7" : "";
+      satBtn.style.color = satelliteEnabled ? "#ffffff" : "";
+      satBtn.style.borderColor = satelliteEnabled ? "#38bdf8" : "";
+    }
+    if (attrEl) {
+      attrEl.style.display = satelliteEnabled ? "block" : "none";
+    }
+    if (stageEl) {
+      stageEl.style.background = satelliteEnabled ? "#0f172a" : "";
+    }
+  }
+
+  function renderSatelliteTilesNow() {
+    const satLayer = $("vtSatelliteLayer");
+    if (!satLayer) return;
+    if (!satelliteEnabled || !currentGeoProjection) {
+      if (satLayer.innerHTML) satLayer.innerHTML = "";
+      lastSatTileSig = "";
+      return;
+    }
+
+    const s = Math.max(0.55, mapTransform.scale);
+    const visMinX = (0 - mapTransform.tx) / s;
+    const visMaxX = (1000 - mapTransform.tx) / s;
+    const visMinY = (0 - mapTransform.ty) / s;
+    const visMaxY = (720 - mapTransform.ty) / s;
+
+    const [lonTL, latTL] = currentGeoProjection.svgToLonLat(visMinX, visMinY);
+    const [lonBR, latBR] = currentGeoProjection.svgToLonLat(visMaxX, visMaxY);
+
+    const minLon = Math.max(-179.9, Math.min(lonTL, lonBR));
+    const maxLon = Math.min(179.9, Math.max(lonTL, lonBR));
+    const minLat = Math.max(-85.0, Math.min(latTL, latBR));
+    const maxLat = Math.min(85.0, Math.max(latTL, latBR));
+    const lonSpan = Math.max(1e-5, maxLon - minLon);
+
+    const stagePx = Math.max(360, stageEl?.clientWidth || 800);
+    let z = Math.round(Math.log2((360.0 / lonSpan) * (stagePx / 256.0)));
+    z = Math.max(currentGeoProjection.minZoom, Math.min(currentGeoProjection.maxZoom, z));
+
+    let maxIdx, xMin, xMax, yMin, yMax;
+    while (true) {
+      maxIdx = Math.pow(2, z) - 1;
+      xMin = Math.max(0, Math.min(maxIdx, Math.floor(lonToTileX(minLon, z))));
+      xMax = Math.max(0, Math.min(maxIdx, Math.floor(lonToTileX(maxLon, z))));
+      yMin = Math.max(0, Math.min(maxIdx, Math.floor(latToTileY(maxLat, z))));
+      yMax = Math.max(0, Math.min(maxIdx, Math.floor(latToTileY(minLat, z))));
+      const total = (xMax - xMin + 1) * (yMax - yMin + 1);
+      if (total <= 30 || z <= currentGeoProjection.minZoom) break;
+      z -= 1;
+    }
+
+    const sig = `${viewLevel}|${selectedDistCode}|${selectedSubdistrict}|${selectedVillageName}|${z}|${xMin}:${xMax}|${yMin}:${yMax}`;
+    if (sig === lastSatTileSig) return;
+    lastSatTileSig = sig;
+
+    const imgs = [];
+    for (let tx = xMin; tx <= xMax; tx++) {
+      const west = tileXToLon(tx, z);
+      const east = tileXToLon(tx + 1, z);
+      for (let ty = yMin; ty <= yMax; ty++) {
+        const north = tileYToLat(ty, z);
+        const south = tileYToLat(ty + 1, z);
+        const [sx1, sy1] = currentGeoProjection.lonLatToSvg(west, north);
+        const [sx2, sy2] = currentGeoProjection.lonLatToSvg(east, south);
+        const x = Math.min(sx1, sx2);
+        const y = Math.min(sy1, sy2);
+        const w = Math.abs(sx2 - sx1) + 0.4;
+        const h = Math.abs(sy2 - sy1) + 0.4;
+        if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) continue;
+        const url = `${ESRI_SATELLITE_TILE_URL}/${z}/${ty}/${tx}`;
+        imgs.push(`<image href="${url}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" preserveAspectRatio="none" style="pointer-events:none;" />`);
+      }
+    }
+    satLayer.innerHTML = imgs.join("");
+  }
+
+  function scheduleSatelliteTileUpdate(delayMs = 130) {
+    if (!satelliteEnabled) return;
+    if (satTileTimer) clearTimeout(satTileTimer);
+    if (delayMs <= 0) {
+      satTileTimer = null;
+      renderSatelliteTilesNow();
+    } else {
+      satTileTimer = setTimeout(() => {
+        satTileTimer = null;
+        renderSatelliteTilesNow();
+      }, delayMs);
+    }
+  }
 
   // Populate district selector
   distSel.innerHTML = `<option value="">-- राजस्थान (सभी 41 जिले) --</option>` +
@@ -812,6 +958,10 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       const sc = 1 / Math.pow(Math.max(1, s), 0.92);
       el.setAttribute("transform", `translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${sc.toFixed(3)})`);
     });
+
+    if (satelliteEnabled) {
+      scheduleSatelliteTileUpdate(130);
+    }
   }
 
   function buildRoadSvg(proj, minX, maxX, minY, maxY, spanX, spanY) {
@@ -867,8 +1017,24 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       const oy = (720 - mapH * sc) / 2;
       const pxy = (x, y) => [ox + x * sc, oy + y * sc];
 
+      currentGeoProjection = {
+        lonLatToSvg: (lon, lat) => {
+          const [mx, my] = lonLatToRajMap(lon, lat);
+          return pxy(mx, my);
+        },
+        svgToLonLat: (sx, sy) => rajMapToLonLat((sx - ox) / sc, (sy - oy) / sc),
+        minZoom: 5,
+        maxZoom: 13
+      };
+      lastSatTileSig = "";
+      syncSatelliteToggleUi();
+
       const parts = [];
       const labels = [];
+      const polyOpacity = satelliteEnabled ? "0.16" : "0.90";
+      const polyStroke = satelliteEnabled ? "#f8fafc" : "#1e293b";
+      const lblFill = satelliteEnabled ? "#ffffff" : "#0f172a";
+      const lblHalo = satelliteEnabled ? "#0f172a" : "#ffffff";
       dists.forEach((d, idx) => {
         const dStr = (d.r || []).map((ring) =>
           "M" + ring.map(([x, y]) => {
@@ -877,17 +1043,18 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           }).join("L") + "Z"
         ).join(" ");
         const fill = DIST_COLORS[(Number(d.col ?? idx)) % DIST_COLORS.length];
-        parts.push(`<path class="vt-geo-poly" data-base-sw="1.15" data-dist="${escapeHtml(d.c)}" d="${dStr}" fill="${fill}" fill-opacity="0.90" stroke="#1e293b" stroke-width="1.15" style="cursor:pointer;" />`);
+        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.35" : "1.15"}" data-dist="${escapeHtml(d.c)}" d="${dStr}" fill="${fill}" fill-opacity="${polyOpacity}" stroke="${polyStroke}" stroke-width="${satelliteEnabled ? "1.35" : "1.15"}" style="cursor:pointer;" />`);
         if (Array.isArray(d.lbl) && d.lbl.length >= 2) {
           const [lx, ly] = pxy(d.lbl[0], d.lbl[1]);
           const fSize = d.area > 12000 ? 11.2 : (d.area > 5000 ? 9.4 : 7.8);
-          labels.push(`<text class="vt-map-label" data-base-font="${fSize}" data-base-sw="2.4" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="${fSize}" font-weight="800" fill="#0f172a" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:2.4px;">${escapeHtml(d.s || RBSE_DISTRICTS[d.c] || d.c)}</text>`);
+          labels.push(`<text class="vt-map-label" data-base-font="${fSize}" data-base-sw="${satelliteEnabled ? "2.8" : "2.4"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="${fSize}" font-weight="800" fill="${lblFill}" style="pointer-events:none;paint-order:stroke;stroke:${lblHalo};stroke-width:${satelliteEnabled ? "2.8px" : "2.4px"};">${escapeHtml(d.s || RBSE_DISTRICTS[d.c] || d.c)}</text>`);
         }
       });
 
-      g.innerHTML = parts.join("") + labels.join("");
+      g.innerHTML = `<g id="vtSatelliteLayer"></g>` + parts.join("") + labels.join("");
       clampMapTransform();
       applySvgViewportTransform();
+      if (satelliteEnabled) renderSatelliteTilesNow();
       banner.className = "alert-box alert-info";
       banner.textContent = "🗺️ राजस्थान के किसी भी जिले पर क्लिक करें — ज़ूम व चारों दिशाओं में स्लाइड करें।";
       legendEl.textContent = `राजस्थान नक्शा • ${dists.length} जिले • क्लिक कर जिला नक्शा खोलें`;
@@ -923,9 +1090,25 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         const oy = pad + ((720 - pad * 2) - spanY * sc) / 2;
         const pxy = (x, y) => [ox + (x - minX) * sc, oy + (y - minY) * sc];
 
+        currentGeoProjection = {
+          lonLatToSvg: (lon, lat) => {
+            const [mx, my] = lonLatToRajMap(lon, lat);
+            return pxy(mx, my);
+          },
+          svgToLonLat: (sx, sy) => rajMapToLonLat(minX + (sx - ox) / sc, minY + (sy - oy) / sc),
+          minZoom: 7,
+          maxZoom: 16
+        };
+        lastSatTileSig = "";
+        syncSatelliteToggleUi();
+
         const distSchools = getSchoolsForDistrict(selectedDistCode);
         const parts = [];
         const labels = [];
+        const subOpacity = satelliteEnabled ? "0.18" : "0.88";
+        const subStroke = satelliteEnabled ? "#f8fafc" : "#1e293b";
+        const subLblFill = satelliteEnabled ? "#ffffff" : "#0f172a";
+        const subLblHalo = satelliteEnabled ? "#0f172a" : "#ffffff";
         allSubs.forEach((s) => {
           const dStr = (s.r || []).map((ring) =>
             "M" + ring.map(([x, y]) => {
@@ -935,15 +1118,16 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           ).join(" ");
           const fill = colorForName(s.n);
           const subSchCount = filterSchoolsBySubAndVillage(distSchools, s.n, "").length;
-          parts.push(`<path class="vt-geo-poly" data-base-sw="1.5" data-sub="${escapeHtml(s.n)}" d="${dStr}" fill="${fill}" fill-opacity="0.88" stroke="#1e293b" stroke-width="1.5" style="cursor:pointer;" />`);
+          parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.8" : "1.5"}" data-sub="${escapeHtml(s.n)}" d="${dStr}" fill="${fill}" fill-opacity="${subOpacity}" stroke="${subStroke}" stroke-width="${satelliteEnabled ? "1.8" : "1.5"}" style="cursor:pointer;" />`);
           if (Array.isArray(s.lbl) && s.lbl.length >= 2) {
             const [lx, ly] = pxy(s.lbl[0], s.lbl[1]);
-            labels.push(`<text class="vt-map-label" data-base-font="12" data-base-sw="2.8" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="800" fill="#0f172a" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:2.8px;">${escapeHtml(s.n)}${subSchCount > 0 ? ` (${subSchCount})` : ""}</text>`);
+            labels.push(`<text class="vt-map-label" data-base-font="12" data-base-sw="${satelliteEnabled ? "3.2" : "2.8"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="800" fill="${subLblFill}" style="pointer-events:none;paint-order:stroke;stroke:${subLblHalo};stroke-width:${satelliteEnabled ? "3.2px" : "2.8px"};">${escapeHtml(s.n)}${subSchCount > 0 ? ` (${subSchCount})` : ""}</text>`);
           }
         });
-        g.innerHTML = parts.join("") + labels.join("");
+        g.innerHTML = `<g id="vtSatelliteLayer"></g>` + parts.join("") + labels.join("");
         clampMapTransform();
         applySvgViewportTransform();
+        if (satelliteEnabled) renderSatelliteTilesNow();
         legendEl.textContent = `जिला: ${distName} • ${allSubs.length} उपखंड • किसी भी उपखंड पर क्लिक कर गाँव नक्शा खोलें`;
         g.querySelectorAll(".vt-geo-poly[data-sub]").forEach((el) => {
           el.addEventListener("click", () => {
@@ -1022,6 +1206,15 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     const offY = pad + (boxH - spanY * scaleFit) / 2;
     const proj = (lon, lat) => [offX + (lon - minX) * scaleFit, offY + (maxY - lat) * scaleFit];
 
+    currentGeoProjection = {
+      lonLatToSvg: proj,
+      svgToLonLat: (sx, sy) => [minX + (sx - offX) / scaleFit, maxY - (sy - offY) / scaleFit],
+      minZoom: isSingleVillage ? 12 : 9,
+      maxZoom: 18
+    };
+    lastSatTileSig = "";
+    syncSatelliteToggleUi();
+
     const distSchools = getSchoolsForDistrict(selectedDistCode);
     const scopedSchools = filterSchoolsBySubAndVillage(distSchools, selectedSubdistrict, isSingleVillage ? selectedVillageName : "");
     const villageSchoolsMap = new Map();
@@ -1034,6 +1227,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
 
     const parts = [];
     const labels = [];
+    const satHalo = satelliteEnabled ? "#0f172a" : "#ffffff";
 
     // Subtle neighboring villages in single-village view
     if (isSingleVillage && Array.isArray(neighborFeats)) {
@@ -1044,9 +1238,9 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
             return `${px.toFixed(1)},${py.toFixed(1)}`;
           }).join("L") + "Z"
         ).join(" ");
-        parts.push(`<path class="vt-geo-poly" data-base-sw="0.7" data-vil="${escapeHtml(nf.villageName)}" data-teh="${escapeHtml(nf.tehsilName)}" d="${dStr}" fill="#f1f5f9" fill-opacity="0.75" stroke="#94a3b8" stroke-width="0.7" style="cursor:pointer;" />`);
+        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "0.95" : "0.7"}" data-vil="${escapeHtml(nf.villageName)}" data-teh="${escapeHtml(nf.tehsilName)}" d="${dStr}" fill="${satelliteEnabled ? "#0f172a" : "#f1f5f9"}" fill-opacity="${satelliteEnabled ? "0.10" : "0.75"}" stroke="${satelliteEnabled ? "#cbd5e1" : "#94a3b8"}" stroke-width="${satelliteEnabled ? "0.95" : "0.7"}" style="cursor:pointer;" />`);
         const [nlx, nly] = proj(nf.cx, nf.cy);
-        labels.push(`<text class="vt-map-label" data-base-font="9.5" data-base-sw="2.2" x="${nlx.toFixed(1)}" y="${nly.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#64748b" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:2.2px;">${escapeHtml(nf.villageName)}</text>`);
+        labels.push(`<text class="vt-map-label" data-base-font="9.5" data-base-sw="2.2" x="${nlx.toFixed(1)}" y="${nly.toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="${satelliteEnabled ? "#e2e8f0" : "#64748b"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.2px;">${escapeHtml(nf.villageName)}</text>`);
       }
     }
 
@@ -1062,13 +1256,16 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       const linkedList = villageSchoolsMap.get(vKey) || [];
       const hasSchool = linkedList.length > 0;
       const fill = isSingleVillage ? "#fef9c3" : (hasSchool ? "#fde047" : colorForName(f.tehsilName || f.villageName));
-      const stroke = isSingleVillage ? "#1d4ed8" : (hasSchool ? "#b91c1c" : "#334155");
-      const sw = isSingleVillage ? "2.4" : (hasSchool ? "1.6" : "0.75");
-      parts.push(`<path class="vt-geo-poly" data-base-sw="${sw}" data-vil="${escapeHtml(f.villageName)}" data-teh="${escapeHtml(f.tehsilName)}" d="${dStr}" fill="${fill}" fill-opacity="0.90" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer;" />`);
+      const stroke = satelliteEnabled
+        ? (isSingleVillage ? "#38bdf8" : (hasSchool ? "#facc15" : "#e2e8f0"))
+        : (isSingleVillage ? "#1d4ed8" : (hasSchool ? "#b91c1c" : "#334155"));
+      const sw = isSingleVillage ? (satelliteEnabled ? "2.8" : "2.4") : (hasSchool ? "1.7" : (satelliteEnabled ? "0.95" : "0.75"));
+      const fOpacity = satelliteEnabled ? (isSingleVillage ? "0.12" : "0.18") : "0.90";
+      parts.push(`<path class="vt-geo-poly" data-base-sw="${sw}" data-vil="${escapeHtml(f.villageName)}" data-teh="${escapeHtml(f.tehsilName)}" d="${dStr}" fill="${fill}" fill-opacity="${fOpacity}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer;" />`);
 
       const [lx, ly] = proj(f.cx, f.cy);
       if (isSingleVillage) {
-        labels.push(`<text class="vt-map-label" data-base-font="16" data-base-sw="3.5" x="${lx.toFixed(1)}" y="${(ly - 22).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="800" fill="#0f2f5c" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:3.5px;">🏡 ${escapeHtml(f.villageName)}</text>`);
+        labels.push(`<text class="vt-map-label" data-base-font="16" data-base-sw="3.6" x="${lx.toFixed(1)}" y="${(ly - 22).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#0f2f5c"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.6px;">🏡 ${escapeHtml(f.villageName)}</text>`);
         linkedList.forEach((sc, idx) => {
           let sx, sy;
           if (sc.latitude && sc.longitude && sc.latitude >= 20 && sc.latitude <= 35 && sc.longitude >= 65 && sc.longitude <= 85) {
@@ -1082,7 +1279,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           }
           const pinCol = sc.hasPendingLocalRequest ? "#d97706" : "#15803d";
           labels.push(`<circle class="vt-map-pin" data-base-r="7" data-base-sw="2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7" fill="${pinCol}" stroke="#ffffff" stroke-width="2" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="11" data-base-sw="2.6" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-11" x="${sx.toFixed(1)}" y="${(sy - 11).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="#14532d" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:2.6px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 26))}</text>`);
+          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="11" data-base-sw="2.8" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-11" x="${sx.toFixed(1)}" y="${(sy - 11).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.8px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 26))}</text>`);
         });
       } else if (hasSchool) {
         const coordSchools = linkedList.filter((s) => s.latitude && s.longitude && s.latitude >= 20 && s.latitude <= 35 && s.longitude >= 65 && s.longitude <= 85);
@@ -1090,21 +1287,22 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           coordSchools.forEach((sc, idx) => {
             const [sx, sy] = proj(sc.longitude, sc.latitude);
             labels.push(`<circle class="vt-map-pin" data-base-r="4.5" data-base-sw="1.2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.5" fill="${sc.hasPendingLocalRequest ? "#d97706" : "#15803d"}" stroke="#ffffff" stroke-width="1.2" />`);
-            labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.2" data-base-sw="2.1" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-6.5" x="${sx.toFixed(1)}" y="${(sy - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="800" fill="#14532d" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:2.1px;">${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 18))}</text>`);
+            labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.2" data-base-sw="2.3" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-6.5" x="${sx.toFixed(1)}" y="${(sy - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.3px;">${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 18))}</text>`);
           });
         } else {
           labels.push(`<circle class="vt-map-pin" data-base-r="4.4" data-base-sw="1.1" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.4" fill="#dc2626" stroke="#ffffff" stroke-width="1.1" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.8" data-base-sw="2.2" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-6.5" x="${lx.toFixed(1)}" y="${(ly - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="800" fill="#7f1d1d" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:2.2px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
+          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.8" data-base-sw="2.4" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-6.5" x="${lx.toFixed(1)}" y="${(ly - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#7f1d1d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.4px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
         }
       } else if (primaryFeats.length <= 240) {
-        labels.push(`<text class="vt-map-label vt-village-label" data-base-font="7.8" data-base-sw="1.8" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="7.8" font-weight="600" fill="#0f172a" style="pointer-events:none;paint-order:stroke;stroke:#ffffff;stroke-width:1.8px;">${escapeHtml(f.villageName)}</text>`);
+        labels.push(`<text class="vt-map-label vt-village-label" data-base-font="7.8" data-base-sw="${satelliteEnabled ? "2.2" : "1.8"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="7.8" font-weight="600" fill="${satelliteEnabled ? "#ffffff" : "#0f172a"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:${satelliteEnabled ? "2.2px" : "1.8px"};">${escapeHtml(f.villageName)}</text>`);
       }
     }
 
     const roadSvg = buildRoadSvg(proj, minX, maxX, minY, maxY, spanX, spanY);
-    g.innerHTML = parts.join("") + roadSvg.join("") + labels.join("");
+    g.innerHTML = `<g id="vtSatelliteLayer"></g>` + parts.join("") + roadSvg.join("") + labels.join("");
     clampMapTransform();
     applySvgViewportTransform();
+    if (satelliteEnabled) renderSatelliteTilesNow();
 
     if (isSingleVillage) {
       legendEl.textContent = `🏡 गाँव: ${selectedVillageName} (${selectedSubdistrict}) • ${scopedSchools.length} विद्यालय`;
@@ -1404,6 +1602,12 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     applySvgViewportTransform();
   }
 
+  $("vtSatelliteBtn").addEventListener("click", () => {
+    satelliteEnabled = !satelliteEnabled;
+    lastSatTileSig = "";
+    syncSatelliteToggleUi();
+    renderCurrentMap();
+  });
   $("vtZoomInBtn").addEventListener("click", () => zoomAroundSvgPoint(1.42, 500, 360));
   $("vtZoomOutBtn").addEventListener("click", () => zoomAroundSvgPoint(1 / 1.42, 500, 360));
   $("vtZoomResetBtn").addEventListener("click", () => {
@@ -1412,6 +1616,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
   });
   $("vtFullscreenBtn").addEventListener("click", () => {
     stageEl.classList.toggle("fullscreen");
+    if (satelliteEnabled) scheduleSatelliteTileUpdate(100);
   });
 
   const activePointers = new Map();
