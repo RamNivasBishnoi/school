@@ -35,7 +35,8 @@
       initAppShell,
       fetchSchoolEntity,
       allocateNextEntityId,
-      saveSchoolEntityItem,
+      saveHomeworkCheckItem,
+      resolveTeacherScope,
       renderAppOnlyNoticeBox,
       showToast,
       escapeHtml
@@ -56,6 +57,7 @@
       let subjectsList = [];
       let studentsList = [];
       let hwRecords = [];
+      let teacherScope = { isTeacher: false, classTeacherClassIds: new Set(), assignedClassIds: new Set(), assignedSubjectIdsByClass: new Map() };
       const draftMap = new Map();
 
       const updateSummary = () => {
@@ -66,7 +68,13 @@
 
       const populateSubjectsForClass = () => {
         const cid = Number(document.getElementById("classSelect").value || 0);
-        const clsSubjects = subjectsList.filter((s) => Number(s.classId) === cid);
+        let clsSubjects = subjectsList.filter((s) => Number(s.classId) === cid);
+        if (teacherScope.isTeacher && !teacherScope.classTeacherClassIds.has(cid)) {
+          const allowedSubs = teacherScope.assignedSubjectIdsByClass.get(cid);
+          if (allowedSubs && allowedSubs.size > 0) {
+            clsSubjects = clsSubjects.filter((s) => allowedSubs.has(Number(s.id)));
+          }
+        }
         const sel = document.getElementById("subjectSelect");
         if (clsSubjects.length === 0) {
           sel.innerHTML = `<option value="0">सामान्य विषय (General)</option>`;
@@ -219,7 +227,7 @@
               updatedAt: Date.now()
             };
 
-            await saveSchoolEntityItem(session, "homework_checks", targetId, payload);
+            await saveHomeworkCheckItem(session, payload);
             const idx = hwRecords.findIndex((x) => Number(x.id) === targetId);
             if (idx >= 0) hwRecords[idx] = payload;
             else hwRecords.push(payload);
@@ -244,21 +252,31 @@
 
       const loadAll = async (force = false) => {
         try {
-          const [classes, subjects, students, homework] = await Promise.all([
+          const [classes, subjects, students, homework, teachers, periods, assignments] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
-            fetchSchoolEntity(session, "homework_checks", force).catch(() => [])
+            fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table_periods", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
           ]);
-          classesList = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+          const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          classesList = teacherScope.isTeacher
+            ? sortedAll.filter((c) => teacherScope.assignedClassIds.has(Number(c.id)))
+            : sortedAll;
           subjectsList = subjects;
           studentsList = students;
           hwRecords = homework;
 
           const clsSel = document.getElementById("classSelect");
           const prev = clsSel.value || initialClassId;
-          clsSel.innerHTML = classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
+          clsSel.innerHTML = classesList.length === 0
+            ? `<option value="">कोई कक्षा आवंटित नहीं</option>`
+            : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
           if (prev && classesList.some((c) => String(c.id) === String(prev))) clsSel.value = prev;
+          document.getElementById("saveHwBtn").disabled = classesList.length === 0;
 
           populateSubjectsForClass();
           renderHomeworkTable();
