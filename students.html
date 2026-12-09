@@ -17,6 +17,7 @@
         <span>🎓 विद्यार्थी सूची (<span id="studentCountLabel">0</span>)</span>
         <button type="button" class="btn btn-primary btn-sm" id="addStudentBtn">➕ नया विद्यार्थी जोड़ें</button>
       </div>
+      <div id="teacherScopeBanner" style="display:none;margin-bottom:10px;"></div>
       <div class="toolbar">
         <div class="search-box">
           <input type="text" id="searchInput" placeholder="नाम, पिता का नाम, SR नं., मोबाइल या रोल नं. खोजें..." />
@@ -35,6 +36,21 @@
 
     <div id="appOnlyMount"></div>
   </main>
+
+  <!-- Student Profile Detail Modal (Visible ONLY to Admin/Office or Class Teacher of that class) -->
+  <div class="modal-overlay" id="studentProfileModal">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="modal-header">
+        <h3 id="profileModalTitle">👤 विद्यार्थी प्रोफाइल</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeProfileX">✕</button>
+      </div>
+      <div class="modal-body" id="studentProfileBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="closeProfileBtn">बंद करें</button>
+        <button type="button" class="btn btn-primary btn-sm" id="profileEditBtn">✏️ विवरण एडिट करें</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Add / Edit Student Modal -->
   <div class="modal-overlay" id="studentModal">
@@ -167,6 +183,7 @@
       fetchSchoolEntity,
       allocateNextEntityId,
       saveSchoolEntityItem,
+      resolveTeacherScope,
       renderAppOnlyNoticeBox,
       showToast,
       escapeHtml
@@ -180,40 +197,141 @@
 
       let studentsList = [];
       let classesList = [];
+      let visibleClassesList = [];
+      let editableClassesList = [];
       let classMap = new Map();
+      let teacherScope = {
+        isTeacher: session.role === "TEACHER",
+        classTeacherClassIds: new Set(),
+        assignedClassIds: new Set(),
+        canViewOrEditStudentProfile: () => session.role !== "TEACHER"
+      };
+      let activeProfileStudent = null;
 
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
 
       const modal = document.getElementById("studentModal");
+      const profileModal = document.getElementById("studentProfileModal");
       const form = document.getElementById("studentForm");
       const errBox = document.getElementById("formErrorBox");
       const saveBtn = document.getElementById("saveStudentBtn");
+      const addStudentBtn = document.getElementById("addStudentBtn");
 
       const closeModal = () => modal.classList.remove("open");
+      const closeProfileModal = () => { profileModal.classList.remove("open"); activeProfileStudent = null; };
       document.getElementById("closeModalX").addEventListener("click", closeModal);
       document.getElementById("cancelModalBtn").addEventListener("click", closeModal);
+      document.getElementById("closeProfileX").addEventListener("click", closeProfileModal);
+      document.getElementById("closeProfileBtn").addEventListener("click", closeProfileModal);
+      document.getElementById("profileEditBtn").addEventListener("click", () => {
+        const target = activeProfileStudent;
+        if (!target || !teacherScope.canViewOrEditStudentProfile(target.classId)) return;
+        closeProfileModal();
+        openStudentModal(target);
+      });
 
       const populateClassDropdowns = () => {
-        const sorted = [...classesList].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
-        classMap = new Map(sorted.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+        const sortedAll = [...classesList].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+        classMap = new Map(sortedAll.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+
+        visibleClassesList = teacherScope.isTeacher
+          ? sortedAll.filter((c) => teacherScope.assignedClassIds.has(Number(c.id)))
+          : sortedAll;
+        editableClassesList = teacherScope.isTeacher
+          ? sortedAll.filter((c) => teacherScope.classTeacherClassIds.has(Number(c.id)))
+          : sortedAll;
+
+        // Only Admin/Office or Class Teachers can add new students
+        addStudentBtn.style.display = editableClassesList.length > 0 ? "" : "none";
+
+        const bannerEl = document.getElementById("teacherScopeBanner");
+        if (teacherScope.isTeacher) {
+          const ctNames = editableClassesList.map((c) => classMap.get(Number(c.id))).join(", ");
+          bannerEl.style.display = "block";
+          bannerEl.innerHTML = visibleClassesList.length === 0
+            ? `<div class="alert-box alert-warn" style="margin:0;">आपको वर्तमान में कोई कक्षा आवंटित नहीं है। कृपया स्कूल कार्यालय से कक्षा/कालांश आवंटन जांचें।</div>`
+            : `<div class="alert-box alert-info" style="margin:0;font-size:12.5px;">
+                <strong>👩‍🏫 अध्यापक दायरा:</strong> आपको केवल आपकी आवंटित कक्षाएं (${visibleClassesList.length}) दिख रही हैं।
+                ${ctNames
+                  ? `<br><strong>कक्षाध्यापक अनुमति:</strong> ${escapeHtml(ctNames)} के विद्यार्थियों की प्रोफाइल देखना व एडिट करना अनुमत है।`
+                  : `<br><strong>नोट:</strong> विद्यार्थी प्रोफाइल देखना व एडिट करना केवल संबंधित <strong>कक्षाध्यापक (Class Teacher)</strong> के लिए अनुमत है।`}
+              </div>`;
+        } else {
+          bannerEl.style.display = "none";
+        }
 
         const filterSel = document.getElementById("classFilter");
         const prevVal = filterSel.value || initialClassId;
-        filterSel.innerHTML = `<option value="">सभी कक्षाएं</option>` + sorted.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
-        if (prevVal) filterSel.value = prevVal;
+        const allOptLabel = teacherScope.isTeacher ? "मेरी सभी आवंटित कक्षाएं" : "सभी कक्षाएं";
+        filterSel.innerHTML =
+          (visibleClassesList.length > 1 ? `<option value="">${allOptLabel}</option>` : "") +
+          visibleClassesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
+        if (prevVal && visibleClassesList.some((c) => String(c.id) === String(prevVal))) {
+          filterSel.value = prevVal;
+        } else if (visibleClassesList.length === 1) {
+          filterSel.value = String(visibleClassesList[0].id);
+        }
 
         const formSel = document.getElementById("fClassId");
-        formSel.innerHTML = sorted.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
+        formSel.innerHTML = editableClassesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
+      };
+
+      const openStudentProfileModal = (student) => {
+        if (!student || !teacherScope.canViewOrEditStudentProfile(student.classId)) {
+          showToast("विद्यार्थी की प्रोफाइल केवल संबंधित कक्षाध्यापक ही देख सकते हैं।");
+          return;
+        }
+        activeProfileStudent = student;
+        document.getElementById("profileModalTitle").textContent = `👤 ${student.fullName || "विद्यार्थी प्रोफाइल"}`;
+        const clsName = classMap.get(Number(student.classId)) || `Class ${student.classId}`;
+        const row = (lbl, val) => `
+          <div style="padding:7px 10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;">
+            <div style="font-size:11px;color:var(--text-muted);font-weight:700;">${escapeHtml(lbl)}</div>
+            <div style="font-size:13.5px;color:var(--text);font-weight:600;margin-top:2px;">${escapeHtml(val || "-")}</div>
+          </div>`;
+        document.getElementById("studentProfileBody").innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+            ${row("कक्षा", clsName)}
+            ${row("SR / प्रवेश सं.", student.admissionNo || "-")}
+            ${row("रोल नंबर", student.rollNo || "-")}
+            ${row("जन्म तिथि", student.dob || "-")}
+            ${row("लिंग / वर्ग", `${student.gender || "-"} • ${student.category || "-"}`)}
+            ${row("धर्म / जाति", `${student.religion || "-"} ${student.caste ? `(${student.caste})` : ""}`)}
+            ${row("पिता का नाम", student.fatherName || "-")}
+            ${row("माता का नाम", student.motherName || "-")}
+            ${row("पिता का मोबाइल", student.fatherMobile || "-")}
+            ${row("माता का मोबाइल", student.motherMobile || "-")}
+            ${row("PEN / National ID", student.nationalStudentId || student.penNo || "-")}
+            ${row("APAAR ID", student.apaarId || "-")}
+            ${row("आधार नं.", student.studentAadhaar || "-")}
+            ${row("जन आधार नं.", student.fatherJanAadhaar || "-")}
+            ${row("प्रवेश दिनांक", student.admissionDate || "-")}
+            ${row("RTE / पिछला बकाया", `${student.isRte ? "RTE" : "Regular"} • ₹${Number(student.previousDues || 0)}`)}
+            <div style="grid-column:1 / -1;padding:7px 10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;">
+              <div style="font-size:11px;color:var(--text-muted);font-weight:700;">पता (Address)</div>
+              <div style="font-size:13.5px;color:var(--text);font-weight:600;margin-top:2px;">${escapeHtml(student.currentAddress || student.permanentAddress || "-")}</div>
+            </div>
+          </div>
+        `;
+        profileModal.classList.add("open");
       };
 
       const openStudentModal = (student = null) => {
+        if (student && !teacherScope.canViewOrEditStudentProfile(student.classId)) {
+          showToast("विद्यार्थी विवरण केवल संबंधित कक्षाध्यापक ही एडिट कर सकते हैं।");
+          return;
+        }
+        if (!student && editableClassesList.length === 0) {
+          showToast("नया विद्यार्थी जोड़ने की अनुमति केवल कक्षाध्यापक या कार्यालय को है।");
+          return;
+        }
         errBox.style.display = "none";
         if (student) {
           document.getElementById("modalTitle").textContent = `✏️ विद्यार्थी एडिट करें (#${student.id})`;
           document.getElementById("stuEditId").value = String(student.id);
           document.getElementById("fFullName").value = student.fullName || "";
-          document.getElementById("fClassId").value = String(student.classId || classesList[0]?.id || 1);
+          document.getElementById("fClassId").value = String(student.classId || editableClassesList[0]?.id || 1);
           document.getElementById("fAdmissionNo").value = student.admissionNo || "";
           document.getElementById("fRollNo").value = student.rollNo || "";
           document.getElementById("fFatherName").value = student.fatherName || "";
@@ -239,7 +357,9 @@
           form.reset();
           document.getElementById("stuEditId").value = "";
           const curFilter = document.getElementById("classFilter").value;
-          if (curFilter) document.getElementById("fClassId").value = curFilter;
+          if (curFilter && editableClassesList.some((c) => String(c.id) === String(curFilter))) {
+            document.getElementById("fClassId").value = curFilter;
+          }
           document.getElementById("fReligion").value = "Hindu";
           document.getElementById("fPreviousDues").value = "0";
           const d = new Date();
@@ -248,7 +368,7 @@
         modal.classList.add("open");
       };
 
-      document.getElementById("addStudentBtn").addEventListener("click", () => openStudentModal(null));
+      addStudentBtn.addEventListener("click", () => openStudentModal(null));
 
       const renderTable = () => {
         const q = document.getElementById("searchInput").value.trim().toLowerCase();
@@ -257,12 +377,14 @@
 
         const filtered = studentsList
           .filter((s) => {
+            if (teacherScope.isTeacher && !teacherScope.assignedClassIds.has(Number(s.classId))) return false;
             if (clsId && String(s.classId) !== String(clsId)) return false;
             const active = s.isActive !== false;
             if (stFilter === "ACTIVE" && !active) return false;
             if (stFilter === "INACTIVE" && active) return false;
             if (!q) return true;
-            const hay = `${s.fullName || ""} ${s.fatherName || ""} ${s.motherName || ""} ${s.admissionNo || ""} ${s.rollNo || ""} ${s.fatherMobile || ""} ${s.motherMobile || ""}`.toLowerCase();
+            const canSeeContact = teacherScope.canViewOrEditStudentProfile(s.classId);
+            const hay = `${s.fullName || ""} ${s.fatherName || ""} ${s.motherName || ""} ${s.admissionNo || ""} ${s.rollNo || ""} ${canSeeContact ? (s.fatherMobile || "") : ""} ${canSeeContact ? (s.motherMobile || "") : ""}`.toLowerCase();
             return hay.includes(q);
           })
           .sort((a, b) => {
@@ -275,7 +397,7 @@
         const mount = document.getElementById("studentsTableMount");
 
         if (filtered.length === 0) {
-          mount.innerHTML = `<div class="empty-state">कोई विद्यार्थी नहीं मिला।</div>`;
+          mount.innerHTML = `<div class="empty-state">${teacherScope.isTeacher && visibleClassesList.length === 0 ? "आपको कोई कक्षा आवंटित नहीं है।" : "कोई विद्यार्थी नहीं मिला।"}</div>`;
           return;
         }
 
@@ -290,29 +412,48 @@
                   <th>पिता का नाम</th>
                   <th>मोबाइल</th>
                   <th>स्थिति</th>
-                  <th>क्रिया</th>
+                  <th>प्रोफाइल / क्रिया</th>
                 </tr>
               </thead>
               <tbody>
-                ${filtered.map((s) => `
+                ${filtered.map((s) => {
+                  const canManageProfile = teacherScope.canViewOrEditStudentProfile(s.classId);
+                  return `
                   <tr>
                     <td><strong>${escapeHtml(s.admissionNo || "-")}</strong>${s.rollNo ? `<br><small style="color:var(--text-muted);">Roll: ${escapeHtml(s.rollNo)}</small>` : ""}</td>
                     <td>
                       <strong>${escapeHtml(s.fullName || "-")}</strong>
                       ${s.isRte ? ` <span class="badge badge-warn">RTE</span>` : ""}
-                      <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(s.gender || "")}${s.category ? ` • ${escapeHtml(s.category)}` : ""}${s.dob ? ` • DOB: ${escapeHtml(s.dob)}` : ""}</div>
+                      <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(s.gender || "")}${canManageProfile && s.category ? ` • ${escapeHtml(s.category)}` : ""}${canManageProfile && s.dob ? ` • DOB: ${escapeHtml(s.dob)}` : ""}</div>
                     </td>
                     <td><span class="badge badge-primary">${escapeHtml(classMap.get(Number(s.classId)) || `Class ${s.classId}`)}</span></td>
                     <td>${escapeHtml(s.fatherName || "-")}</td>
-                    <td>${escapeHtml(s.fatherMobile || s.motherMobile || "-")}</td>
+                    <td>${canManageProfile ? escapeHtml(s.fatherMobile || s.motherMobile || "-") : `<span style="color:var(--text-muted);font-size:12px;">🔒 गोपनीय</span>`}</td>
                     <td><span class="badge ${s.isActive === false ? "badge-danger" : "badge-success"}">${s.isActive === false ? "निष्क्रिय" : "सक्रिय"}</span></td>
-                    <td><button type="button" class="btn btn-soft btn-sm edit-stu-btn" data-id="${s.id}">✏️ एडिट</button></td>
+                    <td>
+                      ${canManageProfile
+                        ? `<div style="display:flex;gap:5px;flex-wrap:wrap;">
+                            <button type="button" class="btn btn-outline btn-sm view-stu-btn" data-id="${s.id}">👤 प्रोफाइल</button>
+                            <button type="button" class="btn btn-soft btn-sm edit-stu-btn" data-id="${s.id}">✏️ एडिट</button>
+                          </div>`
+                        : `<span class="badge badge-warn" title="प्रोफाइल केवल कक्षाध्यापक देख सकते हैं">🔒 केवल कक्षाध्यापक</span>`
+                      }
+                    </td>
                   </tr>
-                `).join("")}
+                `;
+                }).join("")}
               </tbody>
             </table>
           </div>
         `;
+
+        mount.querySelectorAll(".view-stu-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = Number(btn.getAttribute("data-id"));
+            const target = studentsList.find((x) => Number(x.id) === id);
+            if (target) openStudentProfileModal(target);
+          });
+        });
 
         mount.querySelectorAll(".edit-stu-btn").forEach((btn) => {
           btn.addEventListener("click", () => {
@@ -328,9 +469,14 @@
         errBox.style.display = "none";
         const fullName = document.getElementById("fFullName").value.trim();
         const fatherName = document.getElementById("fFatherName").value.trim();
-        const classId = Number(document.getElementById("fClassId").value || 1);
-        if (!fullName || !fatherName) {
-          errBox.textContent = "कृपया विद्यार्थी का नाम और पिता का नाम अवश्य भरें।";
+        const classId = Number(document.getElementById("fClassId").value || 0);
+        if (!teacherScope.canViewOrEditStudentProfile(classId)) {
+          errBox.textContent = "आपको इस कक्षा के विद्यार्थी विवरण सहेजने की अनुमति नहीं है (केवल कक्षाध्यापक या कार्यालय)।";
+          errBox.style.display = "block";
+          return;
+        }
+        if (!fullName || !fatherName || !classId) {
+          errBox.textContent = "कृपया विद्यार्थी का नाम, कक्षा और पिता का नाम अवश्य भरें।";
           errBox.style.display = "block";
           return;
         }
@@ -342,6 +488,9 @@
           const editIdRaw = document.getElementById("stuEditId").value;
           const isEdit = Boolean(editIdRaw);
           const existing = isEdit ? (studentsList.find((x) => Number(x.id) === Number(editIdRaw)) || {}) : {};
+          if (isEdit && !teacherScope.canViewOrEditStudentProfile(existing.classId)) {
+            throw new Error("केवल संबंधित कक्षाध्यापक ही इस विद्यार्थी को एडिट कर सकते हैं।");
+          }
           const targetId = isEdit ? Number(editIdRaw) : await allocateNextEntityId(session, "maxStudentId", studentsList);
           const addressVal = document.getElementById("fAddress").value.trim();
           const penVal = document.getElementById("fPenNo").value.trim();
@@ -430,12 +579,16 @@
 
       const loadStudents = async (force = false) => {
         try {
-          const [students, classes] = await Promise.all([
+          const [students, classes, teachers, periods, assignments] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
-            fetchSchoolEntity(session, "classes", force).catch(() => [])
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table_periods", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
           ]);
           studentsList = students;
           classesList = classes;
+          teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           populateClassDropdowns();
           renderTable();
         } catch (err) {
