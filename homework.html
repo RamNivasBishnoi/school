@@ -69,31 +69,42 @@
       const populateSubjectsForClass = () => {
         const cid = Number(document.getElementById("classSelect").value || 0);
         let clsSubjects = subjectsList.filter((s) => Number(s.classId) === cid);
-        if (teacherScope.isTeacher && !teacherScope.classTeacherClassIds.has(cid)) {
+        if (teacherScope.isTeacher) {
           const allowedSubs = teacherScope.assignedSubjectIdsByClass.get(cid);
-          if (allowedSubs && allowedSubs.size > 0) {
-            clsSubjects = clsSubjects.filter((s) => allowedSubs.has(Number(s.id)));
-          }
+          clsSubjects = allowedSubs && allowedSubs.size > 0
+            ? clsSubjects.filter((s) => allowedSubs.has(Number(s.id)))
+            : [];
         }
         const sel = document.getElementById("subjectSelect");
         if (clsSubjects.length === 0) {
-          sel.innerHTML = `<option value="0">सामान्य विषय (General)</option>`;
+          sel.innerHTML = teacherScope.isTeacher
+            ? `<option value="">कोई आवंटित विषय नहीं</option>`
+            : `<option value="0">सामान्य विषय (General)</option>`;
         } else {
           sel.innerHTML = clsSubjects.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
         }
+        document.getElementById("saveHwBtn").disabled =
+          classesList.length === 0 || (teacherScope.isTeacher && clsSubjects.length === 0);
       };
 
       const renderHomeworkTable = () => {
         const cid = Number(document.getElementById("classSelect").value || 0);
-        const subId = Number(document.getElementById("subjectSelect").value || 0);
+        const subRaw = document.getElementById("subjectSelect").value;
+        const subId = Number(subRaw || 0);
         const isoDate = dateInput.value;
         draftMap.clear();
+
+        const mount = document.getElementById("hwTableMount");
+        if (!cid || (teacherScope.isTeacher && (!subRaw || subId <= 0))) {
+          updateSummary();
+          mount.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">आपको इस कक्षा में कोई विषय आवंटित नहीं है। गृहकार्य जांच में केवल आपकी आवंटित कक्षाएं व आवंटित विषय ही दिखाई देते हैं।</div>`;
+          return;
+        }
 
         const classStudents = studentsList
           .filter((s) => Number(s.classId) === cid && s.isActive !== false)
           .sort((a, b) => String(a.fullName || "").localeCompare(String(b.fullName || "")));
 
-        const mount = document.getElementById("hwTableMount");
         if (classStudents.length === 0) {
           updateSummary();
           mount.innerHTML = `<div class="empty-state">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं मिला।</div>`;
@@ -234,7 +245,7 @@
             entry.existing = payload;
             saved++;
           }
-          showToast(`${saved} विद्यार्थियों का गृहकार्य Firebase में सहेजा गया ✓`);
+          showToast(`${saved} विद्यार्थियों का गृहकार्य सहेजा गया ✓`);
         } catch (err) {
           showToast(`त्रुटि: ${err.message}`);
         } finally {
@@ -258,13 +269,19 @@
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table_periods", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
           ]);
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          // Strictly include ONLY classes that have at least one assigned subject for this teacher
           classesList = teacherScope.isTeacher
-            ? sortedAll.filter((c) => teacherScope.assignedClassIds.has(Number(c.id)))
+            ? sortedAll.filter((c) => {
+                const cid = Number(c.id);
+                const subSet = teacherScope.assignedSubjectIdsByClass.get(cid);
+                if (!subSet || subSet.size === 0) return false;
+                return subjects.some((s) => Number(s.classId) === cid && subSet.has(Number(s.id)));
+              })
             : sortedAll;
           subjectsList = subjects;
           studentsList = students;
@@ -276,7 +293,6 @@
             ? `<option value="">कोई कक्षा आवंटित नहीं</option>`
             : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
           if (prev && classesList.some((c) => String(c.id) === String(prev))) clsSel.value = prev;
-          document.getElementById("saveHwBtn").disabled = classesList.length === 0;
 
           populateSubjectsForClass();
           renderHomeworkTable();
