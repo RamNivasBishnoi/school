@@ -515,10 +515,71 @@
         });
       }
 
+      function clampMapTransform() {
+        const s = Math.min(24, Math.max(0.85, mapTransform.scale));
+        mapTransform.scale = s;
+        const padX = 500 * s + 220;
+        const padY = 360 * s + 180;
+        const minTx = 500 - padX;
+        const maxTx = 500 + padX - 1000 * s;
+        const minTy = 360 - padY;
+        const maxTy = 360 + padY - 720 * s;
+        mapTransform.tx = Math.min(Math.max(mapTransform.tx, Math.min(minTx, maxTx)), Math.max(minTx, maxTx));
+        mapTransform.ty = Math.min(Math.max(mapTransform.ty, Math.min(minTy, maxTy)), Math.max(minTy, maxTy));
+      }
+
       function applySvgViewportTransform() {
         const g = document.getElementById("mapViewportGroup");
-        if (g) g.setAttribute("transform", `translate(${mapTransform.tx} ${mapTransform.ty}) scale(${mapTransform.scale})`);
+        if (!g) return;
+        const s = mapTransform.scale;
+        g.setAttribute("transform", `translate(${mapTransform.tx.toFixed(2)} ${mapTransform.ty.toFixed(2)}) scale(${s.toFixed(4)})`);
+
+        // Comparatively shrink village & school labels, pins, road shields & borders as zoom increases
+        const labelDivisor = s > 1 ? Math.pow(s, 1.12) : Math.pow(s, 0.5);
+        const pinDivisor = s > 1 ? Math.pow(s, 0.92) : 1;
+        const strokeDivisor = s > 1 ? Math.pow(s, 0.82) : 1;
+
+        g.querySelectorAll(".vt-map-label").forEach((el) => {
+          const baseFont = Number(el.getAttribute("data-base-font") || 8.5);
+          const baseSw = Number(el.getAttribute("data-base-sw") || 2);
+          const effFont = Math.max(0.55, baseFont / labelDivisor);
+          const effSw = Math.max(0.12, baseSw / labelDivisor);
+          el.setAttribute("font-size", effFont.toFixed(2));
+          el.style.strokeWidth = `${effSw.toFixed(2)}px`;
+          const ay = el.getAttribute("data-anchor-y");
+          const dy = el.getAttribute("data-base-dy");
+          if (ay !== null && dy !== null) {
+            const effY = Number(ay) + (Number(dy) / pinDivisor);
+            el.setAttribute("y", effY.toFixed(2));
+          }
+        });
+
+        g.querySelectorAll(".vt-map-pin").forEach((el) => {
+          const baseR = Number(el.getAttribute("data-base-r") || 4.5);
+          const baseSw = Number(el.getAttribute("data-base-sw") || 1.2);
+          el.setAttribute("r", Math.max(0.45, baseR / pinDivisor).toFixed(2));
+          el.setAttribute("stroke-width", Math.max(0.15, baseSw / pinDivisor).toFixed(2));
+        });
+
+        g.querySelectorAll(".vt-geo-poly").forEach((el) => {
+          const baseSw = Number(el.getAttribute("data-base-sw") || 0.7);
+          el.setAttribute("stroke-width", Math.max(0.08, baseSw / strokeDivisor).toFixed(3));
+        });
+
+        g.querySelectorAll(".vt-road-line").forEach((el) => {
+          const baseSw = Number(el.getAttribute("data-base-sw") || 2.5);
+          el.setAttribute("stroke-width", Math.max(0.25, baseSw / Math.pow(Math.max(1, s), 0.72)).toFixed(2));
+        });
+
+        g.querySelectorAll(".vt-road-badge").forEach((el) => {
+          const cx = Number(el.getAttribute("data-cx") || 0);
+          const cy = Number(el.getAttribute("data-cy") || 0);
+          const sc = 1 / Math.pow(Math.max(1, s), 0.95);
+          el.setAttribute("transform", `translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${sc.toFixed(3)})`);
+        });
       }
+
+      let suppressNextPolyClick = false;
 
       function renderSvgMap() {
         const g = document.getElementById("mapViewportGroup");
@@ -576,7 +637,7 @@
           const fill = hasSchool ? "#fde047" : colorForName(f.tehsilName || f.villageName);
           const stroke = hasSchool ? "#b91c1c" : "#334155";
           const sw = selectedSubdistrict ? (hasSchool ? "1.6" : "0.7") : "0.45";
-          parts.push(`<path class="vt-geo-poly" data-vil="${escapeHtml(f.villageName)}" data-teh="${escapeHtml(f.tehsilName)}" d="${dStr}" fill="${fill}" fill-opacity="0.86" stroke="${stroke}" stroke-width="${sw}" />`);
+          parts.push(`<path class="vt-geo-poly" data-base-sw="${sw}" data-vil="${escapeHtml(f.villageName)}" data-teh="${escapeHtml(f.tehsilName)}" d="${dStr}" fill="${fill}" fill-opacity="0.86" stroke="${stroke}" stroke-width="${sw}" />`);
 
           if (selectedSubdistrict || hasSchool) {
             const [lx, ly] = proj(f.cx, f.cy);
@@ -585,15 +646,15 @@
               if (coordSchools.length > 0) {
                 coordSchools.forEach((sc, idx) => {
                   const [sx, sy] = proj(sc.longitude, sc.latitude);
-                  labels.push(`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.8" fill="#15803d" stroke="#ffffff" stroke-width="1.3" />`);
-                  labels.push(`<text x="${sx.toFixed(1)}" y="${(sy - 7).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="800" fill="#14532d" style="paint-order:stroke;stroke:#fff;stroke-width:2.3px;">${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 18))}</text>`);
+                  labels.push(`<circle class="vt-map-pin" data-base-r="4.5" data-base-sw="1.2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.5" fill="#15803d" stroke="#ffffff" stroke-width="1.2" />`);
+                  labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.2" data-base-sw="2.1" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-6.5" x="${sx.toFixed(1)}" y="${(sy - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.2" font-weight="800" fill="#14532d" style="pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:2.1px;">${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 18))}</text>`);
                 });
               } else {
-                labels.push(`<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.5" fill="#dc2626" stroke="#ffffff" stroke-width="1.2" />`);
-                labels.push(`<text x="${lx.toFixed(1)}" y="${(ly - 7).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#7f1d1d" style="paint-order:stroke;stroke:#fff;stroke-width:2.5px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
+                labels.push(`<circle class="vt-map-pin" data-base-r="4.2" data-base-sw="1.1" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.2" fill="#dc2626" stroke="#ffffff" stroke-width="1.1" />`);
+                labels.push(`<text class="vt-map-label vt-school-label" data-base-font="8.8" data-base-sw="2.2" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-6.5" x="${lx.toFixed(1)}" y="${(ly - 6.5).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="800" fill="#7f1d1d" style="pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:2.2px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
               }
-            } else if (feats.length <= 180) {
-              labels.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="8" font-weight="600" fill="#0f172a" style="pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:2px;">${escapeHtml(f.villageName)}</text>`);
+            } else if (feats.length <= 220) {
+              labels.push(`<text class="vt-map-label vt-village-label" data-base-font="7.8" data-base-sw="1.8" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="7.8" font-weight="600" fill="#0f172a" style="pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:1.8px;">${escapeHtml(f.villageName)}</text>`);
             }
           }
         }
@@ -621,21 +682,25 @@
             return `${rx.toFixed(1)},${ry.toFixed(1)}`;
           }).join("L");
           const dashAttr = st.dash ? ` stroke-dasharray="${st.dash}"` : "";
-          roadSvg.push(`<path d="${dLine}" fill="none" stroke="${st.casing}" stroke-width="${(st.w + 1.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr} />`);
-          roadSvg.push(`<path d="${dLine}" fill="none" stroke="${st.core}" stroke-width="${st.w.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr} />`);
+          roadSvg.push(`<path class="vt-road-line" data-base-sw="${(st.w + 1.5).toFixed(1)}" d="${dLine}" fill="none" stroke="${st.casing}" stroke-width="${(st.w + 1.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr} style="pointer-events:none;" />`);
+          roadSvg.push(`<path class="vt-road-line" data-base-sw="${st.w.toFixed(1)}" d="${dLine}" fill="none" stroke="${st.core}" stroke-width="${st.w.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${dashAttr} style="pointer-events:none;" />`);
           const mid = pts[Math.floor(pts.length / 2)];
           const [mx, my] = proj(Number(mid[0]), Number(mid[1]));
           const label = escapeHtml((rd.number || rd.type).slice(0, 10));
-          roadSvg.push(`<rect x="${(mx - 18).toFixed(1)}" y="${(my - 7).toFixed(1)}" width="36" height="14" rx="3" fill="${st.badgeBg}" stroke="${st.casing}" stroke-width="1" />`);
-          roadSvg.push(`<text x="${mx.toFixed(1)}" y="${(my + 3).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="800" fill="${st.badgeTxt}">${label}</text>`);
+          roadSvg.push(`<g class="vt-road-badge" data-cx="${mx.toFixed(1)}" data-cy="${my.toFixed(1)}" transform="translate(${mx.toFixed(1)} ${my.toFixed(1)})" style="pointer-events:none;"><rect x="-18" y="-7" width="36" height="14" rx="3" fill="${st.badgeBg}" stroke="${st.casing}" stroke-width="1" /><text x="0" y="3" text-anchor="middle" font-size="8" font-weight="800" fill="${st.badgeTxt}">${label}</text></g>`);
         }
 
         g.innerHTML = parts.join("") + roadSvg.join("") + labels.join("");
+        clampMapTransform();
         applySvgViewportTransform();
         legend.textContent = `${selectedSubdistrict ? selectedSubdistrict + " • " : ""}${feats.length} गाँव दिख रहे हैं (${distSchools.filter((s) => s.villageName).length} विद्यालय गाँव से जुड़े)`;
 
         g.querySelectorAll(".vt-geo-poly").forEach((el) => {
           el.addEventListener("click", () => {
+            if (suppressNextPolyClick) {
+              suppressNextPolyClick = false;
+              return;
+            }
             const vName = el.getAttribute("data-vil");
             const tName = el.getAttribute("data-teh");
             const matched = distSchools.filter((s) => normKey(s.villageName) === normKey(vName));
@@ -812,14 +877,49 @@
       document.getElementById("closeVillageModalBtn").addEventListener("click", () => modal.classList.remove("open"));
       // Intentionally non-dismissible on outside click!
 
-      // Pan & Zoom Controls
-      document.getElementById("zoomInBtn").addEventListener("click", () => {
-        mapTransform.scale = Math.min(12, mapTransform.scale * 1.35);
+      // Focal-Point Zoom, 2-Finger Pinch-to-Zoom & Smooth Pan Controls
+      const svgEl = document.getElementById("villageSvg");
+      svgEl.style.touchAction = "none";
+      svgEl.style.userSelect = "none";
+
+      function getSvgBoxMetrics() {
+        const rect = svgEl.getBoundingClientRect();
+        const vbW = 1000, vbH = 720;
+        const scaleBox = Math.min(rect.width / vbW, rect.height / vbH) || 1;
+        const renderedW = vbW * scaleBox;
+        const renderedH = vbH * scaleBox;
+        return {
+          scaleBox,
+          offsetX: rect.left + (rect.width - renderedW) / 2,
+          offsetY: rect.top + (rect.height - renderedH) / 2
+        };
+      }
+
+      function clientToSvgPoint(clientX, clientY) {
+        const m = getSvgBoxMetrics();
+        return {
+          x: (clientX - m.offsetX) / m.scaleBox,
+          y: (clientY - m.offsetY) / m.scaleBox
+        };
+      }
+
+      function zoomAroundSvgPoint(factor, cx = 500, cy = 360) {
+        const oldScale = mapTransform.scale;
+        const newScale = Math.min(24, Math.max(0.85, oldScale * factor));
+        if (Math.abs(newScale - oldScale) < 1e-5) return;
+        const ratio = newScale / oldScale;
+        mapTransform.tx = cx - (cx - mapTransform.tx) * ratio;
+        mapTransform.ty = cy - (cy - mapTransform.ty) * ratio;
+        mapTransform.scale = newScale;
+        clampMapTransform();
         applySvgViewportTransform();
+      }
+
+      document.getElementById("zoomInBtn").addEventListener("click", () => {
+        zoomAroundSvgPoint(1.4, 500, 360);
       });
       document.getElementById("zoomOutBtn").addEventListener("click", () => {
-        mapTransform.scale = Math.max(0.8, mapTransform.scale / 1.35);
-        applySvgViewportTransform();
+        zoomAroundSvgPoint(1 / 1.4, 500, 360);
       });
       document.getElementById("zoomResetBtn").addEventListener("click", () => {
         mapTransform = { scale: 1, tx: 0, ty: 0 };
@@ -829,34 +929,95 @@
         document.getElementById("mapStage").classList.toggle("fullscreen");
       });
 
-      const svgEl = document.getElementById("villageSvg");
-      let dragging = false, lastPt = null;
+      const activePointers = new Map();
+      let lastPinchDist = 0;
+      let lastPinchMid = null;
+      let lastPanPt = null;
+      let pointerDragDist = 0;
+
       svgEl.addEventListener("pointerdown", (e) => {
-        dragging = true;
-        lastPt = { x: e.clientX, y: e.clientY };
-        svgEl.style.cursor = "grabbing";
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        try { svgEl.setPointerCapture(e.pointerId); } catch (_) {}
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size === 1) {
+          lastPanPt = { x: e.clientX, y: e.clientY };
+          pointerDragDist = 0;
+          svgEl.style.cursor = "grabbing";
+        } else if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          lastPinchMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          suppressNextPolyClick = true;
+        }
       });
-      window.addEventListener("pointermove", (e) => {
-        if (!dragging || !lastPt) return;
-        const rect = svgEl.getBoundingClientRect();
-        const dx = ((e.clientX - lastPt.x) / Math.max(1, rect.width)) * 1000;
-        const dy = ((e.clientY - lastPt.y) / Math.max(1, rect.height)) * 720;
-        mapTransform.tx += dx;
-        mapTransform.ty += dy;
-        lastPt = { x: e.clientX, y: e.clientY };
-        applySvgViewportTransform();
+
+      svgEl.addEventListener("pointermove", (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 2) {
+          e.preventDefault();
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+          if (lastPinchDist > 8 && dist > 8 && lastPinchMid) {
+            const m = getSvgBoxMetrics();
+            const svgMid = clientToSvgPoint(mid.x, mid.y);
+            const dxSvg = (mid.x - lastPinchMid.x) / m.scaleBox;
+            const dySvg = (mid.y - lastPinchMid.y) / m.scaleBox;
+            mapTransform.tx += dxSvg;
+            mapTransform.ty += dySvg;
+            zoomAroundSvgPoint(dist / lastPinchDist, svgMid.x, svgMid.y);
+          }
+          lastPinchDist = dist;
+          lastPinchMid = mid;
+          suppressNextPolyClick = true;
+        } else if (activePointers.size === 1 && lastPanPt) {
+          const dxClient = e.clientX - lastPanPt.x;
+          const dyClient = e.clientY - lastPanPt.y;
+          pointerDragDist += Math.hypot(dxClient, dyClient);
+          if (pointerDragDist > 6) suppressNextPolyClick = true;
+          const m = getSvgBoxMetrics();
+          mapTransform.tx += dxClient / m.scaleBox;
+          mapTransform.ty += dyClient / m.scaleBox;
+          lastPanPt = { x: e.clientX, y: e.clientY };
+          clampMapTransform();
+          applySvgViewportTransform();
+        }
       });
-      window.addEventListener("pointerup", () => {
-        dragging = false;
-        lastPt = null;
-        svgEl.style.cursor = "grab";
-      });
+
+      const handlePointerEnd = (e) => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) {
+          lastPinchDist = 0;
+          lastPinchMid = null;
+        }
+        if (activePointers.size === 1) {
+          const remaining = Array.from(activePointers.values())[0];
+          lastPanPt = { x: remaining.x, y: remaining.y };
+        } else if (activePointers.size === 0) {
+          lastPanPt = null;
+          svgEl.style.cursor = "grab";
+          if (pointerDragDist <= 6) suppressNextPolyClick = false;
+        }
+      };
+
+      svgEl.addEventListener("pointerup", handlePointerEnd);
+      svgEl.addEventListener("pointercancel", handlePointerEnd);
+
       svgEl.addEventListener("wheel", (e) => {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.15 : 0.87;
-        mapTransform.scale = Math.min(14, Math.max(0.8, mapTransform.scale * factor));
-        applySvgViewportTransform();
+        const factor = e.deltaY < 0 ? 1.22 : (1 / 1.22);
+        const svgPt = clientToSvgPoint(e.clientX, e.clientY);
+        zoomAroundSvgPoint(factor, svgPt.x, svgPt.y);
       }, { passive: false });
+
+      svgEl.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        const svgPt = clientToSvgPoint(e.clientX, e.clientY);
+        zoomAroundSvgPoint(1.65, svgPt.x, svgPt.y);
+      });
 
       initAppShell(session, "rbseMap", "RBSE 2011 नक्शा व गाँव", () => loadSchoolsRegistry(true));
       await loadSchoolsRegistry(false);
