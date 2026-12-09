@@ -38,6 +38,7 @@
       saveStudentAttendanceItem,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
+      logWebActivity,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -274,6 +275,13 @@
             entry.origRemarks = payload.remarks;
             saved++;
           }
+          const clsLabel = document.getElementById("classSelect").options[document.getElementById("classSelect").selectedIndex]?.text || `Class #${cid}`;
+          logWebActivity(
+            session,
+            "SAVE_ATTENDANCE",
+            `${clsLabel} की दिनांक ${isoDate} हेतु ${saved} विद्यार्थियों की उपस्थिति सहेजी गई`,
+            `${clsLabel} | ${isoDate} (${saved} छात्र)`
+          ).catch(() => {});
           renderClassAttendance();
           showToast(`${saved} विद्यार्थियों की उपस्थिति सहेजी गई ✓`);
         } catch (err) {
