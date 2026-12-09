@@ -185,6 +185,7 @@
       saveSchoolEntityItem,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
+      logWebActivity,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -556,6 +557,14 @@
           if (idx >= 0) studentsList[idx] = payload;
           else studentsList.push(payload);
 
+          logWebActivity(
+            session,
+            isEdit ? "UPDATE_STUDENT" : "ADD_STUDENT",
+            isEdit
+              ? `विद्यार्थी ${payload.fullName} (ID ${targetId}) का विवरण अपडेट किया गया`
+              : `नया विद्यार्थी ${payload.fullName} (ID ${targetId}) जोड़ा गया`,
+            `${payload.fullName} | ${classMap.get(Number(payload.classId)) || `Class ${payload.classId}`}`
+          ).catch(() => {});
           closeModal();
           renderTable();
           showToast(isEdit ? "विद्यार्थी विवरण अपडेट हो गया ✓" : "नया विद्यार्थी जुड़ गया ✓");
