@@ -152,9 +152,11 @@
       let studentsList = [];
       let subjectsList = [];
       let examsList = [];
+      let examDefinitionsList = [];
+      let examTimeTablesList = [];
       let marksList = [];
       let teacherScope = null;
-      let draftMap = new Map(); // studentId -> { marksStr, isAbsent, remarks, existingMark, dirty }
+      let draftMap = new Map(); // studentId -> { marksStr, writtenStr, oralStr, isAbsent, existingMark, dirty }
 
       const classSel = document.getElementById("classFilter");
       const examSel = document.getElementById("examFilter");
@@ -226,16 +228,58 @@
         return [...primary, ...others];
       }
 
+      function belongsToActiveSession(rec) {
+        if (!rec || typeof rec !== "object") return false;
+        const activeSessId = Number(session.activeSessionId || 0);
+        if (!activeSessId) return true;
+        const recSessId = Number(rec.sessionId || rec.currentSessionId || 0);
+        // Match Android belongsToSession(): accept exact session match or legacy 0-sessionId records under the session path
+        return recSessId === 0 || recSessId === activeSessId;
+      }
+
+      function resolveExamDisplayDate(cid, examName, subId, activeExam) {
+        const cNum = Number(cid || 0);
+        const sNum = Number(subId || 0);
+        const targetName = String(examName || "").trim();
+
+        // 1. Exact subject exam date from exam_time_tables (matches Android ExamTimeTable)
+        if (targetName && cNum > 0 && sNum > 0) {
+          const tt = examTimeTablesList.find(
+            (t) => Number(t.classId) === cNum &&
+              String(t.examName || "").trim() === targetName &&
+              Number(t.subjectId) === sNum &&
+              String(t.examDate || "").trim()
+          );
+          if (tt?.examDate) return String(tt.examDate).trim();
+        }
+
+        // 2. Exam definition startDate / endDate (matches Android ResultsScreen)
+        if (targetName) {
+          const def = examDefinitionsList.find((d) => String(d.examName || "").trim() === targetName);
+          const sd = String(def?.startDate || "").trim();
+          const ed = String(def?.endDate || "").trim();
+          if (sd && ed && ed !== sd) return `${sd} से ${ed}`;
+          if (sd) return sd;
+        }
+
+        // 3. Fallback to activeExam.examDate ONLY if it is NOT the hardcoded legacy placeholder "15/09/2025"
+        const rawDate = String(activeExam?.examDate || "").trim();
+        if (!rawDate) return "";
+        const activeSessName = String(session.activeSessionName || session.sessionKey || "");
+        if (rawDate === "15/09/2025" && !activeSessName.includes("2025")) {
+          return "";
+        }
+        return rawDate;
+      }
+
       function findMatchingExam(cid, examName, subId) {
         const cNum = Number(cid || 0);
         const sNum = Number(subId || 0);
         const targetName = String(examName || "").trim();
         if (!targetName) return null;
         return (
-          examsList.find((e) => Number(e.classId) === cNum && e.examName === targetName && sNum > 0 && Number(e.subjectId) === sNum) ||
-          examsList.find((e) => Number(e.classId) === cNum && e.examName === targetName) ||
-          examsList.find((e) => e.examName === targetName && sNum > 0 && Number(e.subjectId) === sNum) ||
-          examsList.find((e) => e.examName === targetName) ||
+          examsList.find((e) => Number(e.classId) === cNum && String(e.examName || "").trim() === targetName && sNum > 0 && Number(e.subjectId) === sNum) ||
+          examsList.find((e) => Number(e.classId) === cNum && String(e.examName || "").trim() === targetName) ||
           null
         );
       }
@@ -250,35 +294,48 @@
           (m) => Number(m.studentId) === sId && Number(m.subjectId) === subNum && exId > 0 && Number(m.examId) === exId
         );
         if (exact) return exact;
-        // Fallback: same examName + subjectId
+        // Fallback: same examName + subjectId within active session exams only
         return marksList.find((m) => {
           if (Number(m.studentId) !== sId || Number(m.subjectId) !== subNum) return false;
           const ex = examMap.get(Number(m.examId));
-          return (ex?.examName || m.examName || "") === examName;
+          return ex && String(ex.examName || "").trim() === String(examName || "").trim();
         }) || null;
       }
 
       function populateExamsForSelectedClass(preserveExam = "") {
         const cid = Number(classSel.value || 0);
         const namesSet = new Set();
-        const classStuIds = new Set(studentsList.filter((s) => Number(s.classId) === cid).map((s) => Number(s.id)));
-        const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+        const allowedTeacherSubs = session.role === "TEACHER"
+          ? (teacherScope?.assignedSubjectIdsByClass?.get(cid) || new Set())
+          : null;
 
+        // Strictly match Android: list ONLY exams actually configured in the active session for the selected class
         examsList.forEach((e) => {
-          if (session.role === "PARENTS" || !cid || Number(e.classId) === cid || Number(e.classId || 0) === 0) {
-            if (e.examName) namesSet.add(e.examName);
+          const nm = String(e.examName || "").trim();
+          if (!nm) return;
+          if (session.role === "PARENTS") {
+            namesSet.add(nm);
+            return;
           }
-        });
-        // Also include any examName found via existing marks for this class
-        marksList.forEach((m) => {
-          if (!cid || classStuIds.has(Number(m.studentId))) {
-            const ex = examMap.get(Number(m.examId));
-            const nm = ex?.examName || m.examName || "";
-            if (nm) namesSet.add(nm);
+          if (!cid || Number(e.classId) !== cid) return;
+          if (allowedTeacherSubs && allowedTeacherSubs.size > 0) {
+            const subId = Number(e.subjectId || 0);
+            if (subId > 0 && !allowedTeacherSubs.has(subId)) return;
           }
+          namesSet.add(nm);
         });
 
-        const names = Array.from(namesSet);
+        // Sort exams in exact Android ExamDefinition orderIndex order
+        const defOrderMap = new Map(
+          examDefinitionsList.map((d, idx) => [String(d.examName || "").trim(), Number(d.orderIndex ?? idx)])
+        );
+        const names = Array.from(namesSet).sort((a, b) => {
+          const oa = defOrderMap.has(a) ? defOrderMap.get(a) : 999;
+          const ob = defOrderMap.has(b) ? defOrderMap.get(b) : 999;
+          if (oa !== ob) return oa - ob;
+          return a.localeCompare(b);
+        });
+
         if (session.role === "PARENTS") {
           examSel.innerHTML = `<option value="">सभी परीक्षाएं</option>` +
             names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
@@ -383,7 +440,6 @@
                     <th>विषय</th>
                     <th>प्राप्तांक</th>
                     <th>ग्रेड</th>
-                    <th>टिप्पणी</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -403,7 +459,6 @@
                         <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
                         <td>${marksTxt}</td>
                         <td><span class="badge badge-primary">${escapeHtml(m.grade || computeGrade(Number(m.marksObtained), maxM, m.isAbsent))}</span></td>
-                        <td>${escapeHtml(m.remarks || "-")}</td>
                       </tr>
                     `;
                   }).join("")}
@@ -435,17 +490,35 @@
 
         if (canEditSpecificSubject) {
           const activeExam = findMatchingExam(cid, examName, subId);
-          const maxMarks = Number(activeExam?.maxMarks || 100);
-          const passingMarks = Number(activeExam?.passingMarks ?? activeExam?.minPassingMarks ?? Math.round(maxMarks * 0.33));
-          const examDate = activeExam?.examDate || "";
+          if (!activeExam) {
+            saveBtn.style.display = "none";
+            printBtn.disabled = true;
+            metaBar.style.display = "flex";
+            metaBar.innerHTML = `
+              <span>📅 सत्र: <strong>${escapeHtml(session.activeSessionName || session.sessionKey || "-")}</strong></span>
+              <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
+              <span>📝 परीक्षा: <strong>${escapeHtml(examName)}</strong></span>
+              <span>📘 विषय: <strong>${escapeHtml(getSubjectLabel(subId))}</strong></span>
+            `;
+            marksMount.innerHTML = `<div class="empty-state">इस कक्षा के चुने गए विषय हेतु <strong>${escapeHtml(examName)}</strong> परीक्षा सेट नहीं है।</div>`;
+            return;
+          }
+
+          const maxMarks = Number(activeExam.maxMarks || 100);
+          const writtenMax = Number(activeExam.writtenMarks || 0);
+          const oralMax = Number(activeExam.oralMarks || 0);
+          const isSplitMode = writtenMax > 0 && oralMax > 0;
+          const passingMarks = Number(activeExam.passingMarks ?? activeExam.minPassingMarks ?? Math.round(maxMarks * 0.33));
+          const examDate = resolveExamDisplayDate(cid, examName, subId, activeExam);
 
           metaBar.style.display = "flex";
           metaBar.innerHTML = `
+            <span>📅 सत्र: <strong>${escapeHtml(session.activeSessionName || session.sessionKey || "-")}</strong></span>
             <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
             <span>📝 परीक्षा: <strong>${escapeHtml(examName)}</strong></span>
             <span>📘 विषय: <strong>${escapeHtml(getSubjectLabel(subId))}</strong></span>
-            <span>🎯 पूर्णांक: <strong>${escapeHtml(maxMarks)}</strong> (उत्तीर्णांक: ${escapeHtml(passingMarks)})</span>
-            ${examDate ? `<span>📅 दिनांक: <strong>${escapeHtml(examDate)}</strong></span>` : ""}
+            <span>🎯 पूर्णांक: <strong>${escapeHtml(maxMarks)}</strong>${isSplitMode ? ` (लिखित ${escapeHtml(writtenMax)} + मौखिक/प्रायोगिक ${escapeHtml(oralMax)})` : ""} • उत्तीर्णांक: ${escapeHtml(passingMarks)}</span>
+            ${examDate ? `<span>🗓️ दिनांक: <strong>${escapeHtml(examDate)}</strong></span>` : ""}
             <span>👨‍🎓 विद्यार्थी: <strong>${classStudents.length}</strong></span>
           `;
 
@@ -465,15 +538,28 @@
             const initMarksStr = existing && !existing.isAbsent && existing.marksObtained !== undefined && existing.marksObtained !== null
               ? String(existing.marksObtained)
               : "";
+            const initWrittenStr = existing && !existing.isAbsent
+              ? (existing.writtenMarksObtained !== undefined && existing.writtenMarksObtained !== null
+                ? String(existing.writtenMarksObtained)
+                : (isSplitMode && initMarksStr !== "" ? String(Math.min(writtenMax, Number(initMarksStr))) : ""))
+              : "";
+            const initOralStr = existing && !existing.isAbsent
+              ? (existing.oralMarksObtained !== undefined && existing.oralMarksObtained !== null
+                ? String(existing.oralMarksObtained)
+                : (isSplitMode && initMarksStr !== "" ? String(Math.max(0, Number(initMarksStr) - Math.min(writtenMax, Number(initMarksStr)))) : ""))
+              : "";
+
             draftMap.set(Number(stu.id), {
               student: stu,
               existingMark: existing,
               initMarksStr,
+              initWrittenStr,
+              initOralStr,
               initAbsent: Boolean(existing?.isAbsent),
-              initRemarks: String(existing?.remarks || ""),
               marksStr: initMarksStr,
+              writtenStr: initWrittenStr,
+              oralStr: initOralStr,
               isAbsent: Boolean(existing?.isAbsent),
-              remarks: String(existing?.remarks || ""),
               dirty: false
             });
           });
@@ -485,17 +571,21 @@
                   <tr>
                     <th style="width:54px;">रोल नं.</th>
                     <th>विद्यार्थी व पिता का नाम</th>
-                    <th style="width:128px;">प्राप्तांक (/${escapeHtml(maxMarks)})</th>
-                    <th style="width:74px;text-align:center;">अनुप. (AB)</th>
+                    ${isSplitMode
+                      ? `<th style="width:110px;">लिखित (/${escapeHtml(writtenMax)})</th>
+                         <th style="width:110px;">मौखिक (/${escapeHtml(oralMax)})</th>
+                         <th style="width:82px;text-align:center;">कुल (/${escapeHtml(maxMarks)})</th>`
+                      : `<th style="width:132px;">प्राप्तांक (/${escapeHtml(maxMarks)})</th>`
+                    }
+                    <th style="width:76px;text-align:center;">अनुप. (AB)</th>
                     <th style="width:72px;text-align:center;">ग्रेड</th>
-                    <th style="min-width:130px;">टिप्पणी</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${classStudents.map((stu, idx) => {
                     const sid = Number(stu.id);
                     const d = draftMap.get(sid);
-                    const numVal = d.marksStr !== "" ? Number(d.marksStr) : null;
+                    const numVal = !d.isAbsent && d.marksStr !== "" ? Number(d.marksStr) : null;
                     const grade = computeGrade(numVal, maxMarks, d.isAbsent);
                     const gradeCls = grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success");
                     return `
@@ -505,19 +595,51 @@
                           <strong>${escapeHtml(stu.fullName || `Student #${sid}`)}</strong>
                           ${stu.fatherName ? `<br><small style="color:var(--text-muted);">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}
                         </td>
-                        <td>
-                          <input
-                            type="number"
-                            class="vt-marks-input mark-num-input"
-                            data-sid="${sid}"
-                            min="0"
-                            max="${maxMarks}"
-                            step="0.5"
-                            placeholder="0-${maxMarks}"
-                            value="${escapeHtml(d.isAbsent ? "" : d.marksStr)}"
-                            ${d.isAbsent ? "disabled" : ""}
-                          />
-                        </td>
+                        ${isSplitMode ? `
+                          <td>
+                            <input
+                              type="number"
+                              class="vt-marks-input mark-written-input"
+                              data-sid="${sid}"
+                              min="0"
+                              max="${writtenMax}"
+                              step="0.5"
+                              placeholder="0-${writtenMax}"
+                              value="${escapeHtml(d.isAbsent ? "" : d.writtenStr)}"
+                              ${d.isAbsent ? "disabled" : ""}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="number"
+                              class="vt-marks-input mark-oral-input"
+                              data-sid="${sid}"
+                              min="0"
+                              max="${oralMax}"
+                              step="0.5"
+                              placeholder="0-${oralMax}"
+                              value="${escapeHtml(d.isAbsent ? "" : d.oralStr)}"
+                              ${d.isAbsent ? "disabled" : ""}
+                            />
+                          </td>
+                          <td style="text-align:center;font-weight:800;">
+                            <span class="mark-total-label" data-sid="${sid}">${d.isAbsent ? "AB" : (d.marksStr !== "" ? escapeHtml(d.marksStr) : "-")}</span>
+                          </td>
+                        ` : `
+                          <td>
+                            <input
+                              type="number"
+                              class="vt-marks-input mark-num-input"
+                              data-sid="${sid}"
+                              min="0"
+                              max="${maxMarks}"
+                              step="0.5"
+                              placeholder="0-${maxMarks}"
+                              value="${escapeHtml(d.isAbsent ? "" : d.marksStr)}"
+                              ${d.isAbsent ? "disabled" : ""}
+                            />
+                          </td>
+                        `}
                         <td style="text-align:center;">
                           <input
                             type="checkbox"
@@ -531,16 +653,6 @@
                         <td style="text-align:center;">
                           <span class="badge ${gradeCls} mark-grade-badge" data-sid="${sid}">${escapeHtml(grade)}</span>
                         </td>
-                        <td>
-                          <input
-                            type="text"
-                            class="mark-rem-input"
-                            data-sid="${sid}"
-                            placeholder="वैकल्पिक टिप्पणी"
-                            value="${escapeHtml(d.remarks)}"
-                            style="width:100%;min-width:110px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;"
-                          />
-                        </td>
                       </tr>
                     `;
                   }).join("")}
@@ -553,17 +665,36 @@
             const d = draftMap.get(sid);
             if (!d) return;
             const numInput = marksMount.querySelector(`.mark-num-input[data-sid="${sid}"]`);
+            const wInput = marksMount.querySelector(`.mark-written-input[data-sid="${sid}"]`);
+            const oInput = marksMount.querySelector(`.mark-oral-input[data-sid="${sid}"]`);
+            const totLbl = marksMount.querySelector(`.mark-total-label[data-sid="${sid}"]`);
             const badge = marksMount.querySelector(`.mark-grade-badge[data-sid="${sid}"]`);
 
-            d.dirty = (
-              String(d.marksStr).trim() !== String(d.initMarksStr).trim() ||
-              Boolean(d.isAbsent) !== Boolean(d.initAbsent) ||
-              String(d.remarks).trim() !== String(d.initRemarks).trim()
-            );
-
-            if (numInput) {
-              numInput.classList.toggle("changed", d.dirty);
+            if (isSplitMode && !d.isAbsent) {
+              if (d.writtenStr === "" && d.oralStr === "") {
+                d.marksStr = "";
+              } else {
+                const wVal = d.writtenStr !== "" ? Number(d.writtenStr) : 0;
+                const oVal = d.oralStr !== "" ? Number(d.oralStr) : 0;
+                d.marksStr = String(Number((wVal + oVal).toFixed(2)));
+              }
             }
+
+            d.dirty = isSplitMode
+              ? (
+                String(d.writtenStr).trim() !== String(d.initWrittenStr).trim() ||
+                String(d.oralStr).trim() !== String(d.initOralStr).trim() ||
+                Boolean(d.isAbsent) !== Boolean(d.initAbsent)
+              )
+              : (
+                String(d.marksStr).trim() !== String(d.initMarksStr).trim() ||
+                Boolean(d.isAbsent) !== Boolean(d.initAbsent)
+              );
+
+            if (numInput) numInput.classList.toggle("changed", d.dirty);
+            if (wInput) wInput.classList.toggle("changed", d.dirty);
+            if (oInput) oInput.classList.toggle("changed", d.dirty);
+            if (totLbl) totLbl.textContent = d.isAbsent ? "AB" : (d.marksStr !== "" ? d.marksStr : "-");
 
             const numVal = !d.isAbsent && d.marksStr !== "" ? Number(d.marksStr) : null;
             const grade = computeGrade(numVal, maxMarks, d.isAbsent);
@@ -574,22 +705,57 @@
             updateDirtySaveButton();
           };
 
-          marksMount.querySelectorAll(".mark-num-input").forEach((inp) => {
-            inp.addEventListener("input", () => {
-              const sid = Number(inp.getAttribute("data-sid"));
-              const d = draftMap.get(sid);
-              if (!d) return;
-              const raw = inp.value.trim();
-              if (raw !== "" && Number(raw) > maxMarks) {
-                inp.value = String(maxMarks);
-                showToast(`अधिकतम अंक ${maxMarks} से अधिक नहीं हो सकते।`);
-              } else if (raw !== "" && Number(raw) < 0) {
-                inp.value = "0";
-              }
-              d.marksStr = inp.value.trim();
-              recomputeRow(sid);
+          if (isSplitMode) {
+            marksMount.querySelectorAll(".mark-written-input").forEach((inp) => {
+              inp.addEventListener("input", () => {
+                const sid = Number(inp.getAttribute("data-sid"));
+                const d = draftMap.get(sid);
+                if (!d) return;
+                const raw = inp.value.trim();
+                if (raw !== "" && Number(raw) > writtenMax) {
+                  inp.value = String(writtenMax);
+                  showToast(`अधिकतम लिखित अंक ${writtenMax} से अधिक नहीं हो सकते।`);
+                } else if (raw !== "" && Number(raw) < 0) {
+                  inp.value = "0";
+                }
+                d.writtenStr = inp.value.trim();
+                recomputeRow(sid);
+              });
             });
-          });
+            marksMount.querySelectorAll(".mark-oral-input").forEach((inp) => {
+              inp.addEventListener("input", () => {
+                const sid = Number(inp.getAttribute("data-sid"));
+                const d = draftMap.get(sid);
+                if (!d) return;
+                const raw = inp.value.trim();
+                if (raw !== "" && Number(raw) > oralMax) {
+                  inp.value = String(oralMax);
+                  showToast(`अधिकतम मौखिक/प्रायोगिक अंक ${oralMax} से अधिक नहीं हो सकते।`);
+                } else if (raw !== "" && Number(raw) < 0) {
+                  inp.value = "0";
+                }
+                d.oralStr = inp.value.trim();
+                recomputeRow(sid);
+              });
+            });
+          } else {
+            marksMount.querySelectorAll(".mark-num-input").forEach((inp) => {
+              inp.addEventListener("input", () => {
+                const sid = Number(inp.getAttribute("data-sid"));
+                const d = draftMap.get(sid);
+                if (!d) return;
+                const raw = inp.value.trim();
+                if (raw !== "" && Number(raw) > maxMarks) {
+                  inp.value = String(maxMarks);
+                  showToast(`अधिकतम अंक ${maxMarks} से अधिक नहीं हो सकते।`);
+                } else if (raw !== "" && Number(raw) < 0) {
+                  inp.value = "0";
+                }
+                d.marksStr = inp.value.trim();
+                recomputeRow(sid);
+              });
+            });
+          }
 
           marksMount.querySelectorAll(".mark-ab-check").forEach((chk) => {
             chk.addEventListener("change", () => {
@@ -598,23 +764,21 @@
               if (!d) return;
               d.isAbsent = chk.checked;
               const numInput = marksMount.querySelector(`.mark-num-input[data-sid="${sid}"]`);
+              const wInput = marksMount.querySelector(`.mark-written-input[data-sid="${sid}"]`);
+              const oInput = marksMount.querySelector(`.mark-oral-input[data-sid="${sid}"]`);
               if (numInput) {
                 numInput.disabled = chk.checked;
-                if (chk.checked) {
-                  numInput.value = "";
-                  d.marksStr = "";
-                }
+                if (chk.checked) { numInput.value = ""; d.marksStr = ""; }
               }
-              recomputeRow(sid);
-            });
-          });
-
-          marksMount.querySelectorAll(".mark-rem-input").forEach((inp) => {
-            inp.addEventListener("input", () => {
-              const sid = Number(inp.getAttribute("data-sid"));
-              const d = draftMap.get(sid);
-              if (!d) return;
-              d.remarks = inp.value;
+              if (wInput) {
+                wInput.disabled = chk.checked;
+                if (chk.checked) { wInput.value = ""; d.writtenStr = ""; }
+              }
+              if (oInput) {
+                oInput.disabled = chk.checked;
+                if (chk.checked) { oInput.value = ""; d.oralStr = ""; }
+              }
+              if (chk.checked) d.marksStr = "";
               recomputeRow(sid);
             });
           });
@@ -720,7 +884,6 @@
                   <th>विषय</th>
                   <th>प्राप्तांक</th>
                   <th>ग्रेड</th>
-                  <th>टिप्पणी</th>
                 </tr>
               </thead>
               <tbody>
@@ -739,7 +902,6 @@
                       <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
                       <td>${marksTxt}</td>
                       <td><span class="badge badge-primary">${escapeHtml(m.grade || "-")}</span></td>
-                      <td>${escapeHtml(m.remarks || "-")}</td>
                     </tr>
                   `;
                 }).join("")}
@@ -775,19 +937,35 @@
         }
 
         const maxMarks = Number(activeExam.maxMarks || 100);
+        const writtenMax = Number(activeExam.writtenMarks || 0);
+        const oralMax = Number(activeExam.oralMarks || 0);
+        const isSplitMode = writtenMax > 0 && oralMax > 0;
         const passingMarks = Number(activeExam.passingMarks ?? activeExam.minPassingMarks ?? Math.round(maxMarks * 0.33));
 
         // Validate all dirty inputs
         for (const { d } of dirtyEntries) {
           if (!d.isAbsent) {
-            if (d.marksStr === "" || !Number.isFinite(Number(d.marksStr))) {
-              showToast(`${d.student.fullName} के लिए मान्य अंक दर्ज करें या अनुपस्थित (AB) चुनें।`);
-              return;
-            }
-            const val = Number(d.marksStr);
-            if (val < 0 || val > maxMarks) {
-              showToast(`${d.student.fullName} के अंक 0 से ${maxMarks} के बीच होने चाहिए।`);
-              return;
+            if (isSplitMode) {
+              const wVal = d.writtenStr === "" ? 0 : Number(d.writtenStr);
+              const oVal = d.oralStr === "" ? 0 : Number(d.oralStr);
+              if ((d.writtenStr === "" && d.oralStr === "") || !Number.isFinite(wVal) || !Number.isFinite(oVal)) {
+                showToast(`${d.student.fullName} के लिए मान्य लिखित/मौखिक अंक दर्ज करें या अनुपस्थित (AB) चुनें।`);
+                return;
+              }
+              if (wVal < 0 || wVal > writtenMax || oVal < 0 || oVal > oralMax) {
+                showToast(`${d.student.fullName}: लिखित 0-${writtenMax} व मौखिक 0-${oralMax} के बीच होने चाहिए।`);
+                return;
+              }
+            } else {
+              if (d.marksStr === "" || !Number.isFinite(Number(d.marksStr))) {
+                showToast(`${d.student.fullName} के लिए मान्य अंक दर्ज करें या अनुपस्थित (AB) चुनें।`);
+                return;
+              }
+              const val = Number(d.marksStr);
+              if (val < 0 || val > maxMarks) {
+                showToast(`${d.student.fullName} के अंक 0 से ${maxMarks} के बीच होने चाहिए।`);
+                return;
+              }
             }
           }
         }
@@ -797,7 +975,9 @@
         try {
           let savedCount = 0;
           for (const { sid, d } of dirtyEntries) {
-            const marksObtained = d.isAbsent ? 0 : Number(d.marksStr);
+            const writtenMarksObtained = d.isAbsent ? 0 : (isSplitMode ? Number(d.writtenStr || 0) : Number(d.marksStr || 0));
+            const oralMarksObtained = d.isAbsent ? 0 : (isSplitMode ? Number(d.oralStr || 0) : 0);
+            const marksObtained = d.isAbsent ? 0 : (isSplitMode ? Number((writtenMarksObtained + oralMarksObtained).toFixed(2)) : Number(d.marksStr));
             const grade = computeGrade(marksObtained, maxMarks, d.isAbsent);
             const markId = d.existingMark?.id
               ? Number(d.existingMark.id)
@@ -809,13 +989,13 @@
               studentId: sid,
               subjectId: subId,
               marksObtained,
-              writtenMarksObtained: marksObtained,
-              oralMarksObtained: 0,
+              writtenMarksObtained,
+              oralMarksObtained,
               maxMarks,
               passingMarks,
               grade,
               isAbsent: Boolean(d.isAbsent),
-              remarks: String(d.remarks || "").trim()
+              remarks: String(d.existingMark?.remarks || "")
             });
 
             const idx = marksList.findIndex((m) => Number(m.id) === markId);
@@ -874,7 +1054,6 @@
                   <th class="center">पूर्णांक</th>
                   <th class="center">प्राप्तांक</th>
                   <th class="center">ग्रेड</th>
-                  <th>टिप्पणी</th>
                 </tr>
               </thead>
               <tbody>
@@ -892,7 +1071,6 @@
                       <td class="center">${escapeHtml(mx)}</td>
                       <td class="center">${m.isAbsent ? `<span class="badge-ab">AB</span>` : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong>`}</td>
                       <td class="center"><strong>${escapeHtml(m.grade || "-")}</strong></td>
-                      <td>${escapeHtml(m.remarks || "")}</td>
                     </tr>
                   `;
                 }).join("")}
@@ -924,13 +1102,17 @@
           const maxMarks = Number(activeExam?.maxMarks || 100);
           const passingMarks = Number(activeExam?.passingMarks ?? activeExam?.minPassingMarks ?? Math.round(maxMarks * 0.33));
 
+          const writtenMax = Number(activeExam?.writtenMarks || 0);
+          const oralMax = Number(activeExam?.oralMarks || 0);
+          const isSplitMode = writtenMax > 0 && oralMax > 0;
           let appeared = 0, passed = 0, absent = 0;
           const rowsHtml = classStudents.map((stu, idx) => {
             const d = draftMap.get(Number(stu.id));
             const existing = d ? null : findExistingMark(stu.id, activeExam, examName, subId);
             const isAb = d ? d.isAbsent : Boolean(existing?.isAbsent);
             const valStr = d ? d.marksStr : (existing && !existing.isAbsent && existing.marksObtained != null ? String(existing.marksObtained) : "");
-            const rem = d ? d.remarks : String(existing?.remarks || "");
+            const wStr = d ? d.writtenStr : (existing && !existing.isAbsent && existing.writtenMarksObtained != null ? String(existing.writtenMarksObtained) : "");
+            const oStr = d ? d.oralStr : (existing && !existing.isAbsent && existing.oralMarksObtained != null ? String(existing.oralMarksObtained) : "");
             const valNum = !isAb && valStr !== "" ? Number(valStr) : null;
             const gr = computeGrade(valNum, maxMarks, isAb);
 
@@ -955,10 +1137,10 @@
                 <td><strong>${escapeHtml(stu.fullName || "-")}</strong></td>
                 <td>${escapeHtml(stu.fatherName || "-")}</td>
                 <td class="center">${escapeHtml(maxMarks)}</td>
+                ${isSplitMode ? `<td class="center">${isAb ? "-" : escapeHtml(wStr)}</td><td class="center">${isAb ? "-" : escapeHtml(oStr)}</td>` : ""}
                 <td class="center"><strong>${isAb ? "AB" : (valStr !== "" ? escapeHtml(valStr) : "")}</strong></td>
                 <td class="center"><strong>${escapeHtml(gr)}</strong></td>
                 <td class="center">${statusHtml}</td>
-                <td>${escapeHtml(rem)}</td>
               </tr>
             `;
           }).join("");
@@ -972,10 +1154,10 @@
                   <th>विद्यार्थी का नाम</th>
                   <th>पिता का नाम</th>
                   <th class="center" style="width:54px;">पूर्णांक</th>
+                  ${isSplitMode ? `<th class="center" style="width:54px;">लिखित</th><th class="center" style="width:54px;">मौखिक</th>` : ""}
                   <th class="center" style="width:66px;">प्राप्तांक</th>
                   <th class="center" style="width:46px;">ग्रेड</th>
-                  <th class="center" style="width:76px;">परिणाम</th>
-                  <th>टिप्पणी</th>
+                  <th class="center" style="width:82px;">परिणाम</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
@@ -1103,7 +1285,6 @@
                 <th>विषय</th>
                 <th class="center">प्राप्तांक</th>
                 <th class="center">ग्रेड</th>
-                <th>टिप्पणी</th>
               </tr>
             </thead>
             <tbody>
@@ -1119,7 +1300,6 @@
                     <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
                     <td class="center">${m.isAbsent ? `<span class="badge-ab">AB</span>` : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(mx)}`}</td>
                     <td class="center"><strong>${escapeHtml(m.grade || "-")}</strong></td>
-                    <td>${escapeHtml(m.remarks || "")}</td>
                   </tr>
                 `;
               }).join("")}
@@ -1149,12 +1329,15 @@
       // ==================== DATA LOADER ====================
       const loadExams = async (force = false) => {
         try {
-          const [classes, students, subjects, exams, marks, teachers, periods, assignments] = await Promise.all([
+          const [classes, students, subjects, rawExams, rawExamDefs, rawExamTimeTables, rawMarks, teachers, periods, assignments] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
-            fetchSchoolEntity(session, "exams", force).catch(() => []),
-            fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
+            // Always load fresh exams/definitions/time_tables/marks so Web mirrors Android's exact active session setup
+            fetchSchoolEntity(session, "exams", true).catch(() => []),
+            fetchSchoolEntity(session, "exam_definitions", true).catch(() => []),
+            fetchSchoolEntity(session, "exam_time_tables", true).catch(() => []),
+            fetchSchoolEntity(session, "exam_marks", true).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
@@ -1189,8 +1372,12 @@
 
           studentsList = students;
           subjectsList = subjects;
-          examsList = exams;
-          marksList = marks;
+          // Strictly filter exams, definitions, timetables & marks to the active session (exact Android parity)
+          examDefinitionsList = (Array.isArray(rawExamDefs) ? rawExamDefs : []).filter(belongsToActiveSession);
+          examTimeTablesList = (Array.isArray(rawExamTimeTables) ? rawExamTimeTables : []).filter(belongsToActiveSession);
+          examsList = (Array.isArray(rawExams) ? rawExams : []).filter(belongsToActiveSession);
+          const validActiveExamIds = new Set(examsList.map((e) => Number(e.id)));
+          marksList = (Array.isArray(rawMarks) ? rawMarks : []).filter((m) => validActiveExamIds.has(Number(m.examId)));
 
           const params = new URLSearchParams(window.location.search);
           const initClassId = params.get("classId") || classSel.value || "";
