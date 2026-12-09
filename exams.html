@@ -168,7 +168,7 @@
             fetchSchoolEntity(session, "exams", force).catch(() => []),
             fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table_periods", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
           ]);
           const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
