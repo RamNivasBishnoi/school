@@ -264,13 +264,100 @@ tr:last-child td { border-bottom: none; }
   text-align: center;
 }
 
+.vt-print-only-header,
+.vt-print-only-footer {
+  display: none;
+}
+
+.vt-map-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 11px;
+  background: var(--primary-soft);
+  border: 1px solid #bfdbfe;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+.vt-crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid #93c5fd;
+  background: #ffffff;
+  color: var(--primary-dark);
+  font-weight: 800;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.vt-crumb-btn:hover { background: #dbeafe; }
+.vt-crumb-current {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 12.5px;
+}
+.vt-marks-input {
+  width: 78px !important;
+  min-height: 38px !important;
+  padding: 6px 8px !important;
+  text-align: center;
+  font-weight: 800;
+  font-size: 14px !important;
+}
+.vt-marks-input.changed {
+  border-color: #d97706 !important;
+  background: #fffbeb !important;
+}
+
 @media print {
-  .app-header, .bottom-nav, .nav-drawer, .drawer-backdrop, .no-print, .app-only-box, .modal-overlay { display: none !important; }
-  body { background: #ffffff; }
+  @page { margin: 11mm 10mm 16mm 10mm; }
+  .app-header, .bottom-nav, .nav-drawer, .drawer-backdrop, .no-print, .app-only-box, .modal-overlay, .vt-tabs, .toast { display: none !important; }
+  body { background: #ffffff; color: #0f172a; padding-bottom: 24px; }
   .page-container { max-width: 100%; padding: 0; }
-  .card { box-shadow: none; border: none; padding: 0; }
-  table { font-size: 11px; }
-  th, td { padding: 5px 6px; border: 1px solid #111827; }
+  .card { box-shadow: none; border: none; padding: 0; margin: 0 0 8px 0; }
+  table { font-size: 11px; border-collapse: collapse; width: 100%; }
+  th, td { padding: 5px 6px; border: 1px solid #1e293b; color: #0f172a; }
+  th { background: #dbeafe !important; color: #0f2f5c !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .vt-print-only-header {
+    display: block !important;
+    border: 2px solid #1a4d8f;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    background: #f0f6ff !important;
+    text-align: center;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .vt-p-school { font-size: 17px; font-weight: 800; color: #0f2f5c; }
+  .vt-p-sub { font-size: 11px; color: #334155; font-weight: 600; margin-top: 2px; }
+  .vt-p-meta { font-size: 11px; color: #0f172a; margin-top: 4px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  .vt-print-only-footer {
+    display: flex !important;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1.5px solid #1a4d8f;
+    background: #ffffff;
+    padding: 4px 6px 2px 6px;
+    font-size: 10px;
+    color: #0f2f5c;
+  }
+  .vt-pf-left { font-weight: 800; }
+  .vt-pf-right { font-weight: 700; color: #1a4d8f; }
 }
 
 /* Segmented Tabs, Filter/Expiry Chips & Live Notification UI */
