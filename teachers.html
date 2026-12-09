@@ -150,7 +150,7 @@
       </form>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline btn-sm" id="cancelModalBtn">रद्द करें</button>
-        <button type="submit" form="teacherForm" class="btn btn-primary btn-sm" id="saveTeacherBtn">💾 Firebase में सहेजें</button>
+        <button type="submit" form="teacherForm" class="btn btn-primary btn-sm" id="saveTeacherBtn">💾 सहेजें</button>
       </div>
     </div>
   </div>
@@ -378,13 +378,13 @@
 
           closeModal();
           renderTable();
-          showToast(isEdit ? "अध्यापक विवरण अपडेट हो गया ✓" : "नया अध्यापक Firebase में जुड़ गया ✓");
+          showToast(isEdit ? "अध्यापक विवरण अपडेट हो गया ✓" : "नया अध्यापक जुड़ गया ✓");
         } catch (err) {
           errBox.textContent = err.message || "सहेजने में त्रुटि आई।";
           errBox.style.display = "block";
         } finally {
           saveBtn.disabled = false;
-          saveBtn.textContent = "💾 Firebase में सहेजें";
+          saveBtn.textContent = "💾 सहेजें";
         }
       });
 
