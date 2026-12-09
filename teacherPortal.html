@@ -15,7 +15,10 @@
     <section class="card">
       <div class="card-title">
         <span id="teacherHeader">👩‍🏫 अध्यापक पोर्टल</span>
-        <span class="badge badge-primary">TEACHER</span>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-soft btn-sm" id="editOwnProfileBtn" style="display:none;">✏️ मेरी प्रोफाइल एडिट करें</button>
+          <span class="badge badge-primary">TEACHER</span>
+        </div>
       </div>
       <div id="teacherProfileBox" style="font-size:13.5px;color:var(--text-muted);">अध्यापक प्रोफाइल लोड हो रही है...</div>
     </section>
@@ -116,17 +119,143 @@
     <div id="appOnlyMount"></div>
   </main>
 
+  <!-- Teacher Own Profile Self-Edit Modal (Strict Android updateOwnTeacherProfile allowlist parity) -->
+  <div class="modal-overlay" id="ownProfileModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>✏️ मेरी प्रोफाइल संपादित करें</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeOwnProfileX">✕</button>
+      </div>
+      <form id="ownProfileForm" class="modal-body">
+        <div class="alert-box alert-info" style="font-size:12px;margin-bottom:10px;">
+          कर्मचारी कोड, मोबाइल नंबर, वेतन व आवंटित विषय कार्यालय द्वारा नियंत्रित हैं। नीचे दिए गए व्यक्तिगत व शैक्षणिक विवरण आप स्वयं अपडेट कर सकते हैं।
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="tpFullName">पूरा नाम *</label>
+            <input type="text" id="tpFullName" required />
+          </div>
+          <div class="form-group">
+            <label for="tpFatherName">पिता का नाम</label>
+            <input type="text" id="tpFatherName" />
+          </div>
+          <div class="form-group">
+            <label for="tpDob">जन्म तिथि (DD/MM/YYYY)</label>
+            <input type="text" id="tpDob" placeholder="DD/MM/YYYY" />
+          </div>
+          <div class="form-group">
+            <label for="tpGender">लिंग (Gender)</label>
+            <select id="tpGender">
+              <option value="Male">Male (पुरुष)</option>
+              <option value="Female">Female (महिला)</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tpCategory">वर्ग (Category)</label>
+            <select id="tpCategory">
+              <option value="General">General</option>
+              <option value="OBC">OBC</option>
+              <option value="SC">SC</option>
+              <option value="ST">ST</option>
+              <option value="EWS">EWS</option>
+              <option value="MBC">MBC</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tpCaste">जाति (Caste)</label>
+            <input type="text" id="tpCaste" />
+          </div>
+          <div class="form-group">
+            <label for="tpReligion">धर्म (Religion)</label>
+            <input type="text" id="tpReligion" />
+          </div>
+          <div class="form-group">
+            <label for="tpMarital">वैवाहिक स्थिति</label>
+            <select id="tpMarital">
+              <option value="Unmarried">अविवाहित (Unmarried)</option>
+              <option value="Married">विवाहित (Married)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tpHusbandName">पति का नाम</label>
+            <input type="text" id="tpHusbandName" />
+          </div>
+          <div class="form-group">
+            <label for="tpWifeName">पत्नी का नाम</label>
+            <input type="text" id="tpWifeName" />
+          </div>
+          <div class="form-group">
+            <label for="tpChildren">संतान संख्या</label>
+            <input type="number" id="tpChildren" min="0" max="20" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="tpNatCode">National Teacher Code</label>
+            <input type="text" id="tpNatCode" />
+          </div>
+          <div class="form-group">
+            <label for="tpServiceJoin">सेवा में प्रथम कार्यग्रहण तिथि</label>
+            <input type="text" id="tpServiceJoin" placeholder="DD/MM/YYYY" />
+          </div>
+          <div class="form-group">
+            <label for="tpSchoolJoin">विद्यालय में कार्यग्रहण तिथि</label>
+            <input type="text" id="tpSchoolJoin" placeholder="DD/MM/YYYY" />
+          </div>
+          <div class="form-group">
+            <label for="tpExpYears">शिक्षण अनुभव (वर्ष)</label>
+            <input type="text" id="tpExpYears" placeholder="उदा. 5" />
+          </div>
+          <div class="form-group">
+            <label for="tpQual10">10वीं योग्यता</label>
+            <input type="text" id="tpQual10" />
+          </div>
+          <div class="form-group">
+            <label for="tpQual12">12वीं योग्यता</label>
+            <input type="text" id="tpQual12" />
+          </div>
+          <div class="form-group">
+            <label for="tpQualGrad">स्नातक (Graduation)</label>
+            <input type="text" id="tpQualGrad" />
+          </div>
+          <div class="form-group">
+            <label for="tpQualPg">स्नातकोत्तर (Post Graduation)</label>
+            <input type="text" id="tpQualPg" />
+          </div>
+          <div class="form-group">
+            <label for="tpQualOther">अन्य योग्यता (B.Ed / BSTC आदि)</label>
+            <input type="text" id="tpQualOther" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="tpAddress">पता (Address)</label>
+            <input type="text" id="tpAddress" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label>शिक्षण कक्षाएं (नई कक्षा जोड़ सकते हैं, पहले से जुड़ी कक्षा हटाई नहीं जा सकती)</label>
+            <div id="tpClassesChecklist" style="display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;"></div>
+          </div>
+        </div>
+        <div id="ownProfileErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
+      </form>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="cancelOwnProfileBtn">रद्द करें</button>
+        <button type="submit" form="ownProfileForm" class="btn btn-primary btn-sm" id="saveOwnProfileBtn">💾 सहेजें</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      saveSchoolEntityItem,
       fetchTeacherLiveNotifications,
       filterActiveNotificationsForTeacher,
       markTeacherNotificationSeen,
       formatNotifDateTime,
       getNotifCategoryMeta,
       renderAppOnlyNoticeBox,
+      showToast,
       escapeHtml,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
@@ -164,6 +293,150 @@
         "बायोमेट्रिक / GPS आधारित स्वयं की अध्यापक उपस्थिति केवल Android App से लगती है।"
       ]);
 
+      let activeTeacherRecord = null;
+      let allClassesCache = [];
+      const ownModal = document.getElementById("ownProfileModal");
+      const ownForm = document.getElementById("ownProfileForm");
+      const ownErrBox = document.getElementById("ownProfileErrBox");
+      const saveOwnBtn = document.getElementById("saveOwnProfileBtn");
+      const editOwnBtn = document.getElementById("editOwnProfileBtn");
+
+      const closeOwnModal = () => ownModal.classList.remove("open");
+      document.getElementById("closeOwnProfileX").addEventListener("click", closeOwnModal);
+      document.getElementById("cancelOwnProfileBtn").addEventListener("click", closeOwnModal);
+
+      const parseExistingClassIds = (t) => {
+        const set = new Set();
+        String(t?.teachingClassIds || "").split(",").map((s) => Number(s.trim())).filter((n) => n > 0).forEach((n) => set.add(n));
+        if (set.size === 0 && t?.teachingClasses) {
+          const names = String(t.teachingClasses).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+          allClassesCache.forEach((c) => {
+            const label = `${c.className || ""}${c.section ? ` (${c.section})` : ""}`.trim().toLowerCase();
+            if (names.includes(String(c.className || "").trim().toLowerCase()) || names.includes(label)) {
+              set.add(Number(c.id));
+            }
+          });
+        }
+        return set;
+      };
+
+      const openOwnProfileModal = () => {
+        if (!activeTeacherRecord || session.role !== "TEACHER") return;
+        const t = activeTeacherRecord;
+        ownErrBox.style.display = "none";
+        document.getElementById("tpFullName").value = t.fullName || t.name || "";
+        document.getElementById("tpFatherName").value = t.fatherName || "";
+        document.getElementById("tpDob").value = t.dob || "";
+        document.getElementById("tpGender").value = ["Male", "Female", "Other"].includes(t.gender) ? t.gender : "Male";
+        document.getElementById("tpCategory").value = t.category || "General";
+        document.getElementById("tpCaste").value = t.caste || "";
+        document.getElementById("tpReligion").value = t.religion || "Hindu";
+        document.getElementById("tpMarital").value = String(t.maritalStatus || "").toLowerCase() === "married" ? "Married" : "Unmarried";
+        document.getElementById("tpHusbandName").value = t.husbandName || "";
+        document.getElementById("tpWifeName").value = t.wifeName || "";
+        document.getElementById("tpChildren").value = String(Number(t.childrenCount || 0));
+        document.getElementById("tpNatCode").value = t.nationalTeacherCode || "";
+        document.getElementById("tpServiceJoin").value = t.serviceJoiningDate || "";
+        document.getElementById("tpSchoolJoin").value = t.schoolJoiningDate || t.joiningDate || "";
+        document.getElementById("tpExpYears").value = String(t.experienceYears ?? "");
+        document.getElementById("tpQual10").value = t.qual10th || "";
+        document.getElementById("tpQual12").value = t.qual12th || "";
+        document.getElementById("tpQualGrad").value = t.qualGraduation || "";
+        document.getElementById("tpQualPg").value = t.qualPostGraduation || "";
+        document.getElementById("tpQualOther").value = t.qualOther || t.qualification || "";
+        document.getElementById("tpAddress").value = t.address || "";
+
+        const lockedIds = parseExistingClassIds(t);
+        const sortedCls = [...allClassesCache].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+        const listEl = document.getElementById("tpClassesChecklist");
+        listEl.innerHTML = sortedCls.length === 0
+          ? `<span style="font-size:12px;color:var(--text-muted);">कोई कक्षा उपलब्ध नहीं</span>`
+          : sortedCls.map((c) => {
+              const cid = Number(c.id);
+              const isLocked = lockedIds.has(cid);
+              const label = `${c.className || `Class ${cid}`}${c.section ? ` (${c.section})` : ""}`;
+              return `
+                <label style="display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:8px;border:1px solid ${isLocked ? "var(--primary)" : "var(--border)"};background:${isLocked ? "#eff6ff" : "#ffffff"};font-size:12px;font-weight:700;cursor:${isLocked ? "not-allowed" : "pointer"};">
+                  <input type="checkbox" class="tp-cls-chk" value="${cid}" data-name="${escapeHtml(label)}" ${isLocked ? "checked disabled" : ""} />
+                  <span>${escapeHtml(label)}${isLocked ? " 🔒" : ""}</span>
+                </label>
+              `;
+            }).join("");
+
+        ownModal.classList.add("open");
+      };
+
+      editOwnBtn.addEventListener("click", openOwnProfileModal);
+
+      ownForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!activeTeacherRecord || session.role !== "TEACHER") return;
+        ownErrBox.style.display = "none";
+        const cleanName = document.getElementById("tpFullName").value.trim();
+        if (!cleanName) {
+          ownErrBox.textContent = "कृपया अपना पूरा नाम दर्ज करें।";
+          ownErrBox.style.display = "block";
+          return;
+        }
+        saveOwnBtn.disabled = true;
+        saveOwnBtn.textContent = "सहेजा जा रहा है...";
+        try {
+          const existing = activeTeacherRecord;
+          const lockedIds = parseExistingClassIds(existing);
+          const mergedIds = new Set(lockedIds);
+          document.querySelectorAll(".tp-cls-chk:checked").forEach((chk) => {
+            const v = Number(chk.value || 0);
+            if (v > 0) mergedIds.add(v);
+          });
+          const sortedMergedIds = Array.from(mergedIds).sort((a, b) => a - b);
+          const clsLabelMap = new Map(allClassesCache.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+          const mergedNames = sortedMergedIds.map((id) => clsLabelMap.get(id)).filter(Boolean);
+
+          // Strict Android updateOwnTeacherProfile allowlist: preserve ALL locked fields verbatim!
+          const payload = {
+            ...existing,
+            id: Number(existing.id),
+            fullName: cleanName,
+            fatherName: document.getElementById("tpFatherName").value.trim(),
+            dob: document.getElementById("tpDob").value.trim(),
+            gender: document.getElementById("tpGender").value || existing.gender || "Male",
+            category: document.getElementById("tpCategory").value || existing.category || "General",
+            caste: document.getElementById("tpCaste").value.trim(),
+            religion: document.getElementById("tpReligion").value.trim() || "Hindu",
+            maritalStatus: document.getElementById("tpMarital").value || "Unmarried",
+            husbandName: document.getElementById("tpHusbandName").value.trim(),
+            wifeName: document.getElementById("tpWifeName").value.trim(),
+            childrenCount: Math.max(0, Number(document.getElementById("tpChildren").value || 0)),
+            nationalTeacherCode: document.getElementById("tpNatCode").value.trim(),
+            serviceJoiningDate: document.getElementById("tpServiceJoin").value.trim(),
+            schoolJoiningDate: document.getElementById("tpSchoolJoin").value.trim(),
+            experienceYears: document.getElementById("tpExpYears").value.trim(),
+            teachingClassIds: sortedMergedIds.join(","),
+            teachingClasses: mergedNames.length > 0 ? mergedNames.join(", ") : (existing.teachingClasses || ""),
+            qual10th: document.getElementById("tpQual10").value.trim(),
+            qual12th: document.getElementById("tpQual12").value.trim(),
+            qualGraduation: document.getElementById("tpQualGrad").value.trim(),
+            qualPostGraduation: document.getElementById("tpQualPg").value.trim(),
+            qualOther: document.getElementById("tpQualOther").value.trim(),
+            address: document.getElementById("tpAddress").value.trim(),
+            updatedAt: Date.now()
+          };
+          delete payload._fbKey;
+
+          await saveSchoolEntityItem(session, "teachers", Number(existing.id), payload);
+          activeTeacherRecord = payload;
+          closeOwnModal();
+          showToast("आपकी प्रोफाइल अपडेट हो गई ✓");
+          await loadPortal(true);
+        } catch (err) {
+          ownErrBox.textContent = err.message || "प्रोफाइल सहेजने में त्रुटि आई।";
+          ownErrBox.style.display = "block";
+        } finally {
+          saveOwnBtn.disabled = false;
+          saveOwnBtn.textContent = "💾 सहेजें";
+        }
+      });
+
       const loadPortal = async (force = false) => {
         try {
           const [
@@ -173,7 +446,7 @@
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
-            fetchSchoolEntity(session, "time_table_periods", force).catch(() => []),
+            fetchSchoolEntity(session, "time_table", force).catch(() => []),
             fetchSchoolEntity(session, "salary_payments", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "attendance", force).catch(() => []),
@@ -183,6 +456,7 @@
             fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
             fetchTeacherLiveNotifications(session, force).catch(() => [])
           ]);
+          allClassesCache = classes;
 
           const cleanMob = (v) => String(v || "").replace(/\D/g, "").slice(-10);
           const myTeacher =
@@ -190,6 +464,8 @@
             teachers.find((t) => cleanMob(t.mobileNumber || t.phone) && cleanMob(t.mobileNumber || t.phone) === cleanMob(session.mobileNumber || session.username)) ||
             teachers.find((t) => String(t.fullName || t.name || "").trim().toLowerCase() === String(session.displayName || "").trim().toLowerCase()) ||
             null;
+          activeTeacherRecord = myTeacher;
+          editOwnBtn.style.display = (myTeacher && session.role === "TEACHER") ? "" : "none";
 
           if (myTeacher) {
             document.getElementById("teacherHeader").textContent = `👩‍🏫 ${myTeacher.fullName || myTeacher.name || session.displayName}`;
@@ -198,6 +474,7 @@
               <strong>विषय:</strong> ${escapeHtml(myTeacher.teachingSubjects || "-")}</div>
               <div style="margin-top:4px;"><strong>मोबाइल:</strong> ${escapeHtml(myTeacher.mobileNumber || myTeacher.phone || "-")} &nbsp;|&nbsp;
               <strong>मूल वेतन:</strong> ₹${Number(myTeacher.baseSalary || 0).toLocaleString("en-IN")}</div>
+              ${myTeacher.address ? `<div style="margin-top:4px;"><strong>पता:</strong> ${escapeHtml(myTeacher.address)}</div>` : ""}
             `;
           } else {
             document.getElementById("teacherHeader").textContent = `👩‍🏫 ${session.displayName}`;
@@ -471,7 +748,7 @@
           const todayMyPeriods = myPeriods
             .filter((p) => {
               const d = String(p.dayOfWeek || "").trim().toLowerCase();
-              return d === todayEng.toLowerCase() || d === "all" || d === "daily" || d === todayEng.slice(0, 3).toLowerCase();
+              return !d || d === todayEng.toLowerCase() || d === "all" || d === "daily" || d === "everyday" || d === todayEng.slice(0, 3).toLowerCase() || d.includes(todayEng.toLowerCase());
             })
             .sort((a, b) => Number(a.periodNumber || 0) - Number(b.periodNumber || 0));
 
