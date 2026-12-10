@@ -468,6 +468,43 @@ export function saveWebSession(sessionObj, remember = true) {
   }
 }
 
+export function parseAdminMobileNumbers(raw) {
+  if (!raw) return [];
+  const seen = new Set();
+  const out = [];
+  String(raw)
+    .split(/[,;\n]+/)
+    .map((s) => normalizeMobile10(s))
+    .filter((m) => m.length === 10)
+    .forEach((m) => {
+      if (!seen.has(m) && out.length < 4) {
+        seen.add(m);
+        out.push(m);
+      }
+    });
+  return out;
+}
+
+export function formatAdminMobileNumbersCsv(list) {
+  const arr = Array.isArray(list) ? list : parseAdminMobileNumbers(list);
+  const seen = new Set();
+  const out = [];
+  arr.forEach((item) => {
+    const m = normalizeMobile10(item);
+    if (m.length === 10 && !seen.has(m) && out.length < 4) {
+      seen.add(m);
+      out.push(m);
+    }
+  });
+  return out.join(",");
+}
+
+export function isMobileInAdminList(mobile, adminMobilesCsv) {
+  const m10 = normalizeMobile10(mobile);
+  if (m10.length !== 10) return false;
+  return parseAdminMobileNumbers(adminMobilesCsv).includes(m10);
+}
+
 export function isWebAdminRole(role, username = "") {
   const r = String(role || "").trim().toUpperCase();
   const u = String(username || "").trim().toLowerCase();
@@ -524,7 +561,9 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
 
     const decUser = String(dec.username || "").trim().toLowerCase();
     const decUserMob10 = normalizeMobile10(dec.username || "");
-    const decMob10 = normalizeMobile10(dec.mobileNumber || dec.phone || dec.mobile || dec.contactNumber || "");
+    const decCredMobileRaw = dec.mobileNumber || dec.phone || dec.mobile || dec.contactNumber || "";
+    dec._credMobileNumber = decCredMobileRaw;
+    const decMob10 = normalizeMobile10(decCredMobileRaw);
 
     const isDirectMatch = decUser === inputLower || (inputMob10.length === 10 && decUserMob10 === inputMob10);
     const isMobileMatch = inputMob10.length === 10 && decMob10 === inputMob10;
@@ -617,10 +656,55 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
     throw new Error("पासवर्ड गलत है। कृपया पुनः प्रयास करें।");
   }
   const directPassMatches = passMatches.filter((c) => c.isDirect);
+  let userRec = null;
   if (passMatches.length > 1 && directPassMatches.length !== 1) {
-    throw new Error("इस मोबाइल नंबर पर एक से अधिक खाते एक ही पासवर्ड के साथ हैं। कृपया अपने User ID से लॉगिन करें।");
+    // Support same mobile linked to Teacher/User profiles across multiple distinct schools:
+    // Show School Selection dropdown so user can choose their school and log in!
+    const codeToUserMap = new Map();
+    let hasSameSchoolConflict = false;
+    for (const entry of passMatches) {
+      const rec = entry.rec;
+      if (isWebAdminRole(rec.role, rec.username)) continue;
+      if (rec.isLoginEnabled === false || String(rec.status || "ACTIVE").toUpperCase() === "INACTIVE") continue;
+      const recCodes = String(rec.schoolCodeNumber || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (recCodes.length === 0) {
+        hasSameSchoolConflict = true;
+        continue;
+      }
+      for (const sc of recCodes) {
+        if (codeToUserMap.has(sc)) {
+          hasSameSchoolConflict = true;
+        } else {
+          codeToUserMap.set(sc, rec);
+        }
+      }
+    }
+
+    const prefClean = String(preferredSchoolCode || "").trim();
+    if (prefClean && codeToUserMap.has(prefClean)) {
+      userRec = codeToUserMap.get(prefClean);
+    } else if (!hasSameSchoolConflict && codeToUserMap.size > 1) {
+      const choices = [];
+      for (const c of codeToUserMap.keys()) {
+        try {
+          const safeC = c.replace(/[.#$\[\]\/]/g, "_");
+          const m = await rtdbGet(PRIMARY_RTDB_URL, `SCHOOLS/${safeC}`);
+          choices.push({ code: c, schoolName: m?.schoolName || `School ${c}`, nodeName: m?.nodeName || "School_Data" });
+        } catch (_) {
+          choices.push({ code: c, schoolName: `School ${c}`, nodeName: "School_Data" });
+        }
+      }
+      const firstRec = codeToUserMap.values().next().value;
+      return { needsSchoolSelection: true, choices, userRec: firstRec };
+    } else {
+      throw new Error("इस मोबाइल नंबर पर एक से अधिक खाते एक ही पासवर्ड के साथ हैं। कृपया अपने User ID से लॉगिन करें।");
+    }
+  } else {
+    userRec = (directPassMatches.length === 1 ? directPassMatches[0] : passMatches[0]).rec;
   }
-  const userRec = (directPassMatches.length === 1 ? directPassMatches[0] : passMatches[0]).rec;
 
   if (isWebAdminRole(userRec.role, userRec.username)) {
     throw new Error("यूज़र नहीं मिला (No user found)। कृपया सही यूज़रनेम या मोबाइल नंबर जांचें।");
@@ -711,15 +795,28 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
     } catch (_) {}
   }
 
+  const adminMobileNumbers = formatAdminMobileNumbersCsv(
+    parseAdminMobileNumbers(schoolInfo?.adminMobileNumbers || schoolMeta?.adminMobileNumbers || "")
+  );
+  const credMobileForAdminCheck =
+    userRec._credMobileNumber !== undefined ? userRec._credMobileNumber : (userRec.mobileNumber || "");
+  const isTeacherAdminEligible =
+    roleNorm === "TEACHER" && isMobileInAdminList(credMobileForAdminCheck, adminMobileNumbers);
+
   const fbUser = auth.currentUser;
   const sessionObj = {
     firebaseEmail: fbUser?.email || "",
     username: userRec.username,
+    baseRole: roleNorm,
     role: roleNorm,
     rawRole: userRec.role || roleNorm,
     teacherId: resolvedTeacherId,
     displayName: resolvedDisplayName,
     mobileNumber: userRec.mobileNumber || "",
+    userProfileMobile: credMobileForAdminCheck || "",
+    adminMobileNumbers,
+    isTeacherAdminEligible,
+    isAdminModeOn: false,
     schoolCodeNumber: chosenCode || schoolInfo?.schoolCodeNumber || "",
     schoolName: schoolInfo?.schoolName || schoolMeta?.schoolName || "VidyaTrack School",
     schoolAddress: schoolInfo?.address || "",
@@ -832,6 +929,158 @@ export async function emitLiveSignal(session, entityKey, subPathRelative) {
       session.webApiKey
     );
   } catch (_) {}
+}
+
+export async function saveSchoolInfoProfile(session, patch = {}) {
+  if (!session || session.role !== "STANDARD_USER") {
+    throw new Error("केवल विद्यालय प्रबंधन (Admin / Standard User) ही विद्यालय प्रोफ़ाइल अपडेट कर सकते हैं।");
+  }
+  const existing = (await rtdbGet(session.dataUrl, `${session.nodeName}/school_info`, session.webApiKey).catch(() => null)) || {};
+  const normalizedAdminCsv = formatAdminMobileNumbersCsv(
+    patch.adminMobileNumbers !== undefined ? patch.adminMobileNumbers : (existing.adminMobileNumbers || "")
+  );
+  const merged = {
+    ...existing,
+    id: Number(existing.id || 1),
+    currentSessionId: Number(session.activeSessionId || existing.currentSessionId || 1),
+    schoolName: String(patch.schoolName ?? existing.schoolName ?? session.schoolName ?? "").trim(),
+    tagline: String(patch.tagline ?? existing.tagline ?? "").trim(),
+    affiliationNo: String(patch.affiliationNo ?? existing.affiliationNo ?? "").trim(),
+    recognitionNo: String(patch.recognitionNo ?? existing.recognitionNo ?? "").trim(),
+    principalName: String(patch.principalName ?? existing.principalName ?? "").trim(),
+    phone: String(patch.phone ?? existing.phone ?? "").trim(),
+    email: String(patch.email ?? existing.email ?? "").trim(),
+    address: String(patch.address ?? existing.address ?? "").trim(),
+    tehsilName: String(patch.tehsilName ?? existing.tehsilName ?? "").trim(),
+    villageName: String(patch.villageName ?? existing.villageName ?? "").trim(),
+    adminMobileNumbers: normalizedAdminCsv,
+    schoolCodeNumber: String(existing.schoolCodeNumber || session.schoolCodeNumber || "").trim(),
+    dataUrl: String(existing.dataUrl || session.dataUrl || PRIMARY_RTDB_URL).trim(),
+    nodeName: String(existing.nodeName || session.nodeName || "School_Data").trim(),
+    webApiKey: String(existing.webApiKey || session.webApiKey || "").trim(),
+    updatedAt: Date.now()
+  };
+  await rtdbPut(session.dataUrl, `${session.nodeName}/school_info`, merged, session.webApiKey);
+
+  const safeCode = String(merged.schoolCodeNumber || "").trim().replace(/[.#$\[\]\/]/g, "_");
+  if (safeCode) {
+    try {
+      await rtdbPatch(PRIMARY_RTDB_URL, `SCHOOLS/${safeCode}`, {
+        schoolName: merged.schoolName,
+        tagline: merged.tagline,
+        affiliationNo: merged.affiliationNo,
+        recognitionNo: merged.recognitionNo,
+        principalName: merged.principalName,
+        phone: merged.phone,
+        email: merged.email,
+        address: merged.address,
+        tehsilName: merged.tehsilName,
+        villageName: merged.villageName,
+        adminMobileNumbers: normalizedAdminCsv,
+        updatedAt: merged.updatedAt
+      });
+    } catch (_) {}
+  }
+
+  try {
+    await rtdbPatch(
+      session.dataUrl,
+      `${session.nodeName}/system_config/meta_versions/_root`,
+      { school_info: merged.updatedAt },
+      session.webApiKey
+    );
+  } catch (_) {}
+  await emitLiveSignal(session, "school_info", "school_info");
+
+  session.schoolName = merged.schoolName || session.schoolName;
+  session.schoolAddress = merged.address || "";
+  session.schoolPhone = merged.phone || "";
+  session.principalName = merged.principalName || "";
+  session.adminMobileNumbers = normalizedAdminCsv;
+  if (session.baseRole === "TEACHER") {
+    const stillEligible = isMobileInAdminList(session.userProfileMobile ?? session.mobileNumber, normalizedAdminCsv);
+    session.isTeacherAdminEligible = stillEligible;
+  }
+  saveWebSession(session, session.rememberSession !== false);
+  clearEntityCache(session, "school_info");
+
+  logWebActivity(
+    session,
+    "UPDATE_SCHOOL_PROFILE",
+    `विद्यालय प्रोफ़ाइल व एडमिन मोबाइल नंबर अपडेट किए गए`,
+    `${merged.schoolName} (${safeCode || "-"})`
+  ).catch(() => {});
+
+  return merged;
+}
+
+export async function validateSelfProfileMobileChange(session, currentMobile, newMobile) {
+  const isManagement = session && (session.role === "STANDARD_USER" || session.baseRole === "STANDARD_USER" || session.baseRole === "ADMIN");
+  if (isManagement) return { allowed: true };
+  const newMob10 = normalizeMobile10(newMobile);
+  const oldMob10 = normalizeMobile10(currentMobile);
+  if (newMob10.length !== 10 || newMob10 === oldMob10) return { allowed: true };
+  let adminCsv = session?.adminMobileNumbers || "";
+  try {
+    const freshInfo = await rtdbGet(session.dataUrl, `${session.nodeName}/school_info`, session.webApiKey);
+    if (freshInfo && typeof freshInfo === "object" && freshInfo.adminMobileNumbers !== undefined) {
+      adminCsv = freshInfo.adminMobileNumbers;
+    }
+  } catch (_) {}
+  if (isMobileInAdminList(newMob10, adminCsv)) {
+    return {
+      allowed: false,
+      message: "इस मोबाइल नंबर को आपकी प्रोफाइल में केवल विद्यालय प्रबंधन द्वारा ही अपडेट किया जा सकता है, आप स्वयं इस नम्बर को अपडेट या add नहीं कर सकते। कृपया विद्यालय प्रबंधन या प्रिंसिपल से संपर्क करें।"
+    };
+  }
+  return { allowed: true };
+}
+
+export async function setWebTeacherAdminMode(session, enabled) {
+  if (!session || session.baseRole !== "TEACHER") return false;
+  if (enabled) {
+    let latestAdminCsv = session.adminMobileNumbers || "";
+    try {
+      const freshInfo = await rtdbGet(session.dataUrl, `${session.nodeName}/school_info`, session.webApiKey);
+      if (freshInfo && typeof freshInfo === "object" && freshInfo.adminMobileNumbers !== undefined) {
+        latestAdminCsv = formatAdminMobileNumbersCsv(parseAdminMobileNumbers(freshInfo.adminMobileNumbers));
+      }
+    } catch (_) {}
+    const userMob = session.userProfileMobile !== undefined ? session.userProfileMobile : session.mobileNumber;
+    const eligible = isMobileInAdminList(userMob, latestAdminCsv);
+    if (!eligible) {
+      session.isTeacherAdminEligible = false;
+      session.isAdminModeOn = false;
+      session.role = "TEACHER";
+      session.adminMobileNumbers = latestAdminCsv;
+      saveWebSession(session, session.rememberSession !== false);
+      clearEntityCache(session);
+      showToast("Admin Mode केवल विद्यालय प्रोफाइल में पंजीकृत एडमिन मोबाइल नंबर वाले अध्यापक के लिए उपलब्ध है।");
+      window.location.href = "./teacherPortal.html";
+      return false;
+    }
+    session.adminMobileNumbers = latestAdminCsv;
+    session.isTeacherAdminEligible = true;
+    session.isAdminModeOn = true;
+    session.role = "STANDARD_USER";
+    saveWebSession(session, session.rememberSession !== false);
+    clearEntityCache(session);
+    try {
+      await logWebActivity(session, "ADMIN_MODE_ON", "अध्यापक ने वेब पोर्टल पर Admin Mode चालू किया", `User: ${session.username}`);
+    } catch (_) {}
+    window.location.href = "./dashBoard.html";
+    return true;
+  } else {
+    session.isAdminModeOn = false;
+    session.role = "TEACHER";
+    saveWebSession(session, session.rememberSession !== false);
+    clearEntityCache(session);
+    try {
+      await logWebActivity(session, "ADMIN_MODE_OFF", "अध्यापक ने वेब पोर्टल पर Admin Mode बंद किया", `User: ${session.username}`);
+    } catch (_) {}
+    window.location.href = "./teacherPortal.html";
+    return true;
+  }
 }
 
 export async function allocateNextEntityId(session, counterKey, existingList = []) {
@@ -1918,6 +2167,36 @@ export async function requireWebAuth(allowedRoles = null) {
     window.location.href = "./index.html";
     return null;
   }
+  if (!session.baseRole) {
+    session.baseRole = session.isAdminModeOn ? "TEACHER" : normalizeRole(session.role);
+  }
+  // Keep delegated Teacher Admin Mode eligibility strictly verified against latest school_info
+  if (session.baseRole === "TEACHER") {
+    try {
+      const freshInfo = await fetchSchoolEntity(session, "school_info", Boolean(session.isAdminModeOn));
+      if (freshInfo && typeof freshInfo === "object") {
+        const latestAdminCsv = formatAdminMobileNumbersCsv(parseAdminMobileNumbers(freshInfo.adminMobileNumbers || ""));
+        const userMob = session.userProfileMobile !== undefined ? session.userProfileMobile : session.mobileNumber;
+        const eligible = isMobileInAdminList(userMob, latestAdminCsv);
+        const changed =
+          session.adminMobileNumbers !== latestAdminCsv ||
+          Boolean(session.isTeacherAdminEligible) !== eligible;
+        session.adminMobileNumbers = latestAdminCsv;
+        session.isTeacherAdminEligible = eligible;
+        if (!eligible && session.isAdminModeOn) {
+          session.isAdminModeOn = false;
+          session.role = "TEACHER";
+          saveWebSession(session, session.rememberSession !== false);
+          clearEntityCache(session);
+          window.location.href = "./teacherPortal.html";
+          return null;
+        }
+        if (changed) {
+          saveWebSession(session, session.rememberSession !== false);
+        }
+      }
+    } catch (_) {}
+  }
   if (allowedRoles && !allowedRoles.includes(session.role)) {
     window.location.href = getHomeUrlForRole(session.role);
     return null;
@@ -1964,6 +2243,8 @@ export function buildNavigationItems(role) {
 export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   const navItems = buildNavigationItems(session.role);
   const bottomItems = navItems.slice(0, 5);
+  const showAdminToggle = session.baseRole === "TEACHER" && Boolean(session.isTeacherAdminEligible);
+  const isAdminModeOn = showAdminToggle && Boolean(session.isAdminModeOn);
 
   const headerHtml = `
     <header class="app-header">
@@ -1971,10 +2252,16 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         <button type="button" class="menu-btn" id="openDrawerBtn" aria-label="मेनू खोलें">☰</button>
         <div class="header-title-wrap">
           <h1 class="header-title">${escapeHtml(pageTitle)}</h1>
-          <div class="header-subtitle">${escapeHtml(session.schoolName)} • सत्र ${escapeHtml(session.activeSessionName)}</div>
+          <div class="header-subtitle">${escapeHtml(session.schoolName)} • सत्र ${escapeHtml(session.activeSessionName)}${isAdminModeOn ? " • 🛡️ Admin Mode ON" : ""}</div>
         </div>
       </div>
       <div class="header-actions">
+        ${showAdminToggle ? `
+          <button type="button" class="admin-mode-toggle ${isAdminModeOn ? "on" : ""}" id="shellAdminModeToggleBtn" role="switch" aria-checked="${isAdminModeOn ? "true" : "false"}" title="${isAdminModeOn ? "Admin Mode बंद करें (Teacher Portal)" : "Admin Mode चालू करें (Home Page)"}">
+            <span class="amt-label">🛡️ Admin</span>
+            <span class="amt-track"><span class="amt-knob"></span></span>
+          </button>
+        ` : ""}
         ${onRefresh ? `<button type="button" class="icon-btn" id="shellRefreshBtn" title="डेटा रीफ़्रेश करें">↻</button>` : ""}
         <button type="button" class="icon-btn" id="shellLogoutBtn" title="लॉगआउट">बाहर</button>
       </div>
@@ -1985,16 +2272,26 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
       <div class="drawer-header">
         <div class="drawer-school">${escapeHtml(session.schoolName)}</div>
         <div class="drawer-user">
-          👤 ${escapeHtml(session.displayName)} (${escapeHtml(getDisplayRoleLabel(session.role))})<br>
+          👤 ${escapeHtml(session.displayName)} (${escapeHtml(isAdminModeOn ? "Admin Mode" : getDisplayRoleLabel(session.role))})<br>
           📧 ${escapeHtml(session.firebaseEmail)}<br>
           🏫 कोड: ${escapeHtml(session.schoolCodeNumber || "-")} • सत्र: ${escapeHtml(session.activeSessionName)}
         </div>
+        ${showAdminToggle ? `
+          <button type="button" class="btn btn-sm btn-block" id="drawerAdminModeToggleBtn" style="margin-top:8px;background:${isAdminModeOn ? "#b91c1c" : "#0f766e"};color:#ffffff;font-weight:700;">
+            ${isAdminModeOn ? "🛡️ Admin Mode बंद करें (Teacher Portal)" : "🛡️ Admin Mode चालू करें (Home Page)"}
+          </button>
+        ` : ""}
       </div>
       <nav class="drawer-links">
         ${navItems.map((item) => `
           <a href="${item.href}" class="drawer-link ${item.key === activeKey ? "active" : ""}">
             <span>${item.icon}</span><span>${escapeHtml(item.label)}</span>
           </a>`).join("")}
+        ${session.role === "STANDARD_USER" ? `
+          <a href="./dashBoard.html?openSchoolProfile=1" class="drawer-link">
+            <span>⚙️</span><span>विद्यालय प्रोफ़ाइल व एडमिन मोबाइल</span>
+          </a>
+        ` : ""}
         <a href="${BOARD_RESULTS_URL}" target="_blank" rel="noopener" class="drawer-link">
           <span>🌐</span><span>RBSE बोर्ड रिज़ल्ट वेब पेज ↗</span>
         </a>
@@ -2031,6 +2328,16 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   document.getElementById("shellLogoutBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("switchUserBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("drawerFullLogoutBtn")?.addEventListener("click", () => fullLogout());
+  if (showAdminToggle) {
+    const handleAdminSwitch = async (btn) => {
+      if (btn) btn.disabled = true;
+      await setWebTeacherAdminMode(session, !isAdminModeOn);
+    };
+    const topBtn = document.getElementById("shellAdminModeToggleBtn");
+    const drawerBtn = document.getElementById("drawerAdminModeToggleBtn");
+    topBtn?.addEventListener("click", () => handleAdminSwitch(topBtn));
+    drawerBtn?.addEventListener("click", () => handleAdminSwitch(drawerBtn));
+  }
   if (onRefresh) {
     document.getElementById("shellRefreshBtn")?.addEventListener("click", () => {
       clearEntityCache(session);
