@@ -300,6 +300,13 @@
       await fullLogout();
     });
 
+    const hideSchoolSelect = () => {
+      schoolSelectGroup.style.display = "none";
+      schoolSelect.innerHTML = "";
+    };
+    document.getElementById("vtUsername").addEventListener("input", hideSchoolSelect);
+    document.getElementById("vtPassword").addEventListener("input", hideSchoolSelect);
+
     // Step 2: School Username / Mobile & Password Login
     document.getElementById("schoolLoginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
