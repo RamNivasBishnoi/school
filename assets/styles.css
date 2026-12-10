@@ -611,3 +611,65 @@ tr.clickable-stu-row:hover {
 tr.clickable-stu-row:active {
   background: #dbeafe;
 }
+
+/* Delegated Teacher Admin Mode Toggle in Top Bar */
+.admin-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.admin-mode-toggle:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+.admin-mode-toggle.on {
+  background: #0f766e;
+  border-color: #5eead4;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.4);
+}
+.admin-mode-toggle .amt-track {
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.admin-mode-toggle.on .amt-track {
+  background: #5eead4;
+}
+.admin-mode-toggle .amt-knob {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.18s ease;
+}
+.admin-mode-toggle.on .amt-knob {
+  background: #0f766e;
+  transform: translateX(12px);
+}
+@media (max-width: 480px) {
+  .admin-mode-toggle {
+    padding: 4px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+}
+
