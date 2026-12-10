@@ -23,6 +23,21 @@
       <div id="teacherProfileBox" style="font-size:13.5px;color:var(--text-muted);">अध्यापक प्रोफाइल लोड हो रही है...</div>
     </section>
 
+    <section class="card" id="teacherSelfAttCard" style="display:none;">
+      <div class="card-title">
+        <span>📋 मेरी आज की उपस्थिति (Self Attendance)</span>
+        <span class="badge badge-warn" id="selfPortalAttBadge">जांच हो रही है...</span>
+      </div>
+      <div id="selfPortalTimeWindowBanner" class="alert-box alert-info" style="font-size:12.5px;margin-bottom:10px;">
+        समय जांच हो रही है...
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <button type="button" class="btn btn-accent btn-sm" id="selfPortalMarkPresentBtn" style="min-height:44px;">✓ आज की Present दर्ज करें</button>
+        <button type="button" class="btn btn-outline btn-sm" id="selfPortalMarkHalfBtn" style="min-height:44px;">🌗 Half-Day दर्ज करें</button>
+        <a href="./attendance.html" class="btn btn-soft btn-sm" style="min-height:44px;">📅 पूरा हाजिरी पेज खोलें</a>
+      </div>
+    </section>
+
     <section class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">आज के कालांश</div>
@@ -90,12 +105,20 @@
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="todayPeriodsCard" style="display:none;">
       <div class="card-title">
         <span id="todayPeriodsTitle">🕒 आज के निर्धारित कालांश</span>
         <a href="./periods.html" class="btn btn-soft btn-sm">पूरा टाइम-टेबल देखें</a>
       </div>
       <div id="todayPeriodsList" class="loader-wrap">कालांश लोड हो रहे हैं...</div>
+    </section>
+
+    <section class="card" id="teacherHomeworkAndGraphCard" style="display:none;">
+      <div class="card-title">
+        <span>📊 होमवर्क स्थिति व आज की छात्र उपस्थिति ग्राफ़</span>
+        <a href="./homework.html" class="btn btn-soft btn-sm">गृहकार्य जांचें →</a>
+      </div>
+      <div id="teacherHomeworkAndGraphBody" class="loader-wrap">विवरण लोड हो रहा है...</div>
     </section>
 
     <section class="card">
@@ -256,6 +279,10 @@
       markTeacherNotificationSeen,
       formatNotifDateTime,
       getNotifCategoryMeta,
+      allocateNextEntityId,
+      saveTeacherAttendanceItem,
+      computeAttendanceTimeWindow,
+      refreshVidyaTrackBellEngine,
       renderAppOnlyNoticeBox,
       logWebActivity,
       showToast,
@@ -488,7 +515,7 @@
             teachers, classes, subjects, periods, salaries,
             students, attendance, holidays, homework,
             rawExams, rawExamDefs, rawExamTimeTables, rawMarks,
-            teacherAssignments, sessionsList, liveNotifs
+            teacherAssignments, sessionsList, liveNotifs, schoolTimingNode
           ] = await Promise.all([
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
@@ -505,7 +532,8 @@
             fetchSchoolEntity(session, "exam_marks", true).catch(() => []),
             fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []),
             fetchSchoolEntity(session, "sessions", force).catch(() => []),
-            fetchTeacherLiveNotifications(session, force).catch(() => [])
+            fetchTeacherLiveNotifications(session, force).catch(() => []),
+            fetchSchoolEntity(session, "School_Timing", force).catch(() => null)
           ]);
           allClassesCache = classes;
 
@@ -623,9 +651,136 @@
           myPeriods.forEach((p) => { if (p.classId) myClassSet.add(Number(p.classId)); });
           document.getElementById("kpiMyClasses").textContent = myClassSet.size;
 
-          // ===== Compute Teacher Pending Notifications (Attendance, Chronological Exams, >7 Working Days Homework, Live Alerts) =====
+          // ===== Evaluate Teacher Present Today & Dashboard Self-Attendance Box =====
           const todayIso = getLocalIsoDate();
           const holidaySet = buildHolidaySet(holidays);
+          const isTodaySunday = new Date().getDay() === 0;
+          const isTodayHoliday = holidaySet.has(todayIso);
+          const isTodayHolidayOrSunday = isTodaySunday || isTodayHoliday;
+
+          const todaySelfAttRecord = (myTeacherId > 0)
+            ? (attendance || [])
+                .filter((a) =>
+                  String(a.targetType || "").toUpperCase() === "TEACHER" &&
+                  Number(a.targetId) === myTeacherId &&
+                  toIsoDate(a.date) === todayIso
+                )
+                .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0] || null
+            : null;
+
+          const selfRemLower = String(todaySelfAttRecord?.remarks || "").trim().toLowerCase();
+          const isSelfAutoHolidayRemark =
+            selfRemLower === "sunday marked" ||
+            selfRemLower === "holiday marked" ||
+            selfRemLower === "sunday holiday marked";
+          const selfM1 = String(todaySelfAttRecord?.meeting1Status || todaySelfAttRecord?.status || "").trim().toUpperCase();
+          const selfM2 = String(todaySelfAttRecord?.meeting2Status || "").trim().toUpperCase();
+          const isTeacherPresentToday =
+            session.role === "STANDARD_USER" ||
+            (!isTodayHolidayOrSunday &&
+              Boolean(todaySelfAttRecord) &&
+              !isSelfAutoHolidayRemark &&
+              (selfM1 === "PRESENT" || selfM2 === "PRESENT" || selfM1 === "P" || selfM2 === "P" || selfM1 === "HALF_DAY" || selfM2 === "HALF_DAY"));
+
+          const selfAttCardEl = document.getElementById("teacherSelfAttCard");
+          if (session.role === "TEACHER" && myTeacherId > 0) {
+            selfAttCardEl.style.display = "";
+            const timeWindow = computeAttendanceTimeWindow(schoolTimingNode, new Date());
+            const badgeEl = document.getElementById("selfPortalAttBadge");
+            const bannerEl = document.getElementById("selfPortalTimeWindowBanner");
+            const btnPresent = document.getElementById("selfPortalMarkPresentBtn");
+            const btnHalf = document.getElementById("selfPortalMarkHalfBtn");
+
+            if (isTodayHolidayOrSunday) {
+              badgeEl.className = "badge badge-warn";
+              badgeEl.textContent = isTodaySunday ? "रविवार (अवकाश)" : "राजकीय अवकाश";
+              bannerEl.className = "alert-box alert-warn";
+              bannerEl.textContent = "🔒 रविवार व अन्य राजकीय अवकाश के दिन शिक्षक हाजिरी मैनुअल रूप से दर्ज नहीं की जाती है।";
+              btnPresent.disabled = true;
+              btnHalf.disabled = true;
+            } else {
+              if (isTeacherPresentToday) {
+                badgeEl.className = "badge badge-success";
+                badgeEl.textContent = (selfM1 === "HALF_DAY" || selfM2 === "HALF_DAY") ? "हाफ-डे दर्ज (HD) ✓" : "उपस्थित दर्ज (P) ✓";
+              } else if (selfM1 === "ABSENT" || selfM1 === "A") {
+                badgeEl.className = "badge badge-danger";
+                badgeEl.textContent = "अनुपस्थित (A)";
+              } else if (selfM1 === "LEAVE" || selfM1 === "L" || selfM1 === "CL") {
+                badgeEl.className = "badge badge-primary";
+                badgeEl.textContent = "अवकाश (L)";
+              } else {
+                badgeEl.className = "badge badge-danger";
+                badgeEl.textContent = "आज की हाजिरी लंबित";
+              }
+
+              if (!timeWindow.isAllowedNow) {
+                bannerEl.className = "alert-box alert-danger";
+                bannerEl.textContent = `🔒 ${timeWindow.blockedHindiMessage}`;
+                btnPresent.disabled = true;
+                btnHalf.disabled = true;
+              } else {
+                const suffix = timeWindow.isCustomCutoff ? " (कस्टम समय)" : "";
+                bannerEl.className = isTeacherPresentToday ? "alert-box alert-success" : "alert-box alert-info";
+                bannerEl.textContent = isTeacherPresentToday
+                  ? `✓ आपकी आज की उपस्थिति दर्ज है। अब आपके कालांश, होमवर्क स्थिति व स्कूल बेल सक्रिय हैं। (समय: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`
+                  : `🕒 हाजिरी समय खुला है (${timeWindow.profileHindiName}): ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix}। कृपया पहले आज की उपस्थिति दर्ज करें।`;
+                btnPresent.disabled = false;
+                btnHalf.disabled = false;
+              }
+
+              const saveSelfPortalStatus = async (statusCode) => {
+                const liveWin = computeAttendanceTimeWindow(schoolTimingNode, new Date());
+                if (isTodayHolidayOrSunday || !liveWin.isAllowedNow) {
+                  showToast(liveWin.blockedHindiMessage);
+                  return;
+                }
+                btnPresent.disabled = true;
+                btnHalf.disabled = true;
+                try {
+                  const targetRecId = todaySelfAttRecord?.id
+                    ? Number(todaySelfAttRecord.id)
+                    : await allocateNextEntityId(session, "maxAttendanceId", attendance);
+                  const existingRem = String(todaySelfAttRecord?.remarks || "").trim();
+                  const rem = /\bweb\s+self\b/i.test(existingRem)
+                    ? existingRem
+                    : (existingRem ? `${existingRem} | web self` : "web self");
+                  const payload = {
+                    id: targetRecId,
+                    date: todaySelfAttRecord?.date || todayIso,
+                    sessionId: Number(session.activeSessionId || 1),
+                    currentSessionId: Number(session.activeSessionId || 1),
+                    targetType: "TEACHER",
+                    targetId: myTeacherId,
+                    classId: -1,
+                    meeting1Status: statusCode,
+                    meeting2Status: statusCode,
+                    remarks: rem,
+                    updatedAt: Date.now()
+                  };
+                  await saveTeacherAttendanceItem(session, payload);
+                  logWebActivity(
+                    session,
+                    "SAVE_TEACHER_SELF_ATTENDANCE",
+                    `अध्यापक ${myTeacher?.fullName || session.displayName} ने पोर्टल से स्वयं की उपस्थिति (${statusCode}) सहेजी`,
+                    `${todayIso} | web self`
+                  ).catch(() => {});
+                  showToast(statusCode === "HALF_DAY" ? "हाफ-डे उपस्थिति दर्ज की गई ✓" : "आज की Present उपस्थिति दर्ज की गई ✓");
+                  refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true }).catch(() => {});
+                  await loadPortal(true);
+                } catch (err) {
+                  showToast(`त्रुटि: ${err?.message || "हाजिरी सहेजने में समस्या"}`);
+                  btnPresent.disabled = false;
+                  btnHalf.disabled = false;
+                }
+              };
+              btnPresent.onclick = () => saveSelfPortalStatus("PRESENT");
+              btnHalf.onclick = () => saveSelfPortalStatus("HALF_DAY");
+            }
+          } else {
+            selfAttCardEl.style.display = "none";
+          }
+
+          // ===== Compute Teacher Pending Notifications (Attendance, Chronological Exams, >7 Working Days Homework, Live Alerts) =====
           const alertsHtml = [];
           let totalAlertCats = 0;
 
@@ -685,38 +840,40 @@
           const defaultSessStart = sessYrMatch ? `${sessYrMatch[1]}-07-01` : `${todayIso.slice(0, 4)}-04-01`;
           const attScanStart = earliestAttDate && earliestAttDate < todayIso ? earliestAttDate : (defaultSessStart <= todayIso ? defaultSessStart : todayIso);
 
-          classTeacherClasses.forEach((clsObj) => {
-            const cid = Number(clsObj.id);
-            const clsStus = activeStudentsByClass.get(cid) || [];
-            if (clsStus.length === 0) return;
-            const missingDays = [];
-            const cur = new Date(`${attScanStart}T00:00:00`);
-            const endD = new Date(`${todayIso}T00:00:00`);
-            for (let d = new Date(cur), guard = 0; d <= endD && guard < 365; d.setDate(d.getDate() + 1), guard++) {
-              if (d.getDay() === 0) continue; // Sunday
-              const iso = d.toISOString().slice(0, 10);
-              if (holidaySet.has(iso)) continue;
-              const markedCount = clsStus.filter((s) => stuAttByStuDate.has(`${Number(s.id)}|${iso}`)).length;
-              if (markedCount < clsStus.length) missingDays.push(iso);
-            }
-            if (missingDays.length > 0) {
-              totalAlertCats++;
-              const cName = classMap.get(cid) || clsObj.className || `Class ${cid}`;
-              const latestMissing = missingDays[missingDays.length - 1];
-              const todayMissing = missingDays.includes(todayIso);
-              alertsHtml.push(`
-                <div class="vt-pending-item att">
-                  <div style="flex:1 1 240px;">
-                    <div style="font-weight:800;font-size:14px;color:#991b1b;">✅ कक्षा हाजिरी लंबित — ${escapeHtml(cName)}</div>
-                    <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
-                      सत्र में कुल <strong>${missingDays.length} कार्यदिवस</strong> की हाजिरी अपूर्ण${todayMissing ? " (आज की हाजिरी भी बाकी)" : ""}। नवीनतम: ${escapeHtml(latestMissing)}
+          if (isTeacherPresentToday) {
+            classTeacherClasses.forEach((clsObj) => {
+              const cid = Number(clsObj.id);
+              const clsStus = activeStudentsByClass.get(cid) || [];
+              if (clsStus.length === 0) return;
+              const missingDays = [];
+              const cur = new Date(`${attScanStart}T00:00:00`);
+              const endD = new Date(`${todayIso}T00:00:00`);
+              for (let d = new Date(cur), guard = 0; d <= endD && guard < 365; d.setDate(d.getDate() + 1), guard++) {
+                if (d.getDay() === 0) continue; // Sunday
+                const iso = d.toISOString().slice(0, 10);
+                if (holidaySet.has(iso)) continue;
+                const markedCount = clsStus.filter((s) => stuAttByStuDate.has(`${Number(s.id)}|${iso}`)).length;
+                if (markedCount < clsStus.length) missingDays.push(iso);
+              }
+              if (missingDays.length > 0) {
+                totalAlertCats++;
+                const cName = classMap.get(cid) || clsObj.className || `Class ${cid}`;
+                const latestMissing = missingDays[missingDays.length - 1];
+                const todayMissing = missingDays.includes(todayIso);
+                alertsHtml.push(`
+                  <div class="vt-pending-item att">
+                    <div style="flex:1 1 240px;">
+                      <div style="font-weight:800;font-size:14px;color:#991b1b;">✅ कक्षा हाजिरी लंबित — ${escapeHtml(cName)}</div>
+                      <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
+                        सत्र में कुल <strong>${missingDays.length} कार्यदिवस</strong> की हाजिरी अपूर्ण${todayMissing ? " (आज की हाजिरी भी बाकी)" : ""}। नवीनतम: ${escapeHtml(latestMissing)}
+                      </div>
                     </div>
+                    <a href="./attendance.html?classId=${cid}" class="btn btn-danger btn-sm">उपस्थिति भरें →</a>
                   </div>
-                  <a href="./attendance.html?classId=${cid}" class="btn btn-danger btn-sm">उपस्थिति भरें →</a>
-                </div>
-              `);
-            }
-          });
+                `);
+              }
+            });
+          }
 
           // 3. Pending Completed Exam Marks (Current session only, strictly completed on or before today, Android parity)
           const teacherScope = resolveTeacherScope(session, {
@@ -1041,7 +1198,7 @@
             }
           });
 
-          if (hwPendingGroups.length > 0) {
+          if (isTeacherPresentToday && hwPendingGroups.length > 0) {
             totalAlertCats++;
             const firstHw = hwPendingGroups[0];
             alertsHtml.push(`
@@ -1059,14 +1216,17 @@
 
           const badgeEl = document.getElementById("pendingAlertsBadge");
           const mountEl = document.getElementById("teacherAlertsMount");
+          const lockedNoticeHtml = !isTeacherPresentToday
+            ? `<div class="alert-box alert-info" style="margin-bottom:8px;font-size:12.5px;">ℹ️ अभी केवल संपन्न परीक्षाओं के शेष अंक सूचना प्रदर्शित हो रही है। आपकी आज की <strong>Present</strong> हाजिरी सेव होते ही उपस्थिति, होमवर्क, आज के कालांश व ग्राफ़ दिखने लगेंगे।</div>`
+            : "";
           if (alertsHtml.length === 0) {
             badgeEl.className = "badge badge-success";
             badgeEl.textContent = "सब पूर्ण ✓";
-            mountEl.innerHTML = `<div class="alert-box alert-success" style="margin:0;">🎉 बहुत बढ़िया! आपकी कक्षा की उपस्थिति, परीक्षा अंक और गृहकार्य जांच अद्यतन हैं।</div>`;
+            mountEl.innerHTML = `${lockedNoticeHtml}<div class="alert-box alert-success" style="margin:0;">🎉 ${isTeacherPresentToday ? "बहुत बढ़िया! आपकी कक्षा की उपस्थिति, परीक्षा अंक और गृहकार्य जांच अद्यतन हैं।" : "किसी संपन्न परीक्षा के अंक शेष नहीं हैं।"}</div>`;
           } else {
             badgeEl.className = "badge badge-danger";
             badgeEl.textContent = `${totalAlertCats} सक्रिय अलर्ट`;
-            mountEl.innerHTML = alertsHtml.join("");
+            mountEl.innerHTML = `${lockedNoticeHtml}${alertsHtml.join("")}`;
           }
 
           const todayMyPeriods = myPeriods
@@ -1076,28 +1236,94 @@
             })
             .sort((a, b) => Number(a.periodNumber || 0) - Number(b.periodNumber || 0));
 
-          document.getElementById("kpiTodayPeriods").textContent = todayMyPeriods.length;
+          document.getElementById("kpiTodayPeriods").textContent = isTeacherPresentToday ? todayMyPeriods.length : "--";
 
+          const periodsCardEl = document.getElementById("todayPeriodsCard");
           const periodsBox = document.getElementById("todayPeriodsList");
-          if (todayMyPeriods.length === 0) {
-            periodsBox.innerHTML = `<div class="empty-state">आज (${escapeHtml(DAYS_HI[dayIdx])}) के लिए कोई कालांश निर्धारित नहीं मिला।</div>`;
-          } else {
-            periodsBox.innerHTML = `
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>कालांश</th><th>समय</th><th>कक्षा</th><th>विषय</th><th>भूमिका</th></tr></thead>
-                  <tbody>
-                    ${todayMyPeriods.map((p) => `
-                      <tr>
-                        <td><strong>P-${escapeHtml(p.periodNumber)}</strong></td>
-                        <td>${escapeHtml(p.startTime || "")}${p.endTime ? ` - ${escapeHtml(p.endTime)}` : ""}</td>
-                        <td>${escapeHtml(classMap.get(Number(p.classId)) || p.classId)}</td>
-                        <td>${escapeHtml(subjectMap.get(Number(p.subjectId)) || p.subjectName || "-")}</td>
-                        <td><span class="badge badge-primary">${Number(p.teacherId) === myTeacherId ? escapeHtml(p.primaryTeacherRole || "मुख्य") : escapeHtml(p.secondTeacherRole || "सहायक")}</span></td>
-                      </tr>
-                    `).join("")}
-                  </tbody>
-                </table>
+          periodsCardEl.style.display = isTeacherPresentToday ? "" : "none";
+          if (isTeacherPresentToday) {
+            if (todayMyPeriods.length === 0) {
+              periodsBox.innerHTML = `<div class="empty-state">आज (${escapeHtml(DAYS_HI[dayIdx])}) के लिए कोई कालांश निर्धारित नहीं मिला।</div>`;
+            } else {
+              periodsBox.innerHTML = `
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>कालांश</th><th>समय</th><th>कक्षा</th><th>विषय</th><th>भूमिका</th></tr></thead>
+                    <tbody>
+                      ${todayMyPeriods.map((p) => `
+                        <tr>
+                          <td><strong>P-${escapeHtml(p.periodNumber)}</strong></td>
+                          <td>${escapeHtml(p.startTime || "")}${p.endTime ? ` - ${escapeHtml(p.endTime)}` : ""}</td>
+                          <td>${escapeHtml(classMap.get(Number(p.classId)) || p.classId)}</td>
+                          <td>${escapeHtml(subjectMap.get(Number(p.subjectId)) || p.subjectName || "-")}</td>
+                          <td><span class="badge badge-primary">${Number(p.teacherId) === myTeacherId ? escapeHtml(p.primaryTeacherRole || "मुख्य") : escapeHtml(p.secondTeacherRole || "सहायक")}</span></td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              `;
+            }
+          }
+
+          const dutyGraphCardEl = document.getElementById("teacherHomeworkAndGraphCard");
+          const dutyGraphBodyEl = document.getElementById("teacherHomeworkAndGraphBody");
+          dutyGraphCardEl.style.display = isTeacherPresentToday ? "" : "none";
+          if (isTeacherPresentToday) {
+            const targetStuList = [];
+            const seenStuIds = new Set();
+            myClassSet.forEach((cid) => {
+              (activeStudentsByClass.get(cid) || []).forEach((st) => {
+                if (!seenStuIds.has(Number(st.id))) {
+                  seenStuIds.add(Number(st.id));
+                  targetStuList.push(st);
+                }
+              });
+            });
+            let gPresent = 0, gAbsent = 0, gLeave = 0, gUnmarked = 0;
+            const todayStuMap = new Map();
+            attendance.forEach((a) => {
+              if (String(a.targetType || "STUDENT").toUpperCase() !== "STUDENT") return;
+              if (toIsoDate(a.date) !== todayIso) return;
+              todayStuMap.set(Number(a.targetId ?? a.studentId), a);
+            });
+            targetStuList.forEach((st) => {
+              const rec = todayStuMap.get(Number(st.id));
+              if (!rec) { gUnmarked++; return; }
+              const m1 = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
+              if (m1 === "PRESENT" || m1 === "P" || m1 === "HALF_DAY") gPresent++;
+              else if (m1 === "LEAVE" || m1 === "L" || m1 === "CL") gLeave++;
+              else if (m1 === "ABSENT" || m1 === "A") gAbsent++;
+              else gUnmarked++;
+            });
+            const gTotal = Math.max(1, targetStuList.length);
+            const pctP = Math.round((gPresent / gTotal) * 100);
+            const pctA = Math.round((gAbsent / gTotal) * 100);
+            const pctL = Math.round((gLeave / gTotal) * 100);
+            const hwTodayCount = homework.filter((h) => h.isChecked && toIsoDate(h.checkDate) === todayIso && seenStuIds.has(Number(h.studentId))).length;
+            dutyGraphBodyEl.innerHTML = `
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">
+                <div style="border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface-alt);">
+                  <div style="font-weight:800;font-size:14px;color:var(--text);margin-bottom:6px;">📈 आज की छात्र उपस्थिति ग्राफ़ (${targetStuList.length} छात्र)</div>
+                  <div style="height:14px;width:100%;border-radius:999px;overflow:hidden;display:flex;background:#e2e8f0;margin-bottom:8px;">
+                    <div style="width:${pctP}%;background:#15803d;" title="उपस्थित ${gPresent}"></div>
+                    <div style="width:${pctA}%;background:#dc2626;" title="अनुपस्थित ${gAbsent}"></div>
+                    <div style="width:${pctL}%;background:#1d4ed8;" title="अवकाश ${gLeave}"></div>
+                  </div>
+                  <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;font-weight:700;">
+                    <span style="color:#15803d;">● उपस्थित: ${gPresent} (${pctP}%)</span>
+                    <span style="color:#dc2626;">● अनुपस्थित: ${gAbsent}</span>
+                    <span style="color:#1d4ed8;">● अवकाश: ${gLeave}</span>
+                    <span style="color:#475569;">● शेष: ${gUnmarked}</span>
+                  </div>
+                </div>
+                <div style="border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface-alt);">
+                  <div style="font-weight:800;font-size:14px;color:var(--text);margin-bottom:6px;">📚 गृहकार्य (Homework) स्थिति</div>
+                  <div style="font-size:13px;color:var(--text);">आज जांचे गए गृहकार्य: <strong>${hwTodayCount}</strong></div>
+                  <div style="font-size:12.5px;color:${hwPendingGroups.length > 0 ? "#991b1b" : "#166534"};margin-top:4px;font-weight:700;">
+                    ${hwPendingGroups.length > 0 ? `⚠️ 7 कार्यदिवस से लंबित विषय: ${hwPendingGroups.length}` : "✓ सभी आवंटित विषयों की गृहकार्य जांच अद्यतन है।"}
+                  </div>
+                </div>
               </div>
             `;
           }
