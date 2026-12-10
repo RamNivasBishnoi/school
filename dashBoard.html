@@ -15,7 +15,10 @@
     <section class="card" id="welcomeCard">
       <div class="card-title">
         <span id="schoolTitle">🏫 विद्यालय डैशबोर्ड</span>
-        <span class="badge badge-primary" id="roleBadge">ADMIN</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-soft btn-sm" id="openSchoolProfileBtn">⚙️ विद्यालय प्रोफ़ाइल व एडमिन मोबाइल</button>
+          <span class="badge badge-primary" id="roleBadge">ADMIN</span>
+        </div>
       </div>
       <div id="schoolMetaText" style="font-size:13px;color:var(--text-muted);">ताज़ा डेटा लोड किया जा रहा है...</div>
     </section>
@@ -108,6 +111,11 @@
           <span class="tile-ico">🔔</span>
           <span>लाइव नोटिफिकेशन</span>
           <span class="tile-sub">अध्यापकों को अलर्ट व स्टेटस</span>
+        </button>
+        <button type="button" class="module-tile" id="tileSchoolProfileBtn" style="text-align:left;cursor:pointer;font-family:inherit;">
+          <span class="tile-ico">⚙️</span>
+          <span>विद्यालय प्रोफ़ाइल</span>
+          <span class="tile-sub">प्रोफ़ाइल व 4 एडमिन मोबाइल नंबर</span>
         </button>
       </div>
     </section>
@@ -224,11 +232,100 @@
     </div>
   </div>
 
+  <!-- Non-Outside-Dismissible School Profile & Admin Mobile Numbers Settings Modal -->
+  <div class="modal-overlay" id="schoolProfileModal" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:680px;">
+      <div class="modal-header">
+        <h3>⚙️ विद्यालय प्रोफ़ाइल व एडमिन मोबाइल नंबर</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeSchoolProfileModalBtn">✕ बंद करें</button>
+      </div>
+      <form id="schoolProfileForm">
+        <div class="modal-body">
+          <div id="schoolProfileErrBox" class="alert-box alert-danger" style="display:none;margin-bottom:10px;"></div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="spSchoolName">विद्यालय का नाम *</label>
+              <input type="text" id="spSchoolName" required />
+            </div>
+            <div class="form-group">
+              <label for="spTagline">टैगलाइन / आदर्श वाक्य</label>
+              <input type="text" id="spTagline" />
+            </div>
+            <div class="form-group">
+              <label for="spPrincipalName">प्रधानाचार्य / संस्था प्रधान</label>
+              <input type="text" id="spPrincipalName" />
+            </div>
+            <div class="form-group">
+              <label for="spPhone">हेल्पलाइन / संपर्क नंबर</label>
+              <input type="text" id="spPhone" />
+            </div>
+            <div class="form-group">
+              <label for="spEmail">आधिकारिक ईमेल</label>
+              <input type="email" id="spEmail" />
+            </div>
+            <div class="form-group">
+              <label for="spAffiliationNo">संबद्धता क्रमांक (Affiliation)</label>
+              <input type="text" id="spAffiliationNo" />
+            </div>
+            <div class="form-group">
+              <label for="spRecognitionNo">मान्यता क्रमांक / U-DISE</label>
+              <input type="text" id="spRecognitionNo" />
+            </div>
+            <div class="form-group">
+              <label for="spTehsilName">तहसील / उपखण्ड</label>
+              <input type="text" id="spTehsilName" />
+            </div>
+            <div class="form-group">
+              <label for="spVillageName">गाँव / शहर</label>
+              <input type="text" id="spVillageName" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-top:8px;">
+            <label for="spAddress">विद्यालय का पूरा पता</label>
+            <textarea id="spAddress" rows="2"></textarea>
+          </div>
+
+          <div style="margin-top:14px;padding:12px;border-radius:12px;background:#eff6ff;border:1px solid #93c5fd;">
+            <div style="font-weight:800;font-size:13.5px;color:#1e3a8a;margin-bottom:4px;">🛡️ एडमिन मोबाइल नंबर (Admin Mobile Numbers — अधिकतम 4)</div>
+            <div style="font-size:12px;color:#334155;margin-bottom:10px;">
+              इन 4 मोबाइल नंबरों से जुड़े अध्यापक यूज़र प्रोफ़ाइल को लॉगिन करने पर टॉप बार में <strong>Admin Mode</strong> टॉगल (डिफ़ॉल्ट OFF) दिखेगा।
+            </div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="spAdminMob1">एडमिन मोबाइल नंबर 1</label>
+                <input type="tel" id="spAdminMob1" maxlength="10" inputmode="numeric" placeholder="10 अंकों का मोबाइल नंबर" />
+              </div>
+              <div class="form-group">
+                <label for="spAdminMob2">एडमिन मोबाइल नंबर 2</label>
+                <input type="tel" id="spAdminMob2" maxlength="10" inputmode="numeric" placeholder="10 अंकों का मोबाइल नंबर" />
+              </div>
+              <div class="form-group">
+                <label for="spAdminMob3">एडमिन मोबाइल नंबर 3</label>
+                <input type="tel" id="spAdminMob3" maxlength="10" inputmode="numeric" placeholder="10 अंकों का मोबाइल नंबर" />
+              </div>
+              <div class="form-group">
+                <label for="spAdminMob4">एडमिन मोबाइल नंबर 4</label>
+                <input type="tel" id="spAdminMob4" maxlength="10" inputmode="numeric" placeholder="10 अंकों का मोबाइल नंबर" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline btn-sm" id="cancelSchoolProfileBtn">रद्द करें</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="saveSchoolProfileBtn">💾 सुरक्षित करें</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      saveSchoolInfoProfile,
+      parseAdminMobileNumbers,
+      formatAdminMobileNumbersCsv,
       renderAppOnlyNoticeBox,
       fetchTeacherLiveNotifications,
       sendTeacherLiveNotification,
@@ -243,14 +340,106 @@
 
     const session = await requireWebAuth(["STANDARD_USER"]);
     if (session) {
-      document.getElementById("schoolTitle").textContent = `🏫 ${session.schoolName}`;
-      document.getElementById("roleBadge").textContent = session.role;
-      document.getElementById("schoolMetaText").innerHTML = `
-        <strong>यूज़र:</strong> ${escapeHtml(session.displayName)} (${escapeHtml(session.username)}) &nbsp;|&nbsp;
-        <strong>सत्र:</strong> ${escapeHtml(session.activeSessionName)} &nbsp;|&nbsp;
-        <strong>कोड:</strong> ${escapeHtml(session.schoolCodeNumber || "-")}
-        ${session.schoolAddress ? `<br>📍 ${escapeHtml(session.schoolAddress)}` : ""}
-      `;
+      const renderWelcomeHeader = () => {
+        document.getElementById("schoolTitle").textContent = `🏫 ${session.schoolName}`;
+        document.getElementById("roleBadge").textContent = session.isAdminModeOn ? "ADMIN MODE" : session.role;
+        document.getElementById("schoolMetaText").innerHTML = `
+          <strong>यूज़र:</strong> ${escapeHtml(session.displayName)} (${escapeHtml(session.username)}) &nbsp;|&nbsp;
+          <strong>सत्र:</strong> ${escapeHtml(session.activeSessionName)} &nbsp;|&nbsp;
+          <strong>कोड:</strong> ${escapeHtml(session.schoolCodeNumber || "-")}
+          ${session.schoolAddress ? `<br>📍 ${escapeHtml(session.schoolAddress)}` : ""}
+        `;
+      };
+      renderWelcomeHeader();
+
+      // School Profile & 4 Admin Mobile Numbers Modal
+      const spModal = document.getElementById("schoolProfileModal");
+      const spForm = document.getElementById("schoolProfileForm");
+      const spErrBox = document.getElementById("schoolProfileErrBox");
+      const spSaveBtn = document.getElementById("saveSchoolProfileBtn");
+      const spAdminInputs = ["spAdminMob1", "spAdminMob2", "spAdminMob3", "spAdminMob4"].map((id) => document.getElementById(id));
+      spAdminInputs.forEach((inp) => {
+        inp.addEventListener("input", () => {
+          inp.value = inp.value.replace(/\D/g, "").slice(0, 10);
+          spErrBox.style.display = "none";
+        });
+      });
+
+      const closeSchoolProfileModal = () => spModal.classList.remove("open");
+      const openSchoolProfileModal = async () => {
+        spErrBox.style.display = "none";
+        spModal.classList.add("open");
+        try {
+          const info = (await fetchSchoolEntity(session, "school_info", true)) || {};
+          document.getElementById("spSchoolName").value = info.schoolName || session.schoolName || "";
+          document.getElementById("spTagline").value = info.tagline || "";
+          document.getElementById("spPrincipalName").value = info.principalName || session.principalName || "";
+          document.getElementById("spPhone").value = info.phone || session.schoolPhone || "";
+          document.getElementById("spEmail").value = info.email || "";
+          document.getElementById("spAffiliationNo").value = info.affiliationNo || "";
+          document.getElementById("spRecognitionNo").value = info.recognitionNo || "";
+          document.getElementById("spTehsilName").value = info.tehsilName || "";
+          document.getElementById("spVillageName").value = info.villageName || "";
+          document.getElementById("spAddress").value = info.address || session.schoolAddress || "";
+          const adminList = parseAdminMobileNumbers(info.adminMobileNumbers || session.adminMobileNumbers || "");
+          spAdminInputs.forEach((inp, idx) => { inp.value = adminList[idx] || ""; });
+        } catch (err) {
+          spErrBox.textContent = err?.message || "विद्यालय प्रोफ़ाइल लोड नहीं हो सकी।";
+          spErrBox.style.display = "block";
+        }
+      };
+
+      document.getElementById("openSchoolProfileBtn").addEventListener("click", openSchoolProfileModal);
+      document.getElementById("tileSchoolProfileBtn").addEventListener("click", openSchoolProfileModal);
+      document.getElementById("closeSchoolProfileModalBtn").addEventListener("click", closeSchoolProfileModal);
+      document.getElementById("cancelSchoolProfileBtn").addEventListener("click", closeSchoolProfileModal);
+
+      spForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        spErrBox.style.display = "none";
+        const schoolName = document.getElementById("spSchoolName").value.trim();
+        if (!schoolName) {
+          spErrBox.textContent = "कृपया विद्यालय का नाम दर्ज करें।";
+          spErrBox.style.display = "block";
+          return;
+        }
+        const rawMobs = spAdminInputs.map((inp) => inp.value.trim());
+        const invalidMob = rawMobs.find((m) => m && !/^\d{10}$/.test(m));
+        if (invalidMob) {
+          spErrBox.textContent = "कृपया प्रत्येक एडमिन मोबाइल नंबर पूरे 10 अंकों का दर्ज करें (या खाली छोड़ें)।";
+          spErrBox.style.display = "block";
+          return;
+        }
+        spSaveBtn.disabled = true;
+        spSaveBtn.textContent = "सहेजा जा रहा है...";
+        try {
+          await saveSchoolInfoProfile(session, {
+            schoolName,
+            tagline: document.getElementById("spTagline").value.trim(),
+            principalName: document.getElementById("spPrincipalName").value.trim(),
+            phone: document.getElementById("spPhone").value.trim(),
+            email: document.getElementById("spEmail").value.trim(),
+            affiliationNo: document.getElementById("spAffiliationNo").value.trim(),
+            recognitionNo: document.getElementById("spRecognitionNo").value.trim(),
+            tehsilName: document.getElementById("spTehsilName").value.trim(),
+            villageName: document.getElementById("spVillageName").value.trim(),
+            address: document.getElementById("spAddress").value.trim(),
+            adminMobileNumbers: formatAdminMobileNumbersCsv(rawMobs)
+          });
+          renderWelcomeHeader();
+          closeSchoolProfileModal();
+          showToast("विद्यालय प्रोफ़ाइल व एडमिन मोबाइल नंबर सुरक्षित किए गए ✓");
+          if (session.baseRole === "TEACHER" && !session.isTeacherAdminEligible) {
+            window.location.href = "./teacherPortal.html";
+          }
+        } catch (err) {
+          spErrBox.textContent = err?.message || "प्रोफ़ाइल सहेजने में त्रुटि आई।";
+          spErrBox.style.display = "block";
+        } finally {
+          spSaveBtn.disabled = false;
+          spSaveBtn.textContent = "💾 सुरक्षित करें";
+        }
+      });
 
       const openBtn = document.getElementById("openBoardDirectBtn");
       openBtn.href = BOARD_RESULTS_URL;
@@ -534,6 +723,9 @@
 
       initAppShell(session, "dashBoard", "डैशबोर्ड", () => loadDashboard(true));
       await loadDashboard(false);
+      if (new URLSearchParams(window.location.search).get("openSchoolProfile") === "1") {
+        openSchoolProfileModal();
+      }
     }
   </script>
 </body>
