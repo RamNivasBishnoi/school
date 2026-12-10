@@ -79,7 +79,7 @@ const DISTRICT_TO_REPO_SLOTS = {
 
 const TREE_CACHE_KEY = "vt_raj_2011_tree_v1";
 const PENDING_SCHOOL_OVERRIDES_KEY = "vt_pending_school_vt_overrides_v1";
-const INDIA_50_CACHE_KEY = "vt_india_50_raj_districts_v1";
+const INDIA_50_CACHE_KEY = "vt_india_50_raj_districts_v2";
 const INDIA_RAW_BASE = "https://raw.githubusercontent.com/itsmeramtheboss/India/main/";
 
 // Exact 50 Rajasthan District GeoJSON specs from India repo (41 Official + 9 Cancelled inheriting parent fill color)
@@ -543,7 +543,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       for (const poly of rawPolys) {
         const outer = poly?.[0];
         if (!Array.isArray(outer) || outer.length < 3) continue;
-        const step = outer.length > 95 ? Math.ceil(outer.length / 95) : 1;
+        const step = outer.length > 260 ? Math.ceil(outer.length / 260) : 1;
         const pts = [];
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         let sumX = 0, sumY = 0;
@@ -563,11 +563,26 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         }
         if (pts.length < 3) continue;
         rings.push(pts);
-        const approxArea = Math.max(1, (maxX - minX) * (maxY - minY));
+        // True shoelace area & centroid for accurate district boundary labels
+        let area2 = 0, cx2 = 0, cy2 = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const [x0, y0] = pts[i];
+          const [x1, y1] = pts[(i + 1) % pts.length];
+          const cross = x0 * y1 - x1 * y0;
+          area2 += cross;
+          cx2 += (x0 + x1) * cross;
+          cy2 += (y0 + y1) * cross;
+        }
+        const polyArea = Math.abs(area2) * 0.5;
+        const approxArea = polyArea > 1 ? polyArea : Math.max(1, (maxX - minX) * (maxY - minY));
         totalArea += approxArea;
         if (approxArea > bestArea) {
           bestArea = approxArea;
-          bestLbl = [Math.round((sumX / pts.length) * 10) / 10, Math.round((sumY / pts.length) * 10) / 10];
+          if (Math.abs(area2) > 1e-4) {
+            bestLbl = [Math.round((cx2 / (3 * area2)) * 10) / 10, Math.round((cy2 / (3 * area2)) * 10) / 10];
+          } else {
+            bestLbl = [Math.round((sumX / pts.length) * 10) / 10, Math.round((sumY / pts.length) * 10) / 10];
+          }
         }
       }
     }
@@ -1446,19 +1461,23 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           }
           const pinCol = sc.hasPendingLocalRequest ? "#d97706" : "#15803d";
           labels.push(`<circle class="vt-map-pin" data-base-r="8.5" data-base-sw="2.2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="8.5" fill="${pinCol}" stroke="#ffffff" stroke-width="2.2" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="15.5" data-base-sw="3.5" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-14" x="${sx.toFixed(1)}" y="${(sy - 14).toFixed(1)}" text-anchor="middle" font-size="15.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.5px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 30))}</text>`);
+          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="15.5" data-base-sw="3.5" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-14" x="${sx.toFixed(1)}" y="${(sy - 14).toFixed(1)}" text-anchor="middle" font-size="15.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.5px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 38))}</text>`);
         });
       } else if (hasSchool) {
         const coordSchools = linkedList.filter((s) => s.latitude && s.longitude && s.latitude >= 20 && s.latitude <= 35 && s.longitude >= 65 && s.longitude <= 85);
         if (coordSchools.length > 0) {
-          coordSchools.forEach((sc, idx) => {
+          coordSchools.forEach((sc) => {
             const [sx, sy] = proj(sc.longitude, sc.latitude);
             labels.push(`<circle class="vt-map-pin" data-base-r="6.2" data-base-sw="1.6" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6.2" fill="${sc.hasPendingLocalRequest ? "#d97706" : "#15803d"}" stroke="#ffffff" stroke-width="1.6" />`);
-            labels.push(`<text class="vt-map-label vt-school-label" data-base-font="12.5" data-base-sw="3.0" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-9.5" x="${sx.toFixed(1)}" y="${(sy - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.0px;">${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 22))}</text>`);
+            labels.push(`<text class="vt-map-label vt-school-label" data-base-font="12.5" data-base-sw="3.0" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-9.5" x="${sx.toFixed(1)}" y="${(sy - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.0px;">🏫 ${escapeHtml(sc.schoolName.slice(0, 28))}</text>`);
           });
         } else {
+          const firstSch = linkedList[0];
+          const schLabel = linkedList.length === 1
+            ? firstSch.schoolName.slice(0, 32)
+            : `${firstSch.schoolName.slice(0, 24)} (+${linkedList.length - 1})`;
           labels.push(`<circle class="vt-map-pin" data-base-r="6.0" data-base-sw="1.5" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6.0" fill="#dc2626" stroke="#ffffff" stroke-width="1.5" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="13.0" data-base-sw="3.1" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-9.5" x="${lx.toFixed(1)}" y="${(ly - 9.5).toFixed(1)}" text-anchor="middle" font-size="13.0" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#7f1d1d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.1px;">🏫 ${escapeHtml(f.villageName)} (${linkedList.length})</text>`);
+          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="12.5" data-base-sw="3.1" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-9.5" x="${lx.toFixed(1)}" y="${(ly - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#7f1d1d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.1px;">🏫 ${escapeHtml(schLabel)}</text>`);
         }
       } else if (primaryFeats.length <= 240) {
         labels.push(`<text class="vt-map-label vt-village-label" data-base-font="11.2" data-base-sw="${satelliteEnabled ? "2.8" : "2.4"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="11.2" font-weight="700" fill="${satelliteEnabled ? "#ffffff" : "#0f172a"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:${satelliteEnabled ? "2.8px" : "2.4px"};">${escapeHtml(f.villageName)}</text>`);
