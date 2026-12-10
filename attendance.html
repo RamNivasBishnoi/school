@@ -117,6 +117,108 @@
       opacity: 0.48;
       cursor: not-allowed;
     }
+    .att-summary-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .att-summary-row2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+    }
+    .att-stat-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .att-stat-hdr {
+      padding: 6px 10px;
+      text-align: center;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 12.5px;
+      letter-spacing: 0.2px;
+    }
+    .att-stat-hdr.purple { background: #4527a0; }
+    .att-stat-hdr.blue { background: #1565c0; }
+    .att-stat-hdr.green { background: #2e7d32; }
+    .att-stat-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .att-stat-table th,
+    .att-stat-table td {
+      padding: 6px 6px;
+      text-align: center;
+      border: 1px solid #cbd5e1;
+      border-bottom: none;
+    }
+    .att-stat-table th {
+      background: #f1f5f9;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 11.5px;
+    }
+    .att-stat-table td {
+      font-weight: 800;
+      font-size: 13px;
+      color: #0f172a;
+    }
+    .att-stat-table td.tot-purple { background: #ede7f6; color: #311b92; }
+    .att-stat-table td.tot-blue { background: #e3f2fd; color: #0d47a1; }
+    .att-stat-table td.tot-green { background: #e8f5e9; color: #1b5e20; }
+    .att-cat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      border-top: 1.5px solid #cbd5e1;
+    }
+    .att-cat-card {
+      border-right: 1px solid #cbd5e1;
+      border-bottom: 1px solid #cbd5e1;
+      background: #ffffff;
+    }
+    .att-cat-title {
+      background: #f3e5f5;
+      color: #4a148c;
+      text-align: center;
+      font-weight: 800;
+      font-size: 11.5px;
+      padding: 4px 6px;
+      border-bottom: 1px solid #cbd5e1;
+    }
+    .att-cat-card table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+    .att-cat-card th,
+    .att-cat-card td {
+      padding: 4px 3px;
+      text-align: center;
+      border-right: 1px solid #e2e8f0;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .att-cat-card th:last-child,
+    .att-cat-card td:last-child { border-right: none; }
+    .att-cat-card tr:last-child td { border-bottom: none; }
+    .att-cat-card th {
+      background: #f8fafc;
+      color: #334155;
+      font-weight: 700;
+      font-size: 10px;
+    }
+    .att-cat-card td {
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .att-cat-card td.cat-tot {
+      background: #ede7f6;
+      color: #311b92;
+    }
   </style>
 </head>
 <body>
@@ -1125,34 +1227,7 @@
         .badge-danger { background: #fee2e2; color: #991b1b; }
         .badge-primary { background: #dbeafe; color: #1d4ed8; }
         .badge-warn { background: #fef3c7; color: #92400e; }
-        .pdf-legend { font-size: 9.5px; color: #334155; margin-bottom: 6px; font-weight: 700; }
-        .att-monthly-table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 8px; }
-        .att-monthly-table th, .att-monthly-table td {
-          border: 1px solid #475569;
-          padding: 2.5px 1.5px;
-          text-align: center;
-          white-space: nowrap;
-          line-height: 1.2;
-        }
-        .att-monthly-table td.name-col, .att-monthly-table th.name-col {
-          position: static !important;
-          text-align: left;
-          padding: 2.5px 4px;
-          min-width: 82px;
-          max-width: 135px;
-          white-space: normal;
-          word-break: break-word;
-          font-size: 8.5px;
-        }
-        .att-monthly-table td.roll-col, .att-monthly-table th.roll-col {
-          min-width: 24px;
-          font-size: 8px;
-        }
-        .att-monthly-table tfoot td {
-          background: #e2e8f0 !important;
-          font-weight: 800;
-          color: #0f172a;
-        }
+        .pdf-legend { font-size: 8.5px; color: #334155; margin-bottom: 3px; font-weight: 700; }
         .att-cell-p { color: #065f46 !important; background: #dcfce7 !important; font-weight: 800; }
         .att-cell-a { color: #991b1b !important; background: #fee2e2 !important; font-weight: 800; }
         .att-cell-l { color: #1d4ed8 !important; background: #dbeafe !important; font-weight: 800; }
@@ -1160,6 +1235,175 @@
         .att-cell-s { color: #92400e !important; background: #fef3c7 !important; font-weight: 700; }
         .att-cell-h { color: #5b21b6 !important; background: #ede9fe !important; font-weight: 700; }
       `;
+
+      const buildMonthlyPrintCss = (rowCount, categoryCount = 0) => {
+        // Dynamically tune table density so up to ~42 rows fit cleanly on ONE A4 landscape page
+        let cellFont = "8.2px";
+        let nameFont = "8.4px";
+        let cellPad = "2.6px 1.2px";
+        let namePad = "2.6px 3.5px";
+        let cellLine = "1.18";
+        let signMarginTop = "10px";
+        let signPadTop = "10px";
+
+        if (rowCount > 32 && rowCount <= 42) {
+          cellFont = "6.4px";
+          nameFont = "6.7px";
+          cellPad = "0.9px 0.5px";
+          namePad = "0.9px 2.5px";
+          cellLine = "1.04";
+          signMarginTop = "5px";
+          signPadTop = "6px";
+        } else if (rowCount > 24 && rowCount <= 32) {
+          cellFont = "7.0px";
+          nameFont = "7.3px";
+          cellPad = "1.4px 0.8px";
+          namePad = "1.4px 3px";
+          cellLine = "1.08";
+          signMarginTop = "6px";
+          signPadTop = "7px";
+        } else if (rowCount > 16 && rowCount <= 24) {
+          cellFont = "7.6px";
+          nameFont = "7.9px";
+          cellPad = "1.9px 1px";
+          namePad = "1.9px 3px";
+          cellLine = "1.12";
+          signMarginTop = "8px";
+          signPadTop = "8px";
+        } else if (rowCount > 42) {
+          // Multi-page readable layout when class has > 42 entries
+          cellFont = "7.4px";
+          nameFont = "7.7px";
+          cellPad = "1.8px 1px";
+          namePad = "1.8px 3px";
+          cellLine = "1.12";
+        }
+
+        const compactHdr = rowCount > 22;
+        const wrapCats = categoryCount >= 5;
+        return `
+          ${REPORT_PRINT_CSS}
+          @page {
+            size: A4 landscape;
+            margin: 5mm 5mm 8mm 5mm;
+          }
+          body { font-size: 9px; line-height: 1.2; }
+          .pdf-header {
+            padding: ${compactHdr ? "3px 8px" : "5px 10px"};
+            margin-bottom: 4px;
+            border-width: 1.5px;
+            border-radius: 6px;
+          }
+          .pdf-school-name { font-size: ${compactHdr ? "13px" : "15px"}; }
+          .pdf-school-sub { font-size: 8.5px; margin-top: 1px; }
+          .pdf-doc-title { font-size: 10px; padding: 1.5px 10px; margin: 2px 0 1px 0; }
+          .pdf-doc-subtitle { font-size: 9px; margin-top: 1.5px; }
+          .pdf-meta-bar { font-size: 8px; margin-top: 2px; padding-top: 2px; gap: 3px 10px; }
+          .pdf-body { padding-bottom: 16px; }
+          .pdf-footer { padding: 2px 4px 1px 4px; font-size: 8px; }
+          .pdf-sign-row {
+            margin-top: ${signMarginTop};
+            padding-top: ${signPadTop};
+            font-size: 9px;
+          }
+          .pdf-summary-band {
+            display: flex;
+            flex-wrap: ${wrapCats ? "wrap" : "nowrap"};
+            align-items: stretch;
+            gap: 4px;
+            margin-bottom: 4px;
+            page-break-inside: avoid;
+            break-inside: avoid;
+          }
+          .pdf-sum-card {
+            border: 1px solid #334155;
+            border-radius: 4px;
+            overflow: hidden;
+            background: #ffffff;
+            flex: 1 1 ${wrapCats ? "45%" : "auto"};
+          }
+          .pdf-sum-card.cat-wide {
+            flex: ${wrapCats ? "1 1 100%" : (categoryCount > 0 ? "2.4 1 auto" : "1.1 1 auto")};
+          }
+          .pdf-sum-hdr {
+            text-align: center;
+            color: #ffffff !important;
+            font-weight: 800;
+            font-size: 8px;
+            padding: 2px 4px;
+            line-height: 1.15;
+          }
+          .pdf-sum-hdr.purple { background: #4527a0 !important; }
+          .pdf-sum-hdr.blue { background: #1565c0 !important; }
+          .pdf-sum-hdr.green { background: #2e7d32 !important; }
+          .pdf-sum-tbl {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0;
+            font-size: 7.5px;
+          }
+          .pdf-sum-tbl th, .pdf-sum-tbl td {
+            border: 1px solid #475569;
+            border-bottom: none;
+            padding: 1.5px 2px;
+            text-align: center;
+            line-height: 1.12;
+            white-space: nowrap;
+          }
+          .pdf-sum-tbl th:first-child, .pdf-sum-tbl td:first-child { border-left: none; }
+          .pdf-sum-tbl th:last-child, .pdf-sum-tbl td:last-child { border-right: none; }
+          .pdf-sum-tbl th {
+            background: #f1f5f9 !important;
+            color: #0f172a !important;
+            font-weight: 700;
+            font-size: 7px;
+          }
+          .pdf-sum-tbl th.cat-group-th {
+            background: #f3e5f5 !important;
+            color: #4a148c !important;
+            font-weight: 800;
+            font-size: 7.3px;
+          }
+          .pdf-sum-tbl td { font-weight: 800; color: #0f172a; }
+          .pdf-sum-tbl td.tot-purple { background: #ede7f6 !important; color: #311b92 !important; }
+          .pdf-sum-tbl td.tot-blue { background: #e3f2fd !important; color: #0d47a1 !important; }
+          .pdf-sum-tbl td.tot-green { background: #e8f5e9 !important; color: #1b5e20 !important; }
+          .att-monthly-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: auto;
+            font-size: ${cellFont};
+            margin-top: 2px;
+          }
+          .att-monthly-table th, .att-monthly-table td {
+            border: 1px solid #475569;
+            padding: ${cellPad};
+            text-align: center;
+            white-space: nowrap;
+            line-height: ${cellLine};
+          }
+          .att-monthly-table td.name-col, .att-monthly-table th.name-col {
+            position: static !important;
+            text-align: left;
+            padding: ${namePad};
+            min-width: 72px;
+            max-width: 126px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: ${nameFont};
+          }
+          .att-monthly-table td.roll-col, .att-monthly-table th.roll-col {
+            min-width: 20px;
+            font-size: ${cellFont};
+          }
+          .att-monthly-table tfoot td {
+            background: #e2e8f0 !important;
+            font-weight: 800;
+            color: #0f172a;
+          }
+        `;
+      };
 
       const PDF_SIGNATURES_HTML = `
         <div class="pdf-sign-row">
@@ -1429,6 +1673,42 @@
         };
       };
 
+      const isBoyGender = (obj) => {
+        const g = String(obj?.gender || "").trim().toLowerCase();
+        return g === "male" || g === "boy" || g === "m" || g === "छात्र" || g === "बालक" || g === "लड़का" || g === "पुरुष";
+      };
+
+      const isGirlGender = (obj) => {
+        const g = String(obj?.gender || "").trim().toLowerCase();
+        return g === "female" || g === "girl" || g === "f" || g === "छात्रा" || g === "बालिका" || g === "लड़की" || g === "महिला";
+      };
+
+      const computeRecordMeetings = (rec) => {
+        if (!rec) return { p: 0, a: 0, l: 0 };
+        const m1 = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
+        const m2 = String(rec.meeting2Status || m1 || "").trim().toUpperCase();
+        let p = 0, a = 0, l = 0;
+        if (m1 === "HALF_DAY" || m2 === "HALF_DAY") {
+          p = 1;
+          const other = m1 === "HALF_DAY" ? m2 : m1;
+          if (LEAVE_CODES.has(other)) l = 1;
+          else a = 1;
+        } else {
+          [m1, m2].forEach((st) => {
+            if (PRESENT_CODES.has(st)) p++;
+            else if (ABSENT_CODES.has(st)) a++;
+            else if (LEAVE_CODES.has(st)) l++;
+          });
+        }
+        return { p, a, l };
+      };
+
+      const formatDayNum = (val) => {
+        if (!Number.isFinite(val) || val <= 0.0001) return "0";
+        const r = Math.round(val);
+        return Math.abs(val - r) < 0.01 ? String(r) : val.toFixed(1);
+      };
+
       const renderMonthlyReport = () => {
         const ym = getSelectedYm();
         const scopeVal = document.getElementById("repMonthlyScope").value || "";
@@ -1445,16 +1725,19 @@
         const [yrStr, moStr] = ym.split("-");
         const year = Number(yrStr);
         const month = Number(moStr);
+        const reportMonthIdx = year * 12 + (month - 1);
         const daysInMonth = new Date(year, month, 0).getDate();
         const holidayMap = buildHolidayMap();
-        const monthLabel = `${MONTH_NAMES_HI[month - 1] || moStr} ${year}`;
+        const monthLabel = `${MONTH_NAMES_HI[month - 1] || moStr} - ${year}`;
 
         const isTeacherScope = scopeVal === "ALL_TEACHERS" || scopeVal === "SELF_TEACHER";
         let entities = [];
+        let rawPeople = [];
         let scopeTitle = "";
         let scopeShort = "";
 
         if (scopeVal === "SELF_TEACHER" && myTeacherRecord) {
+          rawPeople = [myTeacherRecord];
           entities = [{
             id: Number(myTeacherRecord.id),
             roll: myTeacherRecord.employeeCode || "1",
@@ -1463,14 +1746,14 @@
           scopeTitle = `स्वयं की मासिक उपस्थिति — ${entities[0].name}`;
           scopeShort = entities[0].name;
         } else if (scopeVal === "ALL_TEACHERS") {
-          entities = [...teachersList]
+          rawPeople = [...teachersList]
             .filter(isActiveTeacher)
-            .sort((a, b) => String(a.fullName || a.name || "").localeCompare(String(b.fullName || b.name || "")))
-            .map((t, i) => ({
-              id: Number(t.id),
-              roll: t.employeeCode || String(i + 1),
-              name: t.fullName || t.name || `Teacher #${t.id}`
-            }));
+            .sort((a, b) => String(a.fullName || a.name || "").localeCompare(String(b.fullName || b.name || "")));
+          entities = rawPeople.map((t, i) => ({
+            id: Number(t.id),
+            roll: t.employeeCode || String(i + 1),
+            name: t.fullName || t.name || `Teacher #${t.id}`
+          }));
           scopeTitle = "अध्यापक मासिक उपस्थिति सारणी";
           scopeShort = "सभी अध्यापक";
         } else {
@@ -1479,14 +1762,14 @@
           const clsName = clsObj ? `${clsObj.className || `Class ${cid}`}${clsObj.section ? ` (${clsObj.section})` : ""}` : `Class #${cid}`;
           scopeTitle = `मासिक उपस्थिति सारणी — ${clsName}`;
           scopeShort = clsName;
-          entities = studentsList
+          rawPeople = studentsList
             .filter((s) => Number(s.classId) === cid && isActiveStudent(s))
-            .sort((a, b) => Number(a.rollNo || 999999) - Number(b.rollNo || 999999) || String(a.fullName || "").localeCompare(String(b.fullName || "")))
-            .map((s, idx) => ({
-              id: Number(s.id),
-              roll: s.rollNo || String(idx + 1),
-              name: s.fullName || "-"
-            }));
+            .sort((a, b) => Number(a.rollNo || 999999) - Number(b.rollNo || 999999) || String(a.fullName || "").localeCompare(String(b.fullName || "")));
+          entities = rawPeople.map((s, idx) => ({
+            id: Number(s.id),
+            roll: s.rollNo || String(idx + 1),
+            name: s.fullName || "-"
+          }));
         }
 
         if (entities.length === 0) {
@@ -1496,35 +1779,116 @@
           return;
         }
 
-        // Index deduplicated attendance for selected month (YYYY-MM)
+        // 1) Gender & Dynamic Non-Zero Category Breakdown (Exact Android parity)
+        const boysCount = rawPeople.filter(isBoyGender).length;
+        const girlsCount = rawPeople.filter(isGirlGender).length;
+        const totalPeopleCount = rawPeople.length;
+
+        const buildCatCount = (label, predicate) => {
+          const matched = rawPeople.filter(predicate);
+          return {
+            label,
+            boys: matched.filter(isBoyGender).length,
+            girls: matched.filter(isGirlGender).length,
+            total: matched.length
+          };
+        };
+
+        const nonZeroCategories = isTeacherScope
+          ? []
+          : [
+              buildCatCount("Gen", (st) => {
+                const c = String(st.category || "").trim().toUpperCase();
+                return c === "GENERAL" || c === "GEN" || c === "UR" || c === "सामान्य";
+              }),
+              buildCatCount("OBC", (st) => String(st.category || "").trim().toUpperCase() === "OBC"),
+              buildCatCount("SBC", (st) => String(st.category || "").trim().toUpperCase() === "SBC"),
+              buildCatCount("MBC", (st) => String(st.category || "").trim().toUpperCase() === "MBC"),
+              buildCatCount("ST", (st) => String(st.category || "").trim().toUpperCase() === "ST"),
+              buildCatCount("SC", (st) => String(st.category || "").trim().toUpperCase() === "SC"),
+              buildCatCount("EWS", (st) => String(st.category || "").trim().toUpperCase() === "EWS"),
+              buildCatCount("RTE", (st) => Boolean(st.isRte) || String(st.category || "").trim().toUpperCase() === "RTE"),
+              buildCatCount("BPL", (st) =>
+                String(st.category || "").toUpperCase().includes("BPL") ||
+                String(st.caste || "").toUpperCase().includes("BPL")
+              )
+            ].filter((c) => c.total > 0);
+
+        // 2) Session Working Days & Average Attendance (Exact Android AttendanceScreen.kt formula)
+        const entityIdSet = new Set(entities.map((e) => e.id));
         const attMatrix = new Map(); // entityId|day -> PRESENT/ABSENT/LEAVE/HALF_DAY
+        const thisMonthDates = new Set();
+        const prevMonthsDates = new Set();
+        const thisMonthPresentByEntity = new Map();
+        const prevMonthsPresentByEntity = new Map();
+        let sumThisPresentMeetings = 0;
+        let sumPrevPresentMeetings = 0;
+
         attendanceList.forEach((a) => {
           const tType = String(a.targetType || "STUDENT").toUpperCase();
           if (isTeacherScope && tType !== "TEACHER") return;
           if (!isTeacherScope && tType !== "STUDENT") return;
-          const iso = a._isoDate || toIsoDate(a.date);
-          if (!iso || !iso.startsWith(`${ym}-`)) return;
-          const dayNum = Number(iso.slice(8, 10));
           const tid = Number(a.targetId ?? a.studentId);
-          const st = normalizeStatus(a);
-          if (st && dayNum >= 1 && dayNum <= daysInMonth) {
-            attMatrix.set(`${tid}|${dayNum}`, st);
+          if (!entityIdSet.has(tid)) return;
+
+          const iso = a._isoDate || toIsoDate(a.date);
+          if (!iso || iso.length < 10) return;
+          const rYear = Number(iso.slice(0, 4));
+          const rMonth = Number(iso.slice(5, 7));
+          const rDay = Number(iso.slice(8, 10));
+          const mIdx = rYear * 12 + (rMonth - 1);
+
+          // Store selected month cells for day-by-day grid
+          if (mIdx === reportMonthIdx && rDay >= 1 && rDay <= daysInMonth) {
+            const st = normalizeStatus(a);
+            if (st) attMatrix.set(`${tid}|${rDay}`, st);
+          }
+
+          // Exclude future months, Sundays, and Holidays from Working Days & Average Attendance
+          if (mIdx > reportMonthIdx) return;
+          const dt = new Date(rYear, rMonth - 1, rDay);
+          if (Number.isNaN(dt.getTime()) || dt.getDay() === 0) return;
+          if (holidayMap.has(iso)) return;
+
+          const mt = computeRecordMeetings(a);
+          if (mIdx === reportMonthIdx) {
+            thisMonthDates.add(iso);
+            thisMonthPresentByEntity.set(tid, (thisMonthPresentByEntity.get(tid) || 0) + mt.p);
+            sumThisPresentMeetings += mt.p;
+          } else {
+            prevMonthsDates.add(iso);
+            prevMonthsPresentByEntity.set(tid, (prevMonthsPresentByEntity.get(tid) || 0) + mt.p);
+            sumPrevPresentMeetings += mt.p;
           }
         });
 
+        const wdThis = thisMonthDates.size;
+        const wdPrev = prevMonthsDates.size;
+        const wdTotal = wdThis + wdPrev;
+
+        const sumTotalPresentMeetings = sumThisPresentMeetings + sumPrevPresentMeetings;
+        const attDaysThis = sumThisPresentMeetings / 2.0;
+        const attDaysPrev = sumPrevPresentMeetings / 2.0;
+        const attDaysTotal = sumTotalPresentMeetings / 2.0;
+
+        const avgThis = wdThis > 0 ? attDaysThis / wdThis : 0;
+        const avgPrev = wdPrev > 0 ? attDaysPrev / wdPrev : 0;
+        const avgTotal = wdTotal > 0 ? attDaysTotal / wdTotal : 0;
+
         const dayMeta = [];
-        let workingDays = 0;
+        let calendarWorkingDays = 0;
         const perDayPresentCounts = new Array(daysInMonth).fill(0);
         for (let d = 1; d <= daysInMonth; d++) {
           const dIso = `${ym}-${String(d).padStart(2, "0")}`;
           const isSun = new Date(year, month - 1, d).getDay() === 0;
           const holTitle = holidayMap.get(dIso) || "";
           const isHol = Boolean(holTitle);
-          if (!isSun && !isHol) workingDays++;
+          if (!isSun && !isHol) calendarWorkingDays++;
           dayMeta.push({ d, dIso, isSun, isHol, holTitle });
         }
 
         let grandP = 0, grandA = 0, grandL = 0, grandHd = 0, grandMarked = 0;
+        let grandPrevDays = 0, grandCumDays = 0;
         const bodyRows = entities.map((ent) => {
           let p = 0, a = 0, l = 0, hd = 0;
           const dayCells = dayMeta.map((dm, dIdx) => {
@@ -1549,16 +1913,24 @@
             if (dm.isHol) return `<td class="att-cell-h" title="${escapeHtml(dm.holTitle)}">H</td>`;
             return `<td>-</td>`;
           }).join("");
+
           const denom = p + a + l + hd;
-          const effPresent = p + hd * 0.5;
-          const pct = denom > 0 ? Math.round((effPresent * 100) / denom) : 0;
-          const pDisp = hd > 0 ? `${p}+${hd}H` : `${p}`;
+          const effPresentThis = p + hd * 0.5;
+          const prevDays = (prevMonthsPresentByEntity.get(ent.id) || 0) / 2.0;
+          const cumDays = effPresentThis + prevDays;
+          grandPrevDays += prevDays;
+          grandCumDays += cumDays;
+
+          const pct = denom > 0 ? Math.round((effPresentThis * 100) / denom) : 0;
+          const pDisp = formatDayNum(effPresentThis);
           return `
             <tr>
               <td class="roll-col">${escapeHtml(ent.roll)}</td>
               <td class="name-col"><strong>${escapeHtml(ent.name)}</strong></td>
               ${dayCells}
               <td class="att-cell-p">${pDisp}</td>
+              <td>${formatDayNum(prevDays)}</td>
+              <td class="att-cell-p">${formatDayNum(cumDays)}</td>
               <td class="att-cell-a">${a}</td>
               <td class="att-cell-l">${l}</td>
               <td><strong>${pct}%</strong></td>
@@ -1568,15 +1940,111 @@
 
         const overallPct = grandMarked > 0 ? Math.round(((grandP + grandHd * 0.5) * 100) / grandMarked) : 0;
         kpiEl.innerHTML = `
-          <div class="kpi-card"><div class="kpi-label">माह व कार्यदिवस</div><div class="kpi-value" style="font-size:18px;">${escapeHtml(monthLabel)}</div><div class="kpi-sub">${workingDays} कार्यदिवस</div></div>
-          <div class="kpi-card"><div class="kpi-label">कुल उपस्थित (P)</div><div class="kpi-value" style="color:#065f46;">${grandP}${grandHd > 0 ? ` <small style="font-size:12px;">(+${grandHd} HD)</small>` : ""}</div></div>
-          <div class="kpi-card"><div class="kpi-label">कुल अनुपस्थित (A)</div><div class="kpi-value" style="color:#991b1b;">${grandA}</div></div>
-          <div class="kpi-card"><div class="kpi-label">औसत उपस्थिति</div><div class="kpi-value">${overallPct}%</div><div class="kpi-sub">अवकाश (L): ${grandL}</div></div>
+          <div class="kpi-card"><div class="kpi-label">माह व कार्यदिवस</div><div class="kpi-value" style="font-size:17px;">${escapeHtml(monthLabel)}</div><div class="kpi-sub">पढ़ाई दिवस: ${wdThis} (कुल सत्र: ${wdTotal})</div></div>
+          <div class="kpi-card"><div class="kpi-label">${isTeacherScope ? "औसत स्टाफ उपस्थिति" : "औसत छात्र उपस्थिति"}</div><div class="kpi-value" style="color:#065f46;">${avgThis.toFixed(2)}</div><div class="kpi-sub">गत माह: ${avgPrev.toFixed(2)} • योग: ${avgTotal.toFixed(2)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${isTeacherScope ? "कुल अध्यापक" : "कुल विद्यार्थी"}</div><div class="kpi-value" style="color:#4527a0;">${totalPeopleCount}</div><div class="kpi-sub">${isTeacherScope ? `पुरुष: ${boysCount} • महिला: ${girlsCount}` : `छात्र: ${boysCount} • छात्राएं: ${girlsCount}`}</div></div>
+          <div class="kpi-card"><div class="kpi-label">मासिक उपस्थिति %</div><div class="kpi-value">${overallPct}%</div><div class="kpi-sub">P: ${formatDayNum(grandP + grandHd * 0.5)} • A: ${grandA} • L: ${grandL}</div></div>
+        `;
+
+        // 3) Build Android-parity On-Screen Monthly Summary Tables (विद्यार्थी + कैटेगरी | पढ़ाई के दिनों की संख्या | औसत छात्र उपस्थिति)
+        const maleLbl = isTeacherScope ? "पुरुष" : "छात्र";
+        const femaleLbl = isTeacherScope ? "महिला" : "छात्राएं";
+        const strengthTitle = isTeacherScope ? "अध्यापक / स्टाफ" : "विद्यार्थी";
+        const avgTitle = isTeacherScope ? "औसत अध्यापक उपस्थिति" : "औसत छात्र उपस्थिति";
+
+        const screenCategoryHtml = nonZeroCategories.length > 0
+          ? `<div class="att-cat-grid">${nonZeroCategories.map((cat) => `
+              <div class="att-cat-card">
+                <div class="att-cat-title">${escapeHtml(cat.label)}</div>
+                <table>
+                  <thead><tr><th>छात्र</th><th>छात्राएं</th><th>योग</th></tr></thead>
+                  <tbody><tr><td>${cat.boys}</td><td>${cat.girls}</td><td class="cat-tot">${cat.total}</td></tr></tbody>
+                </table>
+              </div>
+            `).join("")}</div>`
+          : "";
+
+        const screenSummaryHtml = `
+          <div class="att-summary-stack">
+            <div class="att-stat-box">
+              <div class="att-stat-hdr purple">${strengthTitle}</div>
+              <table class="att-stat-table">
+                <thead><tr><th>${maleLbl}</th><th>${femaleLbl}</th><th>योग</th></tr></thead>
+                <tbody><tr><td>${boysCount}</td><td>${girlsCount}</td><td class="tot-purple">${totalPeopleCount}</td></tr></tbody>
+              </table>
+              ${screenCategoryHtml}
+            </div>
+            <div class="att-summary-row2">
+              <div class="att-stat-box">
+                <div class="att-stat-hdr blue">पढ़ाई के दिनों की संख्या (कार्य दिवस)</div>
+                <table class="att-stat-table">
+                  <thead><tr><th>इस माह</th><th>गत माह</th><th>योग</th></tr></thead>
+                  <tbody><tr><td>${wdThis}</td><td>${wdPrev}</td><td class="tot-blue">${wdTotal}</td></tr></tbody>
+                </table>
+              </div>
+              <div class="att-stat-box">
+                <div class="att-stat-hdr green">${avgTitle}</div>
+                <table class="att-stat-table">
+                  <thead><tr><th>इस माह</th><th>गत माह</th><th>योग</th></tr></thead>
+                  <tbody><tr><td>${avgThis.toFixed(2)}</td><td>${avgPrev.toFixed(2)}</td><td class="tot-green">${avgTotal.toFixed(2)}</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+
+        // 4) Build Compact Horizontal Single-Band Summary Strip for Single-Page A4 Landscape PDF
+        const pdfCatCols = nonZeroCategories.length > 0
+          ? {
+              groupHeaders: nonZeroCategories.map((c) => `<th colspan="3" class="cat-group-th">${escapeHtml(c.label)}</th>`).join(""),
+              subHeaders: nonZeroCategories.map(() => `<th>छा.</th><th>छात.</th><th>योग</th>`).join(""),
+              values: nonZeroCategories.map((c) => `<td>${c.boys}</td><td>${c.girls}</td><td class="tot-purple">${c.total}</td>`).join("")
+            }
+          : { groupHeaders: "", subHeaders: "", values: "" };
+
+        const pdfSummaryStripHtml = `
+          <div class="pdf-summary-band">
+            <div class="pdf-sum-card cat-wide">
+              <div class="pdf-sum-hdr purple">${strengthTitle}${nonZeroCategories.length > 0 ? " (वर्गवार विवरण)" : ""}</div>
+              <table class="pdf-sum-tbl">
+                <thead>
+                  <tr>
+                    <th colspan="3">कुल ${strengthTitle}</th>
+                    ${pdfCatCols.groupHeaders}
+                  </tr>
+                  <tr>
+                    <th>${maleLbl}</th><th>${femaleLbl}</th><th>योग</th>
+                    ${pdfCatCols.subHeaders}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>${boysCount}</td><td>${girlsCount}</td><td class="tot-purple">${totalPeopleCount}</td>
+                    ${pdfCatCols.values}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pdf-sum-card">
+              <div class="pdf-sum-hdr blue">पढ़ाई के दिन (कार्य दिवस)</div>
+              <table class="pdf-sum-tbl">
+                <thead><tr><th>इस माह</th><th>गत माह</th><th>योग</th></tr></thead>
+                <tbody><tr><td>${wdThis}</td><td>${wdPrev}</td><td class="tot-blue">${wdTotal}</td></tr></tbody>
+              </table>
+            </div>
+            <div class="pdf-sum-card">
+              <div class="pdf-sum-hdr green">${avgTitle}</div>
+              <table class="pdf-sum-tbl">
+                <thead><tr><th>इस माह</th><th>गत माह</th><th>योग</th></tr></thead>
+                <tbody><tr><td>${avgThis.toFixed(2)}</td><td>${avgPrev.toFixed(2)}</td><td class="tot-green">${avgTotal.toFixed(2)}</td></tr></tbody>
+              </table>
+            </div>
+          </div>
         `;
 
         const legendHtml = `
           <div class="pdf-legend" style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">
-            संकेत: <strong style="color:#065f46;">P</strong> = उपस्थित &nbsp;|&nbsp; <strong style="color:#991b1b;">A</strong> = अनुपस्थित &nbsp;|&nbsp; <strong style="color:#1d4ed8;">L</strong> = अवकाश &nbsp;|&nbsp; <strong style="color:#9a3412;">HD</strong> = हाफ-डे &nbsp;|&nbsp; <strong style="color:#92400e;">S</strong> = रविवार &nbsp;|&nbsp; <strong style="color:#5b21b6;">H</strong> = घोषित अवकाश
+            संकेत: <strong style="color:#065f46;">P</strong> = उपस्थित &nbsp;|&nbsp; <strong style="color:#991b1b;">A</strong> = अनुपस्थित &nbsp;|&nbsp; <strong style="color:#1d4ed8;">L</strong> = अवकाश &nbsp;|&nbsp; <strong style="color:#9a3412;">HD</strong> = हाफ-डे &nbsp;|&nbsp; <strong style="color:#92400e;">S</strong> = रविवार &nbsp;|&nbsp; <strong style="color:#5b21b6;">H</strong> = घोषित अवकाश &nbsp;|&nbsp; <strong>गत</strong> = गत माह उपस्थित दिवस &nbsp;|&nbsp; <strong>कुल</strong> = कुल सत्र उपस्थित दिवस
           </div>
         `;
 
@@ -1584,7 +2052,7 @@
           if (dm.isSun) return `<td class="att-cell-s">S</td>`;
           if (dm.isHol) return `<td class="att-cell-h">H</td>`;
           const val = perDayPresentCounts[dIdx];
-          return `<td>${val > 0 ? (Number.isInteger(val) ? val : val.toFixed(1)) : "-"}</td>`;
+          return `<td>${val > 0 ? formatDayNum(val) : "-"}</td>`;
         }).join("");
 
         const coreTableHtml = `
@@ -1594,7 +2062,9 @@
                 <th class="roll-col">${isTeacherScope ? "कोड" : "रोल"}</th>
                 <th class="name-col">नाम</th>
                 ${dayMeta.map((dm) => `<th class="${dm.isSun ? "att-cell-s" : dm.isHol ? "att-cell-h" : ""}" title="${dm.isSun ? "रविवार" : escapeHtml(dm.holTitle)}">${dm.d}</th>`).join("")}
-                <th>P</th>
+                <th title="इस माह उपस्थित">माह P</th>
+                <th title="गत माह तक उपस्थित">गत P</th>
+                <th title="कुल सत्र उपस्थित">कुल P</th>
                 <th>A</th>
                 <th>L</th>
                 <th>%</th>
@@ -1606,7 +2076,9 @@
                 <td class="roll-col">-</td>
                 <td class="name-col">दैनिक उपस्थित योग</td>
                 ${footerCells}
-                <td class="att-cell-p">${grandP}</td>
+                <td class="att-cell-p">${formatDayNum(grandP + grandHd * 0.5)}</td>
+                <td>${formatDayNum(grandPrevDays)}</td>
+                <td class="att-cell-p">${formatDayNum(grandCumDays)}</td>
                 <td class="att-cell-a">${grandA}</td>
                 <td class="att-cell-l">${grandL}</td>
                 <td>${overallPct}%</td>
@@ -1615,14 +2087,19 @@
           </table>
         `;
 
-        mount.innerHTML = `${legendHtml}<div class="table-wrap">${coreTableHtml}</div>`;
+        mount.innerHTML = `${screenSummaryHtml}${legendHtml}<div class="table-wrap">${coreTableHtml}</div>`;
         latestReportPrint = {
           title: scopeTitle,
-          subtitle: `माह: ${monthLabel} • कार्यदिवस: ${workingDays} • कुल ${entities.length} प्रविष्टियां • औसत उपस्थिति: ${overallPct}%`,
-          metaItems: [`माह: ${monthLabel}`, `क्षेत्र: ${scopeShort}`, `कार्यदिवस: ${workingDays}`, `औसत: ${overallPct}%`],
-          bodyHtml: `${legendHtml}${coreTableHtml}${PDF_SIGNATURES_HTML}`,
+          subtitle: `माह: ${monthLabel} • कार्यदिवस: ${wdThis} (सत्र कुल: ${wdTotal}) • ${avgTitle}: ${avgThis.toFixed(2)}`,
+          metaItems: [
+            `माह: ${monthLabel}`,
+            `क्षेत्र: ${scopeShort}`,
+            `कुल ${strengthTitle}: ${totalPeopleCount}`,
+            `कार्यदिवस: ${wdThis}/${wdTotal}`
+          ],
+          bodyHtml: `${pdfSummaryStripHtml}${legendHtml}${coreTableHtml}${PDF_SIGNATURES_HTML}`,
           landscape: true,
-          extraCss: REPORT_PRINT_CSS,
+          extraCss: buildMonthlyPrintCss(entities.length, nonZeroCategories.length),
           activityLabel: `Monthly Register | ${scopeShort} | ${monthLabel}`
         };
       };
