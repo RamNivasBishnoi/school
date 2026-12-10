@@ -78,6 +78,10 @@
         <button type="button" class="hw-chip" data-st="HAS_NOTES">📝 नोट्स</button>
       </div>
 
+      <div id="hwBlockedBanner" class="alert-box alert-warn" style="display:none;margin-bottom:10px;font-weight:700;">
+        🔒 कक्षा 1 से 5 के विद्यार्थियों का होमवर्क चेक सेव या अपडेट करना बंद (डिसेबल) है।
+      </div>
+
       <div id="hwTableMount" class="loader-wrap">डेटा लोड हो रहा है...</div>
     </section>
 
@@ -140,6 +144,45 @@
         document.getElementById("hwSummaryBadge").textContent = `${done} / ${draftMap.size} पूर्ण`;
       };
 
+      // Exact Android HomeworkSubjectFilterHelper.isHomeworkWriteBlockedClassName parity (Classes 1..5 blocked)
+      const parseClassNumericLevel = (rawClassName) => {
+        const raw = String(rawClassName || "").trim();
+        if (!raw) return null;
+        const stripped = raw.replace(/^(class|cls|std|standard|grade|कक्षा)\s*[:\-]?\s*/i, "").trim();
+        const firstToken = (stripped.split(/[\s\-_/()]+/)[0] || "").trim();
+        if (!firstToken) return null;
+        const lower = firstToken.toLowerCase();
+        const upper = firstToken.toUpperCase();
+        const numPart = lower.replace(/(st|nd|rd|th)$/, "");
+        if (/^\d+$/.test(numPart)) return parseInt(numPart, 10);
+        const devDigits = { "१": 1, "२": 2, "३": 3, "४": 4, "५": 5, "६": 6, "७": 7, "८": 8, "९": 9, "१०": 10, "११": 11, "१२": 12 };
+        if (devDigits[firstToken] != null) return devDigits[firstToken];
+        const wordMap = {
+          first: 1, "पहली": 1, "प्रथम": 1,
+          second: 2, "दूसरी": 2, "द्वितीय": 2,
+          third: 3, "तीसरी": 3, "तृतीय": 3,
+          fourth: 4, "चौथी": 4, "चतुर्थ": 4,
+          fifth: 5, "पांचवीं": 5, "पाँचवीं": 5, "पंचम": 5,
+          sixth: 6, "छठी": 6, "छठवीं": 6, "षष्ठ": 6,
+          seventh: 7, "सातवीं": 7, "सप्तम": 7,
+          eighth: 8, "आठवीं": 8, "अष्टम": 8,
+          ninth: 9, "नवीं": 9, "नौवीं": 9, "नवम": 9,
+          tenth: 10, "दसवीं": 10, "दशम": 10,
+          eleventh: 11, "ग्यारहवीं": 11, "एकादश": 11,
+          twelfth: 12, "बारहवीं": 12, "द्वादश": 12
+        };
+        if (wordMap[lower] != null) return wordMap[lower];
+        const romanMap = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+        return romanMap[upper] ?? null;
+      };
+
+      const isSelectedClassHwBlocked = () => {
+        const cid = Number(document.getElementById("classSelect").value || 0);
+        const clsObj = classesList.find((c) => Number(c.id) === cid);
+        const lvl = parseClassNumericLevel(clsObj?.className);
+        return lvl !== null && lvl >= 1 && lvl <= 5;
+      };
+
       const populateSubjectsForClass = () => {
         const cid = Number(document.getElementById("classSelect").value || 0);
         let clsSubjects = subjectsList.filter((s) => Number(s.classId) === cid);
@@ -157,8 +200,11 @@
         } else {
           sel.innerHTML = clsSubjects.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
         }
+        const blocked = isSelectedClassHwBlocked();
+        const bannerEl = document.getElementById("hwBlockedBanner");
+        if (bannerEl) bannerEl.style.display = blocked ? "block" : "none";
         document.getElementById("saveHwBtn").disabled =
-          classesList.length === 0 || (teacherScope.isTeacher && clsSubjects.length === 0);
+          blocked || classesList.length === 0 || (teacherScope.isTeacher && clsSubjects.length === 0);
       };
 
       const rebuildDraftForSelection = () => {
@@ -339,10 +385,11 @@
           return;
         }
 
+        const isHwBlocked = isSelectedClassHwBlocked();
         mount.innerHTML = `
           <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">
             दिखाए जा रहे विद्यार्थी: <strong>${filtered.length}</strong> / ${classStudents.length}
-            ${timeWindow !== "SELECTED_DATE" ? ` • चयनित तारीख (${escapeHtml(isoDate)}) के लिए नीचे से सीधे अपडेट व सेव कर सकते हैं` : ""}
+            ${isHwBlocked ? ` • <strong>कक्षा 1-5 केवल देखने हेतु (संपादन बंद)</strong>` : (timeWindow !== "SELECTED_DATE" ? ` • चयनित तारीख (${escapeHtml(isoDate)}) के लिए नीचे से सीधे अपडेट व सेव कर सकते हैं` : "")}
           </div>
           <div class="table-wrap">
             <table>
@@ -365,12 +412,12 @@
                       </div>
                     </td>
                     <td>
-                      <button type="button" class="btn btn-sm hw-toggle-btn ${draft.isChecked ? "btn-accent" : "btn-outline"}" data-sid="${sid}">
+                      <button type="button" class="btn btn-sm hw-toggle-btn ${draft.isChecked ? "btn-accent" : "btn-outline"}" data-sid="${sid}" ${isHwBlocked ? "disabled" : ""}>
                         ${draft.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण"}
                       </button>
                     </td>
                     <td>
-                      <input type="text" class="hw-rem-inp" data-sid="${sid}" value="${escapeHtml(draft.remarks)}" placeholder="वैकल्पिक टिप्पणी" style="min-height:36px;padding:6px 8px;min-width:130px;" />
+                      <input type="text" class="hw-rem-inp" data-sid="${sid}" value="${escapeHtml(draft.remarks)}" placeholder="${isHwBlocked ? "बंद (केवल 6+)" : "वैकल्पिक टिप्पणी"}" ${isHwBlocked ? "disabled" : ""} style="min-height:36px;padding:6px 8px;min-width:130px;" />
                     </td>
                   </tr>
                 `).join("")}
@@ -379,25 +426,27 @@
           </div>
         `;
 
-        mount.querySelectorAll(".hw-toggle-btn").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const sid = Number(btn.getAttribute("data-sid"));
-            const entry = draftMap.get(sid);
-            if (!entry) return;
-            entry.isChecked = !entry.isChecked;
-            btn.className = "btn btn-sm hw-toggle-btn " + (entry.isChecked ? "btn-accent" : "btn-outline");
-            btn.textContent = entry.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण";
-            updateSummary();
+        if (!isHwBlocked) {
+          mount.querySelectorAll(".hw-toggle-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const sid = Number(btn.getAttribute("data-sid"));
+              const entry = draftMap.get(sid);
+              if (!entry) return;
+              entry.isChecked = !entry.isChecked;
+              btn.className = "btn btn-sm hw-toggle-btn " + (entry.isChecked ? "btn-accent" : "btn-outline");
+              btn.textContent = entry.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण";
+              updateSummary();
+            });
           });
-        });
 
-        mount.querySelectorAll(".hw-rem-inp").forEach((inp) => {
-          inp.addEventListener("input", () => {
-            const sid = Number(inp.getAttribute("data-sid"));
-            const entry = draftMap.get(sid);
-            if (entry) entry.remarks = inp.value;
+          mount.querySelectorAll(".hw-rem-inp").forEach((inp) => {
+            inp.addEventListener("input", () => {
+              const sid = Number(inp.getAttribute("data-sid"));
+              const entry = draftMap.get(sid);
+              if (entry) entry.remarks = inp.value;
+            });
           });
-        });
+        }
 
         updateSummary();
       };
@@ -415,6 +464,10 @@
       document.getElementById("hwSortSelect").addEventListener("change", () => renderHomeworkTable(true));
 
       document.getElementById("saveHwBtn").addEventListener("click", async () => {
+        if (isSelectedClassHwBlocked()) {
+          showToast("कक्षा 1 से 5 के विद्यार्थियों का होमवर्क चेक सेव या अपडेट करना बंद (डिसेबल) है।");
+          return;
+        }
         const btn = document.getElementById("saveHwBtn");
         const cid = Number(document.getElementById("classSelect").value || 0);
         const subSel = document.getElementById("subjectSelect");
