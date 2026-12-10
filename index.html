@@ -42,7 +42,10 @@
           </div>
           <div class="form-group">
             <label for="fbPass">पासवर्ड (Password)</label>
-            <input type="password" id="fbPass" required autocomplete="current-password" placeholder="कम से कम 6 अक्षर">
+            <div class="vt-pw-wrap">
+              <input type="password" id="fbPass" required autocomplete="current-password" placeholder="कम से कम 6 अक्षर">
+              <button type="button" class="vt-pw-eye" data-pw-target="fbPass" aria-label="पासवर्ड दिखाएं/छुपाएं">👁️</button>
+            </div>
           </div>
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#1e293b;cursor:pointer;user-select:none;">
             <input type="checkbox" id="rememberEmailChk" checked style="width:17px;height:17px;accent-color:#1a4d8f;" />
@@ -73,7 +76,10 @@
           </div>
           <div class="form-group">
             <label for="vtPassword">स्कूल पासवर्ड</label>
-            <input type="password" id="vtPassword" required autocomplete="current-password" placeholder="अपना स्कूल पासवर्ड दर्ज करें">
+            <div class="vt-pw-wrap">
+              <input type="password" id="vtPassword" required autocomplete="current-password" placeholder="अपना स्कूल पासवर्ड दर्ज करें">
+              <button type="button" class="vt-pw-eye" data-pw-target="vtPassword" aria-label="पासवर्ड दिखाएं/छुपाएं">👁️</button>
+            </div>
           </div>
           <div class="form-group" id="schoolSelectGroup" style="display:none;">
             <label for="vtSchoolCode">विद्यालय चुनें (Multiple Schools)</label>
@@ -120,12 +126,16 @@
       saveRememberedLogin,
       fullLogout,
       maybeShowAndroidApkPopup,
+      ensureMandatoryPasswordChangeModal,
+      attachPasswordEyeToggles,
       renderAppOnlyNoticeBox,
       isIosDevice,
       isStandaloneInstalled,
       escapeHtml,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
+
+    attachPasswordEyeToggles(document);
 
     const statusEl = document.getElementById("statusMsg");
     const step1El = document.getElementById("step1Section");
@@ -211,6 +221,9 @@
       const fbUser = await waitForFirebaseUser();
       const existingSession = getWebSession();
       if (fbUser && existingSession) {
+        if (existingSession.mustChangePassword) {
+          await ensureMandatoryPasswordChangeModal(existingSession);
+        }
         window.location.href = getHomeUrlForRole(existingSession.role);
         return;
       }
@@ -335,6 +348,10 @@
           savedUsername: rememberLogin ? username : "",
           savedSchoolCode: rememberLogin ? (result.session.schoolCodeNumber || chosenSchool) : ""
         });
+        if (result.session.mustChangePassword) {
+          showStatus("सुरक्षा नियम: कृपया आगे बढ़ने से पहले अपना पासवर्ड बदलें।", "warn");
+          await ensureMandatoryPasswordChangeModal(result.session);
+        }
         window.location.href = getHomeUrlForRole(result.session.role);
       } catch (err) {
         showStatus(escapeHtml(err?.message || "लॉगिन विफल रहा।"), "danger");
