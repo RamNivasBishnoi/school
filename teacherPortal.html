@@ -250,6 +250,7 @@
       initAppShell,
       fetchSchoolEntity,
       saveSchoolEntityItem,
+      resolveTeacherScope,
       fetchTeacherLiveNotifications,
       filterActiveNotificationsForTeacher,
       markTeacherNotificationSeen,
@@ -264,13 +265,49 @@
 
     const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const DAYS_HI = ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"];
+    const MONTH_NAME_MAP = {
+      jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+      jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12
+    };
+
+    function getLocalIsoDate(dateObj = new Date()) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const d = String(dateObj.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
 
     function toIsoDate(raw) {
       const s = String(raw || "").trim();
-      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-      const m = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
-      if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+      if (!s) return "";
+      const makeValid = (yyyy, mm, dd) => {
+        if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yyyy < 1900 || yyyy > 2200) return "";
+        const dt = new Date(yyyy, mm - 1, dd, 0, 0, 0, 0);
+        if (dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) return "";
+        return `${String(yyyy).padStart(4, "0")}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+      };
+      let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) return makeValid(Number(m[1]), Number(m[2]), Number(m[3]));
+      m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (m) return makeValid(Number(m[3]), Number(m[2]), Number(m[1]));
+      m = s.match(/^(\d{1,2})[\s\-]([A-Za-z]{3})[A-Za-z]*[\s\-](\d{4})$/);
+      if (m) {
+        const mm = MONTH_NAME_MAP[m[2].toLowerCase()] || 0;
+        if (mm) return makeValid(Number(m[3]), mm, Number(m[1]));
+      }
       return "";
+    }
+
+    function formatIsoToDisplayDate(iso) {
+      const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "");
+    }
+
+    function normalizedSubjectTokenMatch(a, b) {
+      const na = String(a || "").trim().toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, "");
+      const nb = String(b || "").trim().toLowerCase().replace(/[^a-z0-9\u0900-\u097f]/g, "");
+      if (!na || !nb) return false;
+      return na === nb || na.includes(nb) || nb.includes(na);
     }
 
     function buildHolidaySet(holidays) {
@@ -282,7 +319,7 @@
         const d = new Date(`${start}T00:00:00`);
         const dEnd = end ? new Date(`${end}T00:00:00`) : d;
         for (let cur = new Date(d), guard = 0; cur <= dEnd && guard < 120; cur.setDate(cur.getDate() + 1), guard++) {
-          set.add(cur.toISOString().slice(0, 10));
+          set.add(getLocalIsoDate(cur));
         }
       });
       return set;
@@ -449,7 +486,9 @@
         try {
           const [
             teachers, classes, subjects, periods, salaries,
-            students, attendance, holidays, homework, exams, marks, liveNotifs
+            students, attendance, holidays, homework,
+            rawExams, rawExamDefs, rawExamTimeTables, rawMarks,
+            teacherAssignments, sessionsList, liveNotifs
           ] = await Promise.all([
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
@@ -460,11 +499,59 @@
             fetchSchoolEntity(session, "attendance", force).catch(() => []),
             fetchSchoolEntity(session, "holidays", force).catch(() => []),
             fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
-            fetchSchoolEntity(session, "exams", force).catch(() => []),
-            fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
+            fetchSchoolEntity(session, "exams", true).catch(() => []),
+            fetchSchoolEntity(session, "exam_definitions", true).catch(() => []),
+            fetchSchoolEntity(session, "exam_time_tables", true).catch(() => []),
+            fetchSchoolEntity(session, "exam_marks", true).catch(() => []),
+            fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []),
+            fetchSchoolEntity(session, "sessions", force).catch(() => []),
             fetchTeacherLiveNotifications(session, force).catch(() => [])
           ]);
           allClassesCache = classes;
+
+          const activeSessId = Number(session.activeSessionId || 0);
+          const belongsToActiveSession = (rec) => {
+            if (!rec || typeof rec !== "object") return false;
+            if (!activeSessId) return true;
+            const recSessId = Number(rec.sessionId || rec.currentSessionId || 0);
+            return recSessId === 0 || recSessId === activeSessId;
+          };
+
+          const activeSessionObj =
+            (sessionsList || []).find((s) => activeSessId > 0 && Number(s.id) === activeSessId) ||
+            (sessionsList || []).find((s) => s.isCurrent === true) ||
+            null;
+          const activeSessionNameStr = String(
+            activeSessionObj?.sessionName || session.activeSessionName || session.sessionKey || ""
+          ).trim();
+          const resolveSessionBounds = () => {
+            const explicitStart = toIsoDate(activeSessionObj?.startDate);
+            const explicitEnd = toIsoDate(activeSessionObj?.endDate);
+            if (explicitStart && explicitEnd) {
+              return { startIso: explicitStart, endIso: explicitEnd };
+            }
+            const yrMatch = activeSessionNameStr.match(/(\d{4})\s*[-–/]\s*(\d{2,4})/);
+            if (yrMatch) {
+              const y1 = Number(yrMatch[1]);
+              const rawY2 = yrMatch[2];
+              const y2 = rawY2.length === 2 ? Number(`${String(y1).slice(0, 2)}${rawY2}`) : Number(rawY2);
+              if (y1 >= 2000 && y2 >= y1) {
+                return { startIso: `${y1}-04-01`, endIso: `${y2}-03-31` };
+              }
+            }
+            const singleYr = activeSessionNameStr.match(/(\d{4})/);
+            if (singleYr) {
+              const y1 = Number(singleYr[1]);
+              return { startIso: `${y1}-04-01`, endIso: `${y1 + 1}-03-31` };
+            }
+            return { startIso: "", endIso: "" };
+          };
+          const sessionBounds = resolveSessionBounds();
+
+          const exams = (Array.isArray(rawExams) ? rawExams : []).filter(belongsToActiveSession);
+          const examDefinitions = (Array.isArray(rawExamDefs) ? rawExamDefs : []).filter(belongsToActiveSession);
+          const examTimeTables = (Array.isArray(rawExamTimeTables) ? rawExamTimeTables : []).filter(belongsToActiveSession);
+          const marks = (Array.isArray(rawMarks) ? rawMarks : []).filter(belongsToActiveSession);
 
           const cleanMob = (v) => String(v || "").replace(/\D/g, "").slice(-10);
           const myTeacher =
@@ -537,7 +624,7 @@
           document.getElementById("kpiMyClasses").textContent = myClassSet.size;
 
           // ===== Compute Teacher Pending Notifications (Attendance, Chronological Exams, >7 Working Days Homework, Live Alerts) =====
-          const todayIso = new Date().toISOString().slice(0, 10);
+          const todayIso = getLocalIsoDate();
           const holidaySet = buildHolidaySet(holidays);
           const alertsHtml = [];
           let totalAlertCats = 0;
@@ -631,53 +718,257 @@
             }
           });
 
-          // 3. Pending Completed Exam Marks (Chronologically ordered by exam date)
-          const marksKeySet = new Set(marks.map((m) => `${Number(m.examId)}|${Number(m.studentId)}|${Number(m.subjectId || 0)}`));
+          // 3. Pending Completed Exam Marks (Current session only, strictly completed on or before today, Android parity)
+          const teacherScope = resolveTeacherScope(session, {
+            teachers,
+            classes,
+            periods,
+            assignments: teacherAssignments
+          });
+          const activeClassStudentsByClass = new Map();
+          students
+            .filter((s) => {
+              if (s.isActive === false) return false;
+              const st = String(s.status || "").trim().toUpperCase();
+              return !["TC", "LEFT", "INACTIVE"].includes(st);
+            })
+            .forEach((s) => {
+              const cid = Number(s.classId || 0);
+              if (!activeClassStudentsByClass.has(cid)) activeClassStudentsByClass.set(cid, []);
+              activeClassStudentsByClass.get(cid).push(s);
+            });
+
+          const classOrderMap = new Map(
+            classes.map((c) => [Number(c.id), Number(c.displayOrder ?? c.orderIndex ?? c.id)])
+          );
+          const examByIdMap = new Map(exams.map((ex) => [Number(ex.id), ex]));
+          const marksKeySet = new Set();
+          const marksByExamNameKeySet = new Set();
+          marks.forEach((m) => {
+            const exId = Number(m.examId || 0);
+            const stuId = Number(m.studentId || 0);
+            const subId = Number(m.subjectId || 0);
+            if (exId <= 0 || stuId <= 0) return;
+            marksKeySet.add(`${exId}|${stuId}|${subId}`);
+            const parentEx = examByIdMap.get(exId);
+            if (parentEx) {
+              const cid = Number(parentEx.classId || 0);
+              const exNameLower = String(parentEx.examName || "").trim().toLowerCase();
+              const effSubId = subId > 0 ? subId : Number(parentEx.subjectId || 0);
+              if (cid > 0 && exNameLower) {
+                marksByExamNameKeySet.add(`${cid}|${exNameLower}|${stuId}|${effSubId}`);
+              }
+            }
+          });
+
           const assignedSubKeys = new Set();
           myPeriods.forEach((p) => {
             if (p.classId && p.subjectId) assignedSubKeys.add(`${Number(p.classId)}|${Number(p.subjectId)}`);
           });
-
-          const completedExams = exams
-            .filter((ex) => {
-              const exDate = toIsoDate(ex.examDate || ex.startDate || ex.date);
-              if (exDate && exDate > todayIso) return false;
-              const cid = Number(ex.classId || 0);
-              const sid = Number(ex.subjectId || 0);
-              if (classTeacherClasses.some((c) => Number(c.id) === cid)) return true;
-              if (sid > 0 && assignedSubKeys.has(`${cid}|${sid}`)) return true;
-              if (sid === 0 && myClassSet.has(cid)) return true;
-              return false;
-            })
-            .sort((a, b) => {
-              const da = toIsoDate(a.examDate || a.startDate || a.date) || "9999-99-99";
-              const db = toIsoDate(b.examDate || b.startDate || b.date) || "9999-99-99";
-              return da.localeCompare(db) || Number(a.id) - Number(b.id);
+          if (teacherScope?.assignedSubjectIdsByClass instanceof Map) {
+            teacherScope.assignedSubjectIdsByClass.forEach((subSet, cid) => {
+              subSet.forEach((sid) => assignedSubKeys.add(`${Number(cid)}|${Number(sid)}`));
             });
+          }
+
+          const isDateInsideActiveSession = (iso) => {
+            if (!iso) return false;
+            if (sessionBounds.startIso && iso < sessionBounds.startIso) return false;
+            if (sessionBounds.endIso && iso > sessionBounds.endIso) return false;
+            return true;
+          };
+
+          const resolveCompletedExamMeta = (ex, subId, subName) => {
+            const cid = Number(ex.classId || 0);
+            const sNum = Number(subId || 0);
+            const targetNameLower = String(ex.examName || "").trim().toLowerCase();
+
+            let rawDateStr = "";
+            let isExplicitActiveSessionSource = false;
+
+            // 1. Current session exam_time_tables: scheduleJson (subjectId or normalized subjectName) -> flat examDate -> startDate
+            if (targetNameLower && cid > 0) {
+              const classTts = examTimeTables.filter(
+                (t) => Number(t.classId) === cid && String(t.examName || "").trim().toLowerCase() === targetNameLower
+              );
+              // Prefer explicit activeSessId timetables before legacy sessionId === 0 timetables
+              classTts.sort((a, b) => Number(b.sessionId || 0) - Number(a.sessionId || 0));
+
+              for (const tt of classTts) {
+                const ttExplicit = activeSessId > 0 && Number(tt.sessionId || tt.currentSessionId || 0) === activeSessId;
+                if (tt.scheduleJson) {
+                  try {
+                    const arr = typeof tt.scheduleJson === "string" ? JSON.parse(tt.scheduleJson) : tt.scheduleJson;
+                    if (Array.isArray(arr)) {
+                      const found = arr.find((o) => {
+                        if (!String(o?.date || "").trim()) return false;
+                        if (sNum > 0 && Number(o?.subjectId) === sNum) return true;
+                        if (subName && normalizedSubjectTokenMatch(o?.subjectName || o?.subject, subName)) return true;
+                        return false;
+                      });
+                      if (found?.date) {
+                        rawDateStr = String(found.date).trim();
+                        isExplicitActiveSessionSource = ttExplicit;
+                        break;
+                      }
+                    }
+                  } catch (_) {}
+                }
+                if (sNum > 0 && Number(tt.subjectId) === sNum && String(tt.examDate || "").trim()) {
+                  rawDateStr = String(tt.examDate).trim();
+                  isExplicitActiveSessionSource = ttExplicit;
+                  break;
+                }
+              }
+
+              if (!rawDateStr) {
+                const ttStart = classTts.find((t) => String(t.startDate || "").trim());
+                if (ttStart?.startDate) {
+                  rawDateStr = String(ttStart.startDate).trim();
+                  isExplicitActiveSessionSource = activeSessId > 0 && Number(ttStart.sessionId || ttStart.currentSessionId || 0) === activeSessId;
+                }
+              }
+            }
+
+            // 2. Current session exam_definitions startDate
+            if (!rawDateStr && targetNameLower) {
+              const matchingDefs = examDefinitions
+                .filter((d) => String(d.examName || "").trim().toLowerCase() === targetNameLower && String(d.startDate || "").trim())
+                .sort((a, b) => Number(b.sessionId || 0) - Number(a.sessionId || 0));
+              if (matchingDefs.length > 0) {
+                rawDateStr = String(matchingDefs[0].startDate).trim();
+                isExplicitActiveSessionSource = activeSessId > 0 && Number(matchingDefs[0].sessionId || matchingDefs[0].currentSessionId || 0) === activeSessId;
+              }
+            }
+
+            // 3. Fallback to exam.examDate (ignore hardcoded legacy "15/09/2025" in non-2025 sessions & require current session date range)
+            let isFallbackDate = false;
+            if (!rawDateStr) {
+              const fallbackRaw = String(ex.examDate || ex.startDate || ex.date || "").trim();
+              if (fallbackRaw && !(fallbackRaw === "15/09/2025" && !activeSessionNameStr.includes("2025"))) {
+                rawDateStr = fallbackRaw;
+                isFallbackDate = true;
+              }
+            }
+
+            const iso = toIsoDate(rawDateStr);
+            if (!iso) {
+              // Exact Android parity: unscheduled/blank date exams are NOT treated as completed pending work
+              return { isHeldOrPast: false, examDateIso: "", displayDate: "" };
+            }
+
+            // Reject stale previous-session dates (always on fallback or legacy sessionId=0 records)
+            if ((isFallbackDate || !isExplicitActiveSessionSource) && !isDateInsideActiveSession(iso)) {
+              return { isHeldOrPast: false, examDateIso: "", displayDate: "" };
+            }
+
+            // Strictly exclude future exams (only completed exams on or before todayIso can be pending)
+            if (iso > todayIso) {
+              return { isHeldOrPast: false, examDateIso: iso, displayDate: formatIsoToDisplayDate(iso) };
+            }
+
+            return {
+              isHeldOrPast: true,
+              examDateIso: iso,
+              displayDate: formatIsoToDisplayDate(iso)
+            };
+          };
 
           const pendingExamLines = [];
-          completedExams.forEach((ex) => {
+          const seenPendingExamKey = new Set();
+
+          exams.forEach((ex) => {
             const cid = Number(ex.classId || 0);
-            const clsStus = activeStudentsByClass.get(cid) || [];
+            if (cid <= 0) return;
+            const clsStus = activeClassStudentsByClass.get(cid) || [];
             if (clsStus.length === 0) return;
-            const exSubIds = Number(ex.subjectId || 0) > 0
-              ? [Number(ex.subjectId)]
-              : subjects.filter((s) => Number(s.classId) === cid && (classTeacherClasses.some((c) => Number(c.id) === cid) || assignedSubKeys.has(`${cid}|${Number(s.id)}`))).map((s) => Number(s.id));
+
+            const isClassTeacher = classTeacherClasses.some((c) => Number(c.id) === cid);
+            const rawSubId = Number(ex.subjectId || 0);
+            let exSubIds = [];
+            if (rawSubId > 0) {
+              if (isClassTeacher || assignedSubKeys.has(`${cid}|${rawSubId}`)) {
+                exSubIds = [rawSubId];
+              }
+            } else if (isClassTeacher || myClassSet.has(cid) || (teacherScope?.assignedClassIds?.has(cid))) {
+              const subIdSet = new Set();
+              subjects.forEach((s) => {
+                const sid = Number(s.id || 0);
+                if (sid <= 0) return;
+                if (Number(s.classId || 0) === cid && (isClassTeacher || assignedSubKeys.has(`${cid}|${sid}`))) {
+                  subIdSet.add(sid);
+                }
+              });
+              assignedSubKeys.forEach((k) => {
+                const [kCid, kSid] = k.split("|").map(Number);
+                if (kCid === cid && kSid > 0) subIdSet.add(kSid);
+              });
+              if (isClassTeacher) {
+                const exNameL = String(ex.examName || "").trim().toLowerCase();
+                examTimeTables
+                  .filter((t) => Number(t.classId) === cid && String(t.examName || "").trim().toLowerCase() === exNameL)
+                  .forEach((tt) => {
+                    if (Number(tt.subjectId || 0) > 0) subIdSet.add(Number(tt.subjectId));
+                    if (tt.scheduleJson) {
+                      try {
+                        const arr = typeof tt.scheduleJson === "string" ? JSON.parse(tt.scheduleJson) : tt.scheduleJson;
+                        if (Array.isArray(arr)) {
+                          arr.forEach((o) => {
+                            if (Number(o?.subjectId || 0) > 0) subIdSet.add(Number(o.subjectId));
+                          });
+                        }
+                      } catch (_) {}
+                    }
+                  });
+              }
+              exSubIds = Array.from(subIdSet);
+            }
+            if (exSubIds.length === 0) return;
+
+            const exNameClean = String(ex.examName || `Exam #${ex.id}`).trim();
+            const exNameLower = exNameClean.toLowerCase();
+
             exSubIds.forEach((subId) => {
-              const missingStu = clsStus.filter((stu) => !marksKeySet.has(`${Number(ex.id)}|${Number(stu.id)}|${subId}`)).length;
+              const dedupeKey = `${cid}|${exNameLower}|${subId}`;
+              if (seenPendingExamKey.has(dedupeKey)) return;
+
+              const subName = subjectMap.get(subId) || "";
+              const meta = resolveCompletedExamMeta(ex, subId, subName);
+              if (!meta.isHeldOrPast) return;
+
+              const missingStu = clsStus.filter((stu) => {
+                const stuId = Number(stu.id);
+                const hasExact =
+                  marksKeySet.has(`${Number(ex.id)}|${stuId}|${subId}`) ||
+                  (rawSubId > 0 && marksKeySet.has(`${Number(ex.id)}|${stuId}|0`)) ||
+                  marksByExamNameKeySet.has(`${cid}|${exNameLower}|${stuId}|${subId}`);
+                return !hasExact;
+              }).length;
+
               if (missingStu > 0) {
+                seenPendingExamKey.add(dedupeKey);
                 pendingExamLines.push({
+                  examId: Number(ex.id || 0),
                   classId: cid,
+                  classOrder: classOrderMap.get(cid) ?? cid,
                   className: classMap.get(cid) || `Class ${cid}`,
-                  examName: ex.examName || `Exam #${ex.id}`,
-                  subjectName: subjectMap.get(subId) || "",
-                  examDate: toIsoDate(ex.examDate || ex.startDate || ex.date),
+                  examName: exNameClean,
+                  subjectName: subName,
+                  examDateIso: meta.examDateIso,
+                  examDateDisplay: meta.displayDate,
                   missingStu,
                   totalStu: clsStus.length
                 });
               }
             });
           });
+
+          pendingExamLines.sort((a, b) =>
+            (a.classOrder - b.classOrder) ||
+            a.examDateIso.localeCompare(b.examDateIso) ||
+            (a.examId - b.examId)
+          );
+
           if (pendingExamLines.length > 0) {
             totalAlertCats++;
             const firstEx = pendingExamLines[0];
@@ -686,7 +977,7 @@
                 <div style="flex:1 1 240px;">
                   <div style="font-weight:800;font-size:14px;color:#92400e;">📝 हो चुकी परीक्षाओं के लंबित अंक (${pendingExamLines.length})</div>
                   <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
-                    ${pendingExamLines.slice(0, 3).map((x) => `${escapeHtml(x.className)} • ${escapeHtml(x.examName)}${x.subjectName ? ` (${escapeHtml(x.subjectName)})` : ""}${x.examDate ? ` [${x.examDate}]` : ""}`).join("<br>")}
+                    ${pendingExamLines.slice(0, 3).map((x) => `${escapeHtml(x.className)} • ${escapeHtml(x.examName)}${x.subjectName ? ` (${escapeHtml(x.subjectName)})` : ""}${x.examDateDisplay ? ` [${escapeHtml(x.examDateDisplay)}]` : ""} — ${x.missingStu}/${x.totalStu} बाकी`).join("<br>")}
                     ${pendingExamLines.length > 3 ? `<br><small>+${pendingExamLines.length - 3} और लंबित</small>` : ""}
                   </div>
                 </div>
