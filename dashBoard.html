@@ -333,6 +333,7 @@
       isNotificationExpired,
       formatNotifDateTime,
       getNotifCategoryMeta,
+      getDisplayRoleLabel,
       showToast,
       escapeHtml,
       BOARD_RESULTS_URL
@@ -342,7 +343,7 @@
     if (session) {
       const renderWelcomeHeader = () => {
         document.getElementById("schoolTitle").textContent = `🏫 ${session.schoolName}`;
-        document.getElementById("roleBadge").textContent = session.isAdminModeOn ? "ADMIN MODE" : session.role;
+        document.getElementById("roleBadge").textContent = session.isAdminModeOn ? "ADMIN MODE" : getDisplayRoleLabel(session.role);
         document.getElementById("schoolMetaText").innerHTML = `
           <strong>यूज़र:</strong> ${escapeHtml(session.displayName)} (${escapeHtml(session.username)}) &nbsp;|&nbsp;
           <strong>सत्र:</strong> ${escapeHtml(session.activeSessionName)} &nbsp;|&nbsp;
@@ -358,16 +359,49 @@
       const spErrBox = document.getElementById("schoolProfileErrBox");
       const spSaveBtn = document.getElementById("saveSchoolProfileBtn");
       const spAdminInputs = ["spAdminMob1", "spAdminMob2", "spAdminMob3", "spAdminMob4"].map((id) => document.getElementById(id));
+      const spFieldIds = [
+        "spSchoolName", "spTagline", "spPrincipalName", "spPhone", "spEmail",
+        "spAffiliationNo", "spRecognitionNo", "spTehsilName", "spVillageName", "spAddress",
+        "spAdminMob1", "spAdminMob2", "spAdminMob3", "spAdminMob4"
+      ];
+      let spInitialSnapshot = "";
+      let spSaving = false;
+
+      const computeProfileSnapshot = () =>
+        JSON.stringify(spFieldIds.map((id) => String(document.getElementById(id)?.value || "").trim()));
+
+      const syncProfileSaveEnabled = () => {
+        if (spSaving) {
+          spSaveBtn.disabled = true;
+          return;
+        }
+        const dirty = Boolean(spInitialSnapshot) && computeProfileSnapshot() !== spInitialSnapshot;
+        spSaveBtn.disabled = !dirty;
+      };
+
+      spFieldIds.forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener("input", () => {
+          spErrBox.style.display = "none";
+          syncProfileSaveEnabled();
+        });
+        el.addEventListener("change", syncProfileSaveEnabled);
+      });
+
       spAdminInputs.forEach((inp) => {
         inp.addEventListener("input", () => {
           inp.value = inp.value.replace(/\D/g, "").slice(0, 10);
           spErrBox.style.display = "none";
+          syncProfileSaveEnabled();
         });
       });
 
       const closeSchoolProfileModal = () => spModal.classList.remove("open");
       const openSchoolProfileModal = async () => {
         spErrBox.style.display = "none";
+        spInitialSnapshot = "";
+        spSaveBtn.disabled = true;
         spModal.classList.add("open");
         try {
           const info = (await fetchSchoolEntity(session, "school_info", true)) || {};
@@ -383,6 +417,8 @@
           document.getElementById("spAddress").value = info.address || session.schoolAddress || "";
           const adminList = parseAdminMobileNumbers(info.adminMobileNumbers || session.adminMobileNumbers || "");
           spAdminInputs.forEach((inp, idx) => { inp.value = adminList[idx] || ""; });
+          spInitialSnapshot = computeProfileSnapshot();
+          syncProfileSaveEnabled();
         } catch (err) {
           spErrBox.textContent = err?.message || "विद्यालय प्रोफ़ाइल लोड नहीं हो सकी।";
           spErrBox.style.display = "block";
@@ -397,6 +433,10 @@
       spForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         spErrBox.style.display = "none";
+        if (spInitialSnapshot && computeProfileSnapshot() === spInitialSnapshot) {
+          spSaveBtn.disabled = true;
+          return;
+        }
         const schoolName = document.getElementById("spSchoolName").value.trim();
         if (!schoolName) {
           spErrBox.textContent = "कृपया विद्यालय का नाम दर्ज करें।";
@@ -410,6 +450,7 @@
           spErrBox.style.display = "block";
           return;
         }
+        spSaving = true;
         spSaveBtn.disabled = true;
         spSaveBtn.textContent = "सहेजा जा रहा है...";
         try {
@@ -426,6 +467,7 @@
             address: document.getElementById("spAddress").value.trim(),
             adminMobileNumbers: formatAdminMobileNumbersCsv(rawMobs)
           });
+          spInitialSnapshot = computeProfileSnapshot();
           renderWelcomeHeader();
           closeSchoolProfileModal();
           showToast("विद्यालय प्रोफ़ाइल व एडमिन मोबाइल नंबर सुरक्षित किए गए ✓");
@@ -436,8 +478,9 @@
           spErrBox.textContent = err?.message || "प्रोफ़ाइल सहेजने में त्रुटि आई।";
           spErrBox.style.display = "block";
         } finally {
-          spSaveBtn.disabled = false;
+          spSaving = false;
           spSaveBtn.textContent = "💾 सुरक्षित करें";
+          syncProfileSaveEnabled();
         }
       });
 
@@ -672,9 +715,43 @@
         }
       });
 
+      const getLocalIsoDate = (d = new Date()) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      };
+
+      const toIsoDateLocal = (raw) => {
+        const s = String(raw || "").trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+        const m = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
+        if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+        return "";
+      };
+
+      const presentWeightOfAtt = (rec) => {
+        if (!rec) return 0;
+        const m1 = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
+        const m2 = String(rec.meeting2Status || m1 || "").trim().toUpperCase();
+        if (m1 === "HALF_DAY" || m2 === "HALF_DAY") return 0.5;
+        let pts = 0;
+        if (m1 === "PRESENT" || m1 === "P") pts += 0.5;
+        if (m2 === "PRESENT" || m2 === "P") pts += 0.5;
+        return pts;
+      };
+
+      const formatCountClean = (n) => {
+        const r = Math.round(n);
+        return Math.abs(n - r) < 0.01 ? String(r) : n.toFixed(1);
+      };
+
+      let dashRefreshBusy = false;
       const loadDashboard = async (force = false) => {
+        if (dashRefreshBusy) return;
+        dashRefreshBusy = true;
         try {
-          const todayIso = new Date().toISOString().slice(0, 10);
+          const todayIso = getLocalIsoDate();
           const [students, teachers, classes, attendance, fees] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
@@ -686,6 +763,8 @@
 
           const activeStudents = students.filter((s) => s.isActive !== false && String(s.status || "ACTIVE").toUpperCase() !== "INACTIVE");
           const activeTeachers = teachers.filter((t) => t.isActive !== false && String(t.status || "ACTIVE").toUpperCase() === "ACTIVE");
+          const activeStudentIds = new Set(activeStudents.map((s) => Number(s.id)));
+          const activeTeacherIds = new Set(activeTeachers.map((t) => Number(t.id)));
 
           document.getElementById("kpiStudents").textContent = activeStudents.length;
           document.getElementById("kpiStudentsSub").textContent = `कुल ${students.length} (सक्रिय ${activeStudents.length})`;
@@ -695,22 +774,43 @@
 
           document.getElementById("kpiClasses").textContent = classes.length;
 
-          const todayAtt = attendance.filter((a) => {
-            const dt = String(a.date || "").slice(0, 10);
-            const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
-            return dt === todayIso && isStu;
+          // Deduplicate today's attendance per entity (latest timestamp wins) across ALL active students & ALL active teachers
+          const stuTodayMap = new Map();
+          const tchTodayMap = new Map();
+          (attendance || []).forEach((a) => {
+            if (!a || toIsoDateLocal(a.date) !== todayIso) return;
+            const tType = String(a.targetType || "STUDENT").trim().toUpperCase();
+            const tid = Number(a.targetId ?? a.studentId ?? a.teacherId ?? 0);
+            if (tid <= 0) return;
+            const ts = Math.max(Number(a.updatedAt || 0), Number(a.timestamp || 0), Number(a.id || 0));
+            if (tType === "TEACHER") {
+              if (!activeTeacherIds.has(tid)) return;
+              const prev = tchTodayMap.get(tid);
+              if (!prev || ts >= prev._ts) tchTodayMap.set(tid, { rec: a, _ts: ts });
+            } else {
+              if (!activeStudentIds.has(tid)) return;
+              const prev = stuTodayMap.get(tid);
+              if (!prev || ts >= prev._ts) stuTodayMap.set(tid, { rec: a, _ts: ts });
+            }
           });
-          const presentCnt = todayAtt.filter((a) => {
-            const st = String(a.meeting1Status || a.status || "").toUpperCase();
-            return st === "PRESENT" || st === "P";
-          }).length;
-          if (todayAtt.length > 0) {
-            const pct = Math.round((presentCnt * 100) / todayAtt.length);
-            document.getElementById("kpiAttendance").textContent = `${pct}%`;
-            document.getElementById("kpiAttendanceSub").textContent = `${presentCnt}/${todayAtt.length} आज उपस्थित`;
+
+          let stuPresent = 0;
+          stuTodayMap.forEach(({ rec }) => { stuPresent += presentWeightOfAtt(rec); });
+          let tchPresent = 0;
+          tchTodayMap.forEach(({ rec }) => { tchPresent += presentWeightOfAtt(rec); });
+
+          const totalStrength = activeStudents.length + activeTeachers.length;
+          const totalPresent = stuPresent + tchPresent;
+          const stuPct = activeStudents.length > 0 ? Math.round((stuPresent * 100) / activeStudents.length) : 0;
+          const overallPct = totalStrength > 0 ? Math.round((totalPresent * 100) / totalStrength) : 0;
+
+          if (totalStrength > 0) {
+            document.getElementById("kpiAttendance").textContent = `${activeStudents.length > 0 ? stuPct : overallPct}%`;
+            document.getElementById("kpiAttendanceSub").textContent =
+              `छात्र: ${formatCountClean(stuPresent)}/${activeStudents.length} • शिक्षक: ${formatCountClean(tchPresent)}/${activeTeachers.length}`;
           } else {
-            document.getElementById("kpiAttendance").textContent = "0";
-            document.getElementById("kpiAttendanceSub").textContent = `आज (${todayIso}) कोई एंट्री नहीं`;
+            document.getElementById("kpiAttendance").textContent = "0%";
+            document.getElementById("kpiAttendanceSub").textContent = `आज (${todayIso}) कोई डेटा नहीं`;
           }
 
           const totalFees = fees.reduce((sum, f) => sum + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
@@ -718,11 +818,21 @@
           document.getElementById("kpiFeesSub").textContent = `${fees.length} रसीदें`;
         } catch (err) {
           document.getElementById("schoolMetaText").innerHTML = `<span style="color:var(--danger);">डेटा लोड त्रुटि: ${escapeHtml(err.message)}</span>`;
+        } finally {
+          dashRefreshBusy = false;
         }
       };
 
       initAppShell(session, "dashBoard", "डैशबोर्ड", () => loadDashboard(true));
       await loadDashboard(false);
+      // Real-time auto-refresh every 30s and when tab regains focus
+      setInterval(() => {
+        if (document.visibilityState === "visible") loadDashboard(true);
+      }, 30000);
+      window.addEventListener("focus", () => loadDashboard(true));
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") loadDashboard(true);
+      });
       if (new URLSearchParams(window.location.search).get("openSchoolProfile") === "1") {
         openSchoolProfileModal();
       }
