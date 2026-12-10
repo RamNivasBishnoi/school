@@ -111,7 +111,17 @@ export async function decodeCredentialRecord(rawObj, fallbackKey = "") {
   }
   if (!out.username && fallbackKey) out.username = fallbackKey;
   if (!out.updatedAt && rawObj.updatedAt) out.updatedAt = rawObj.updatedAt;
+  if (fallbackKey) out._fbKey = fallbackKey;
   return out;
+}
+
+export async function encodeCredentialRecord(plainCredObj) {
+  const updatedAt = Number(plainCredObj?.updatedAt || 0) > 0 ? Number(plainCredObj.updatedAt) : Date.now();
+  return {
+    encVersion: 1,
+    encData: await encryptJsonObject({ ...(plainCredObj || {}), updatedAt }),
+    updatedAt
+  };
 }
 
 export async function encryptString(plainText) {
@@ -200,10 +210,11 @@ export async function checkGoogleRedirectResult() {
 }
 
 export async function fullLogout() {
+  stopVidyaTrackBellEngine();
   const cur = getWebSession();
   if (cur) {
     try {
-      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से पूर्ण लॉगआउट किया`, `Role: ${cur.role}`);
+      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से पूर्ण लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
     } catch (_) {}
   }
   localStorage.removeItem(SESSION_KEY);
@@ -214,10 +225,11 @@ export async function fullLogout() {
 }
 
 export async function logoutSchoolUserOnly() {
+  stopVidyaTrackBellEngine();
   const cur = getWebSession();
   if (cur) {
     try {
-      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से यूज़र लॉगआउट किया`, `Role: ${cur.role}`);
+      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से यूज़र लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
     } catch (_) {}
   }
   localStorage.removeItem(SESSION_KEY);
@@ -535,6 +547,111 @@ export function getHomeUrlForRole(role) {
   return "./dashBoard.html";
 }
 
+// ==================== PASSWORD POLICY & SHOW/HIDE HELPERS (Exact Android PasswordPolicyUtils Parity) ====================
+export const PASSWORD_RULES_HINT_HI =
+  "नियम: कम से कम 4 अक्षर, 1 बड़ा अक्षर (A-Z), 1 छोटा अक्षर (a-z), 1 अंक (0-9), कोई 3 लगातार क्रमिक अक्षर/अंक (जैसे 123, 321, abc, cba) नहीं, तथा वर्तमान या पिछले पासवर्ड से अलग होना चाहिए।";
+
+export function computeRegularDefaultPassword(schoolCode) {
+  const digits = String(schoolCode || "").trim().replace(/\D/g, "");
+  if (digits.length < 2) return "9828405629";
+  const arr = digits.split("");
+  for (let i = 0; i < arr.length - 1; i++) {
+    const tmp = arr[i];
+    arr[i] = arr[i + 1];
+    arr[i + 1] = tmp;
+  }
+  return arr.join("");
+}
+
+export function computeStandardUserDefaultPassword(schoolCode) {
+  const digits = String(schoolCode || "").trim().replace(/\D/g, "");
+  if (digits.length < 2) return "9799085769";
+  const arr = digits.split("");
+  for (let i = arr.length - 2; i >= 0; i--) {
+    const tmp = arr[i];
+    arr[i] = arr[i + 1];
+    arr[i + 1] = tmp;
+  }
+  return arr.join("");
+}
+
+export function isComputedOrLegacyDefaultPassword(password, schoolCode = "", username = "") {
+  const clean = String(password || "").trim();
+  if (!clean) return false;
+  const lower = clean.toLowerCase();
+  const uLower = String(username || "").trim().toLowerCase();
+  const staticDefaults = new Set([
+    "admin123", "8982046592", "9799085769", "user123", "userone123", "usertwo123",
+    "userthree123", "userfour123", "pass123", "9828405629", "teacher123", "bus123",
+    "driver123", "123456", "password"
+  ]);
+  if (staticDefaults.has(lower)) return true;
+  if (uLower && lower === `${uLower}123`) return true;
+  const digits = String(schoolCode || "").trim().replace(/\D/g, "");
+  if (digits.length >= 2) {
+    if (clean === computeRegularDefaultPassword(digits) || clean === computeStandardUserDefaultPassword(digits)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasThreeSequentialChars(password) {
+  const lower = String(password || "").toLowerCase();
+  if (lower.length < 3) return false;
+  for (let i = 0; i <= lower.length - 3; i++) {
+    const c0 = lower.charCodeAt(i);
+    const c1 = lower.charCodeAt(i + 1);
+    const c2 = lower.charCodeAt(i + 2);
+    const allDigits = c0 >= 48 && c0 <= 57 && c1 >= 48 && c1 <= 57 && c2 >= 48 && c2 <= 57;
+    const allLetters = c0 >= 97 && c0 <= 122 && c1 >= 97 && c1 <= 122 && c2 >= 97 && c2 <= 122;
+    if (allDigits || allLetters) {
+      const d1 = c1 - c0;
+      const d2 = c2 - c1;
+      if ((d1 === 1 && d2 === 1) || (d1 === -1 && d2 === -1)) return true;
+    }
+  }
+  return false;
+}
+
+export function validateNewPassword(newPassword, currentPassword = "", previousPassword = "") {
+  const clean = String(newPassword || "").trim();
+  if (clean.length < 4) return "नया पासवर्ड कम से कम 4 अक्षरों का होना चाहिए!";
+  if (!/[A-Z]/.test(clean)) return "नए पासवर्ड में कम से कम 1 बड़ा अंग्रेज़ी अक्षर (A-Z) होना आवश्यक है!";
+  if (!/[a-z]/.test(clean)) return "नए पासवर्ड में कम से कम 1 छोटा अंग्रेज़ी अक्षर (a-z) होना आवश्यक है!";
+  if (!/[0-9]/.test(clean)) return "नए पासवर्ड में कम से कम 1 अंक (0-9) होना आवश्यक है!";
+  if (hasThreeSequentialChars(clean)) {
+    return "पासवर्ड में 3 या अधिक लगातार क्रमिक अंक/अक्षर (जैसे 123, 321, abc, cba) अनुमत नहीं हैं!";
+  }
+  const cleanCurr = String(currentPassword || "").trim();
+  if (cleanCurr && clean === cleanCurr) {
+    return "नया पासवर्ड वर्तमान पासवर्ड के समान नहीं हो सकता! कृपया कोई भिन्न पासवर्ड चुनें।";
+  }
+  const cleanPrev = String(previousPassword || "").trim();
+  if (cleanPrev && clean === cleanPrev) {
+    return "नया पासवर्ड आपके पिछले उपयोग किए गए पासवर्ड के समान नहीं हो सकता! कृपया नया भिन्न पासवर्ड चुनें।";
+  }
+  return null;
+}
+
+export function attachPasswordEyeToggles(root = document) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  root.querySelectorAll(".vt-pw-eye[data-pw-target]").forEach((btn) => {
+    if (btn.dataset.pwBound === "1") return;
+    btn.dataset.pwBound = "1";
+    btn.addEventListener("click", () => {
+      const targetId = btn.getAttribute("data-pw-target");
+      const inp = targetId ? (root.querySelector(`#${targetId}`) || document.getElementById(targetId)) : null;
+      if (!inp) return;
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      btn.textContent = show ? "🙈" : "👁️";
+      btn.setAttribute("aria-label", show ? "पासवर्ड छुपाएं" : "पासवर्ड दिखाएं");
+      inp.focus();
+    });
+  });
+}
+
 export async function authenticateSchoolUser(usernameInput, passwordInput, preferredSchoolCode = "", rememberSession = true) {
   const cleanUser = String(usernameInput || "").trim();
   const cleanPass = String(passwordInput || "").trim();
@@ -803,13 +920,22 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
   const isTeacherAdminEligible =
     roleNorm === "TEACHER" && isMobileInAdminList(credMobileForAdminCheck, adminMobileNumbers);
 
+  const effSchoolCode = chosenCode || schoolInfo?.schoolCodeNumber || "";
+  const isMandatoryReset =
+    userRec.mustChangePassword === true ||
+    (userRec.mustChangePassword !== false &&
+      isComputedOrLegacyDefaultPassword(cleanPass, effSchoolCode, userRec.username));
+
   const fbUser = auth.currentUser;
   const sessionObj = {
     firebaseEmail: fbUser?.email || "",
     username: userRec.username,
+    credKey: userRec._fbKey || String(userRec.username || "").trim().replace(/[.#$\[\]\/]/g, "_"),
     baseRole: roleNorm,
     role: roleNorm,
     rawRole: userRec.role || roleNorm,
+    mustChangePassword: isMandatoryReset,
+    previousPassword: String(userRec.previousPassword || ""),
     teacherId: resolvedTeacherId,
     displayName: resolvedDisplayName,
     mobileNumber: userRec.mobileNumber || "",
@@ -817,7 +943,7 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
     adminMobileNumbers,
     isTeacherAdminEligible,
     isAdminModeOn: false,
-    schoolCodeNumber: chosenCode || schoolInfo?.schoolCodeNumber || "",
+    schoolCodeNumber: effSchoolCode,
     schoolName: schoolInfo?.schoolName || schoolMeta?.schoolName || "VidyaTrack School",
     schoolAddress: schoolInfo?.address || "",
     schoolPhone: schoolInfo?.phone || "",
@@ -840,6 +966,180 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
     `School: ${sessionObj.schoolName} (${sessionObj.schoolCodeNumber || "-"}) • Session: ${sessionObj.activeSessionName}`
   ).catch(() => {});
   return { needsSchoolSelection: false, session: sessionObj };
+}
+
+export async function updateWebUserPassword(session, currentPasswordInput, newPasswordInput) {
+  if (!session || !session.username) throw new Error("मान्य लॉगिन सत्र उपलब्ध नहीं है।");
+  const curPass = String(currentPasswordInput || "").trim();
+  const newPass = String(newPasswordInput || "").trim();
+  if (!curPass) throw new Error("कृपया वर्तमान पासवर्ड दर्ज करें।");
+
+  let credKey = String(session.credKey || session.username || "").trim().replace(/[.#$\[\]\/]/g, "_");
+  let rawExisting = await rtdbGet(PRIMARY_RTDB_URL, `Users_Credentials/${credKey}`).catch(() => null);
+  let decodedExisting = rawExisting ? await decodeCredentialRecord(rawExisting, credKey) : null;
+
+  if (!decodedExisting || !decodedExisting.username) {
+    const allCreds = await rtdbGet(PRIMARY_RTDB_URL, "Users_Credentials").catch(() => null);
+    if (allCreds && typeof allCreds === "object") {
+      const targetLower = String(session.username || "").trim().toLowerCase();
+      for (const [k, v] of Object.entries(allCreds)) {
+        if (k === "All_Payments" || !v || typeof v !== "object") continue;
+        const dec = await decodeCredentialRecord(v, k);
+        if (dec && String(dec.username || "").trim().toLowerCase() === targetLower) {
+          credKey = k;
+          decodedExisting = dec;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!decodedExisting) {
+    throw new Error("क्लाउड पर यूज़र खाता विवरण प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।");
+  }
+  const storedCurPass = String(decodedExisting.password || "").trim();
+  if (storedCurPass && curPass !== storedCurPass) {
+    throw new Error("वर्तमान पासवर्ड सही नहीं है!");
+  }
+  const prevPass = String(decodedExisting.previousPassword || session.previousPassword || "").trim();
+  const valErr = validateNewPassword(newPass, storedCurPass || curPass, prevPass);
+  if (valErr) throw new Error(valErr);
+
+  const now = Date.now();
+  const cleanMerged = {
+    ...decodedExisting,
+    username: decodedExisting.username || session.username,
+    password: newPass,
+    previousPassword: storedCurPass || curPass,
+    mustChangePassword: false,
+    updatedAt: now
+  };
+  delete cleanMerged._fbKey;
+  delete cleanMerged._credMobileNumber;
+
+  const encoded = await encodeCredentialRecord(cleanMerged);
+  await rtdbPut(PRIMARY_RTDB_URL, `Users_Credentials/${credKey}`, encoded);
+
+  if (!isWebAdminRole(cleanMerged.role, cleanMerged.username) && session.nodeName) {
+    try {
+      await rtdbPut(session.dataUrl || PRIMARY_RTDB_URL, `${session.nodeName}/users/${credKey}`, encoded, session.webApiKey || "");
+    } catch (_) {}
+  }
+
+  session.credKey = credKey;
+  session.previousPassword = cleanMerged.previousPassword;
+  session.mustChangePassword = false;
+  saveWebSession(session, session.rememberSession !== false);
+
+  logWebActivity(
+    session,
+    "CHANGE_PASSWORD",
+    `${session.displayName || session.username} ने पासवर्ड सफलतापूर्वक अपडेट किया`,
+    `Role: ${getDisplayRoleLabel(session.role)}`
+  ).catch(() => {});
+  return true;
+}
+
+export function ensureMandatoryPasswordChangeModal(session) {
+  if (!session || !session.mustChangePassword) return Promise.resolve(true);
+  const existing = document.getElementById("vtMandatoryPwModal");
+  if (existing && existing._pendingPromise) return existing._pendingPromise;
+
+  const p = new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "modal-overlay open";
+    overlay.id = "vtMandatoryPwModal";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.style.zIndex = "300";
+    overlay.innerHTML = `
+      <div class="modal-box" style="max-width:460px;">
+        <div class="modal-header">
+          <h3>🔒 पासवर्ड बदलना अनिवार्य है</h3>
+        </div>
+        <form id="vtMandatoryPwForm">
+          <div class="modal-body" style="display:flex;flex-direction:column;gap:11px;">
+            <div class="alert-box alert-warn" style="margin:0;font-size:12.5px;">
+              <strong>सुरक्षा नियम:</strong> यह खाता डिफ़ॉल्ट या रीसेट पासवर्ड से खुला है। आगे बढ़ने के लिए नया पासवर्ड सेट करें।
+            </div>
+            <div class="vt-policy-box">${escapeHtml(PASSWORD_RULES_HINT_HI)}</div>
+            <div id="vtMpErrBox" class="alert-box alert-danger" style="display:none;margin:0;font-size:12.5px;"></div>
+            <div class="form-group">
+              <label for="vtMpCurrent">वर्तमान पासवर्ड</label>
+              <div class="vt-pw-wrap">
+                <input type="password" id="vtMpCurrent" required autocomplete="current-password" placeholder="वर्तमान पासवर्ड लिखें" />
+                <button type="button" class="vt-pw-eye" data-pw-target="vtMpCurrent" aria-label="वर्तमान पासवर्ड दिखाएं/छुपाएं">👁️</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="vtMpNew">नया पासवर्ड</label>
+              <div class="vt-pw-wrap">
+                <input type="password" id="vtMpNew" required autocomplete="new-password" placeholder="नया पासवर्ड लिखें" />
+                <button type="button" class="vt-pw-eye" data-pw-target="vtMpNew" aria-label="नया पासवर्ड दिखाएं/छुपाएं">👁️</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="vtMpConfirm">नया पासवर्ड पुनः दर्ज करें</label>
+              <div class="vt-pw-wrap">
+                <input type="password" id="vtMpConfirm" required autocomplete="new-password" placeholder="नया पासवर्ड दोबारा लिखें" />
+                <button type="button" class="vt-pw-eye" data-pw-target="vtMpConfirm" aria-label="पुष्टि पासवर्ड दिखाएं/छुपाएं">👁️</button>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer" style="justify-content:space-between;">
+            <button type="button" class="btn btn-outline btn-sm" id="vtMpLogoutBtn">🚪 लॉगआउट</button>
+            <button type="submit" class="btn btn-primary btn-sm" id="vtMpSaveBtn">💾 नया पासवर्ड सेव करें</button>
+          </div>
+        </form>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    attachPasswordEyeToggles(overlay);
+
+    const errBox = overlay.querySelector("#vtMpErrBox");
+    const saveBtn = overlay.querySelector("#vtMpSaveBtn");
+    const showErr = (m) => {
+      errBox.textContent = m;
+      errBox.style.display = "block";
+    };
+
+    overlay.querySelector("#vtMpLogoutBtn")?.addEventListener("click", () => {
+      logoutSchoolUserOnly();
+    });
+
+    overlay.querySelector("#vtMandatoryPwForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errBox.style.display = "none";
+      const curPw = overlay.querySelector("#vtMpCurrent").value.trim();
+      const newPw = overlay.querySelector("#vtMpNew").value.trim();
+      const confPw = overlay.querySelector("#vtMpConfirm").value.trim();
+      if (newPw !== confPw) {
+        showErr("नया पासवर्ड और पुष्टि पासवर्ड आपस में मेल नहीं खाते!");
+        return;
+      }
+      const localErr = validateNewPassword(newPw, curPw, session.previousPassword || "");
+      if (localErr) {
+        showErr(localErr);
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = "सेव हो रहा है...";
+      try {
+        await updateWebUserPassword(session, curPw, newPw);
+        overlay.remove();
+        showToast("नया पासवर्ड सफलतापूर्वक सुरक्षित किया गया ✓");
+        resolve(true);
+      } catch (err) {
+        showErr(err?.message || "पासवर्ड अपडेट करने में त्रुटि आई।");
+        saveBtn.disabled = false;
+        saveBtn.textContent = "💾 नया पासवर्ड सेव करें";
+      }
+    });
+  });
+
+  const el = document.getElementById("vtMandatoryPwModal");
+  if (el) el._pendingPromise = p;
+  return p;
 }
 
 // School Entity Read/Write Helpers
@@ -872,6 +1172,12 @@ export async function fetchSchoolEntity(session, entityName, forceRefresh = fals
     if (!raw || (typeof raw === "object" && Object.keys(raw).length === 0)) {
       const fallbackPath = resolveSchoolPath(session, "time_table_periods");
       raw = await rtdbGet(session.dataUrl, fallbackPath, session.webApiKey).catch(() => null);
+    }
+  } else if (entityName === "School_Timing") {
+    const primaryPath = resolveSchoolPath(session, "School_Timing");
+    raw = await rtdbGet(session.dataUrl, primaryPath, session.webApiKey).catch(() => null);
+    if (!raw || (typeof raw === "object" && Object.keys(raw).length === 0)) {
+      raw = await rtdbGet(session.dataUrl, `${session.nodeName}/School_Timing`, session.webApiKey).catch(() => null);
     }
   } else {
     const path = resolveSchoolPath(session, entityName);
@@ -1363,9 +1669,15 @@ export function openBrandedPrintDocument({
   metaItems = [],
   bodyHtml = "",
   landscape = false,
+  orientation = "auto",
   activityLabel = "",
   extraCss = ""
 } = {}) {
+  const useLandscape = orientation === "landscape"
+    ? true
+    : orientation === "portrait"
+      ? false
+      : Boolean(landscape);
   const schoolName = session?.schoolName || "VidyaTrack School";
   const sessionName = session?.activeSessionName || "-";
   const schoolAddress = session?.schoolAddress || "";
@@ -1394,7 +1706,7 @@ export function openBrandedPrintDocument({
   <title>${escapeHtml(title)} — ${escapeHtml(schoolName)}</title>
   <style>
     @page {
-      size: A4 ${landscape ? "landscape" : "portrait"};
+      size: A4 ${useLandscape ? "landscape" : "portrait"};
       margin: 11mm 10mm 16mm 10mm;
     }
     * { box-sizing: border-box; }
@@ -2201,6 +2513,9 @@ export async function requireWebAuth(allowedRoles = null) {
     window.location.href = getHomeUrlForRole(session.role);
     return null;
   }
+  if (session.mustChangePassword) {
+    await ensureMandatoryPasswordChangeModal(session);
+  }
   return session;
 }
 
@@ -2240,11 +2555,939 @@ export function buildNavigationItems(role) {
   ];
 }
 
+export function parseTimeToMinutesOfDay(raw) {
+  const cleaned = String(raw || "").trim().toUpperCase();
+  if (!cleaned) return null;
+  const m = cleaned.match(/^(\d{1,2})\s*:\s*(\d{2})(?:\s*(AM|PM))?$/);
+  if (!m) return null;
+  let hour = Number(m[1]);
+  const minute = Number(m[2]);
+  const amPm = m[3] || "";
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || minute < 0 || minute > 59) return null;
+  if (amPm) {
+    if (hour < 1 || hour > 12) return null;
+    if (amPm === "AM") {
+      if (hour === 12) hour = 0;
+    } else if (hour !== 12) {
+      hour += 12;
+    }
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  return hour * 60 + minute;
+}
+
+export function formatMinutesTo12Hour(minutesOfDay) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(minutesOfDay)));
+  const hour24 = Math.floor(clamped / 60);
+  const minute = clamped % 60;
+  const amPm = hour24 < 12 ? "AM" : "PM";
+  const hour12 = hour24 === 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
+  return `${String(hour12).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${amPm}`;
+}
+
+function extractTimingArrayShared(rawList) {
+  if (!rawList) return [];
+  if (Array.isArray(rawList)) return rawList.filter((x) => x && typeof x === "object");
+  if (typeof rawList === "object") {
+    return Object.keys(rawList)
+      .sort((a, b) => (Number(a) || 999999) - (Number(b) || 999999))
+      .map((k) => rawList[k])
+      .filter((x) => x && typeof x === "object");
+  }
+  return [];
+}
+
+function resolveActiveTimingSlots(timingNode) {
+  const node = timingNode && typeof timingNode === "object" ? timingNode : {};
+  const rawProf = String(
+    node.active_profile || node.activeProfile || node.school_timing_active_profile || "SUMMER"
+  ).replace(/"/g, "").trim().toUpperCase();
+  const activeProfile = rawProf === "WINTER" ? "WINTER" : "SUMMER";
+  const isWinter = activeProfile === "WINTER";
+  const profileListRaw = isWinter
+    ? (node.winter || node.school_timings_winter || node.winterTimings || node.timings)
+    : (node.summer || node.school_timings_summer || node.summerTimings || node.timings);
+  let slots = extractTimingArrayShared(profileListRaw);
+  if (slots.length === 0) {
+    slots = isWinter ? [
+      { name: "प्रार्थना कार्यक्रम", startTime: "09:30 AM", endTime: "10:00 AM" },
+      { name: "प्रथम कालांश", startTime: "10:00 AM", endTime: "10:40 AM" },
+      { name: "द्वितीय कालांश", startTime: "10:40 AM", endTime: "11:20 AM" },
+      { name: "तृतीय कालांश", startTime: "11:20 AM", endTime: "12:00 PM" },
+      { name: "चतुर्थ कालांश", startTime: "12:00 PM", endTime: "12:40 PM" },
+      { name: "मध्यान्ह अन्तराल", startTime: "12:40 PM", endTime: "01:10 PM" },
+      { name: "पांचवां कालांश", startTime: "01:10 PM", endTime: "01:50 PM" },
+      { name: "छठा कालांश", startTime: "01:50 PM", endTime: "02:30 PM" },
+      { name: "सातवां कालांश", startTime: "02:30 PM", endTime: "03:10 PM" },
+      { name: "आठवां कालांश", startTime: "03:10 PM", endTime: "03:50 PM" }
+    ] : [
+      { name: "प्रार्थना कार्यक्रम", startTime: "07:30 AM", endTime: "08:00 AM" },
+      { name: "प्रथम कालांश", startTime: "08:00 AM", endTime: "08:40 AM" },
+      { name: "द्वितीय कालांश", startTime: "08:40 AM", endTime: "09:20 AM" },
+      { name: "तृतीय कालांश", startTime: "09:20 AM", endTime: "10:00 AM" },
+      { name: "चतुर्थ कालांश", startTime: "10:00 AM", endTime: "10:40 AM" },
+      { name: "मध्यान्ह अन्तराल", startTime: "10:40 AM", endTime: "11:10 AM" },
+      { name: "पांचवां कालांश", startTime: "11:10 AM", endTime: "11:50 AM" },
+      { name: "छठा कालांश", startTime: "11:50 AM", endTime: "12:30 PM" },
+      { name: "सातवां कालांश", startTime: "12:30 PM", endTime: "01:10 PM" },
+      { name: "आठवां कालांश", startTime: "01:10 PM", endTime: "01:50 PM" }
+    ];
+  }
+  return { activeProfile, isWinter, slots };
+}
+
+export function computeAttendanceTimeWindow(timingNode, now = new Date()) {
+  const node = timingNode && typeof timingNode === "object" ? timingNode : {};
+  const { activeProfile, isWinter, slots } = resolveActiveTimingSlots(node);
+  const fallbackStart = isWinter ? (9 * 60 + 30) : (7 * 60 + 30);
+  const fallbackEnd = isWinter ? (15 * 60 + 50) : (13 * 60 + 50);
+
+  const parsedStarts = [];
+  const parsedEnds = [];
+  slots.forEach((slot) => {
+    const st = parseTimeToMinutesOfDay(slot.startTime);
+    const en = parseTimeToMinutesOfDay(slot.endTime);
+    if (st !== null) parsedStarts.push(st);
+    if (en !== null) parsedEnds.push(en);
+  });
+
+  const startMinutes = parsedStarts.length > 0 ? Math.min(...parsedStarts) : fallbackStart;
+  const defaultEndMinutes = Math.max(
+    parsedEnds.length > 0 ? Math.max(...parsedEnds) : fallbackEnd,
+    startMinutes
+  );
+
+  const rawCutoff = Number(node.attendanceCutoffMinutes);
+  const customCutoff = Number.isFinite(rawCutoff) && rawCutoff >= 0 && rawCutoff <= (23 * 60 + 59) && rawCutoff >= startMinutes
+    ? Math.floor(rawCutoff)
+    : null;
+  const effectiveEndMinutes = customCutoff !== null ? customCutoff : defaultEndMinutes;
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const isBeforeStart = currentMinutes < startMinutes;
+  const isAfterEnd = currentMinutes > effectiveEndMinutes;
+  const isAllowedNow = !isBeforeStart && !isAfterEnd;
+  const profileHindiName = isWinter ? "शीतकालीन" : "ग्रीष्मकालीन";
+  const startFormatted = formatMinutesTo12Hour(startMinutes);
+  const defaultEndFormatted = formatMinutesTo12Hour(defaultEndMinutes);
+  const effectiveEndFormatted = formatMinutesTo12Hour(effectiveEndMinutes);
+  const windowLabel = `${startFormatted} से ${effectiveEndFormatted}`;
+
+  const blockedHindiMessage = isBeforeStart
+    ? `स्कूल समय से पहले हाजिरी बंद है! ${profileHindiName} टाइम-टेबल के अनुसार हाजिरी ${windowLabel} तक ही सेव या अपडेट की जा सकती है।`
+    : `हाजिरी का निर्धारित समय (${effectiveEndFormatted}) समाप्त हो गया है! ${profileHindiName} टाइम-टेबल के अनुसार हाजिरी केवल ${windowLabel} तक ही सेव या अपडेट की जा सकती है।`;
+
+  return {
+    activeProfile,
+    profileHindiName,
+    startMinutes,
+    defaultEndMinutes,
+    effectiveEndMinutes,
+    isCustomCutoff: customCutoff !== null,
+    currentMinutes,
+    isBeforeStart,
+    isAfterEnd,
+    isAllowedNow,
+    startFormatted,
+    defaultEndFormatted,
+    effectiveEndFormatted,
+    blockedHindiMessage
+  };
+}
+
+// ==================== OFFLINE AUTOMATED SCHOOL BELL + HINDI TTS ENGINE ====================
+const BELL_GITHUB_CONTENTS_URL = "https://api.github.com/repos/vidya-track/school/contents/sound";
+const BELL_GITHUB_RAW_BASE = "https://raw.githubusercontent.com/vidya-track/school/main/sound/";
+const BELL_CACHE_NAME = "vidyatrack-school-bells-v1";
+const BELL_META_STORAGE_KEY = "vt_bell_sound_meta_v1";
+const BELL_FIRED_STORAGE_KEY = "vt_bell_fired_v1";
+const BELL_AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm"]);
+const BELL_LOGICAL_KEYS = [
+  "school_start", "prayer",
+  "first", "second", "third", "fourth",
+  "lunch_start", "lunch_end",
+  "fifth", "sixth", "seventh", "eighth",
+  "school_end",
+  "route_one", "route_two", "route_three"
+];
+const BELL_RAW_FALLBACKS = {
+  school_start: ["school start.mp3", "school_start.mp3", "school-start.mp3", "school start.wav"],
+  prayer: ["prayer.mp3", "prarthna.mp3", "prayer.wav"],
+  first: ["first.mp3", "first period.mp3", "first_period.mp3", "period 1.mp3", "1.mp3", "first.wav"],
+  second: ["second.mp3", "second period.mp3", "second_period.mp3", "period 2.mp3", "2.mp3", "second.wav"],
+  third: ["third.mp3", "third period.mp3", "third_period.mp3", "period 3.mp3", "3.mp3", "third.wav"],
+  fourth: ["fourth.mp3", "fourth period.mp3", "fourth_period.mp3", "period 4.mp3", "4.mp3", "fourth.wav"],
+  lunch_start: ["lunch start.mp3", "lunch_start.mp3", "lunch-start.mp3", "lunch.mp3", "lunch start.wav"],
+  lunch_end: ["lunch end.mp3", "lunch_end.mp3", "lunch-end.mp3", "lunch end.wav"],
+  fifth: ["fifth.mp3", "fifth period.mp3", "fifth_period.mp3", "period 5.mp3", "5.mp3", "fifth.wav"],
+  sixth: ["sixth.mp3", "sixth period.mp3", "sixth_period.mp3", "period 6.mp3", "6.mp3", "sixth.wav"],
+  seventh: ["seventh.mp3", "seventh period.mp3", "seventh_period.mp3", "period 7.mp3", "7.mp3", "seventh.wav"],
+  eighth: ["eighth.mp3", "eighth period.mp3", "eighth_period.mp3", "period 8.mp3", "8.mp3", "eighth.wav"],
+  school_end: ["school end.mp3", "school_end.mp3", "school-end.mp3", "school end.wav"],
+  route_one: ["route one.mp3", "route_one.mp3", "route-one.mp3", "route 1.mp3", "route_1.mp3", "route one.wav"],
+  route_two: ["route two.mp3", "route_two.mp3", "route-two.mp3", "route 2.mp3", "route_2.mp3", "route two.wav"],
+  route_three: ["route three.mp3", "route_three.mp3", "route-three.mp3", "route 3.mp3", "route_3.mp3", "route three.wav"]
+};
+const BELL_PERIOD_KEYS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
+const BELL_HINDI_ORDINALS = ["पहला", "दूसरा", "तीसरा", "चौथा", "पांचवां", "छठा", "सातवां", "आठवां"];
+const BELL_HINDI_TITLES = ["प्रथम", "द्वितीय", "तृतीय", "चतुर्थ", "पांचवां", "छठा", "सातवां", "आठवां"];
+
+let _bellState = {
+  session: null,
+  timerId: null,
+  syncPromise: null,
+  downloadPromise: null,
+  audioCtx: null,
+  unlocked: false,
+  playing: false,
+  eligible: false,
+  isHoliday: false,
+  holidayReason: "",
+  needsTeacherPresent: false,
+  allowVoice: false,
+  events: [],
+  cachedKeys: {}
+};
+
+function bellLocalIso(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function bellToIsoDate(raw) {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 946684800000) {
+    return bellLocalIso(new Date(raw));
+  }
+  const s = String(raw).trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[T\s].*)?$/);
+  if (m) return `${m[1]}-${String(m[2]).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}`;
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[T\s].*)?$/);
+  if (m) return `${m[3]}-${String(m[2]).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`;
+  const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  m = s.match(/^(\d{1,2})[\s\-/]([A-Za-z]{3,9})[\s\-/,]+(\d{4})$/);
+  if (m && months[m[2].slice(0, 3).toLowerCase()]) {
+    return `${m[3]}-${String(months[m[2].slice(0, 3).toLowerCase()]).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`;
+  }
+  return "";
+}
+
+function bellNormalizeStem(name) {
+  return String(name || "")
+    .replace(/\.[^/.]+$/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function bellResolveLogicalKeys(fileName) {
+  const norm = bellNormalizeStem(fileName);
+  if (!norm) return [];
+  const out = [];
+  const exactMap = {
+    school_start: "school_start", schoolstart: "school_start", start_school: "school_start", opening: "school_start",
+    prayer: "prayer", prarthna: "prayer", assembly: "prayer",
+    first: "first", "1": "first", "1st": "first", first_period: "first", period_1: "first", period_first: "first",
+    second: "second", "2": "second", "2nd": "second", second_period: "second", period_2: "second", period_second: "second",
+    third: "third", "3": "third", "3rd": "third", third_period: "third", period_3: "third", period_third: "third",
+    fourth: "fourth", "4": "fourth", "4th": "fourth", fourth_period: "fourth", period_4: "fourth", period_fourth: "fourth",
+    lunch_start: "lunch_start", lunchstart: "lunch_start", lunch: "lunch_start", interval_start: "lunch_start", recess_start: "lunch_start",
+    lunch_end: "lunch_end", lunchend: "lunch_end", interval_end: "lunch_end", recess_end: "lunch_end", after_lunch: "lunch_end",
+    fifth: "fifth", "5": "fifth", "5th": "fifth", fifth_period: "fifth", period_5: "fifth", period_fifth: "fifth",
+    sixth: "sixth", "6": "sixth", "6th": "sixth", sixth_period: "sixth", period_6: "sixth", period_sixth: "sixth",
+    seventh: "seventh", "7": "seventh", "7th": "seventh", seventh_period: "seventh", period_7: "seventh", period_seventh: "seventh",
+    eighth: "eighth", "8": "eighth", "8th": "eighth", eighth_period: "eighth", period_8: "eighth", period_eighth: "eighth",
+    school_end: "school_end", schoolend: "school_end", end_school: "school_end", closing: "school_end", dismissal: "school_end", chhutti: "school_end",
+    route_one: "route_one", routeone: "route_one", route_1: "route_one", route1: "route_one", bus_route_1: "route_one", bus_1: "route_one",
+    route_two: "route_two", routetwo: "route_two", route_2: "route_two", route2: "route_two", bus_route_2: "route_two", bus_2: "route_two",
+    route_three: "route_three", routethree: "route_three", route_3: "route_three", route3: "route_three", bus_route_3: "route_three", bus_3: "route_three"
+  };
+  if (exactMap[norm]) out.push(exactMap[norm]);
+  if (out.length === 0) {
+    BELL_LOGICAL_KEYS.forEach((k) => { if (norm.includes(k)) out.push(k); });
+  }
+  out.push(norm);
+  return Array.from(new Set(out));
+}
+
+function bellLoadMeta() {
+  try {
+    const raw = localStorage.getItem(BELL_META_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      keyToUrl: parsed.keyToUrl && typeof parsed.keyToUrl === "object" ? parsed.keyToUrl : {},
+      shas: parsed.shas && typeof parsed.shas === "object" ? parsed.shas : {},
+      lastSyncMs: Number(parsed.lastSyncMs || 0)
+    };
+  } catch (_) {
+    return { keyToUrl: {}, shas: {}, lastSyncMs: 0 };
+  }
+}
+
+function bellSaveMeta(meta) {
+  try {
+    localStorage.setItem(BELL_META_STORAGE_KEY, JSON.stringify(meta));
+  } catch (_) {}
+}
+
+function bellUpdateHeaderButtonUi() {
+  const btn = document.getElementById("shellBellBtn");
+  if (!btn) return;
+  if (_bellState.isHoliday) {
+    btn.title = `स्कूल बेल (${_bellState.holidayReason || "अवकाश"})`;
+    btn.textContent = "🔔 अवकाश";
+  } else if (_bellState.needsTeacherPresent) {
+    btn.title = "स्कूल बेल (पहले आज की Present हाजिरी दर्ज करें)";
+    btn.textContent = "🔕 हाजिरी शेष";
+  } else if (_bellState.eligible) {
+    const cnt = BELL_LOGICAL_KEYS.filter((k) => Boolean(_bellState.cachedKeys[k])).length;
+    btn.title = `स्वचालित स्कूल बेल सक्रिय (${cnt}/${BELL_LOGICAL_KEYS.length} ऑफ़लाइन)`;
+    btn.textContent = _bellState.playing ? "🔔 बज रही है" : "🔔 बेल सक्रिय";
+  } else {
+    btn.title = "स्कूल बेल स्थिति";
+    btn.textContent = "🔔 बेल";
+  }
+}
+
+function bellDetectPeriodNumber(rawName) {
+  const n = String(rawName || "").trim().toLowerCase();
+  if (n.includes("प्रथम") || n.includes("first") || n.includes("1")) return 1;
+  if (n.includes("द्वितीय") || n.includes("second") || n.includes("2")) return 2;
+  if (n.includes("तृतीय") || n.includes("third") || n.includes("3")) return 3;
+  if (n.includes("चतुर्थ") || n.includes("fourth") || n.includes("4")) return 4;
+  if (n.includes("पांचव") || n.includes("पाँचव") || n.includes("पंचम") || n.includes("fifth") || n.includes("5")) return 5;
+  if (n.includes("छठ") || n.includes("षष्ठ") || n.includes("sixth") || n.includes("6")) return 6;
+  if (n.includes("सातव") || n.includes("सप्तम") || n.includes("seventh") || n.includes("7")) return 7;
+  if (n.includes("आठव") || n.includes("अष्टम") || n.includes("eighth") || n.includes("8")) return 8;
+  return 0;
+}
+
+function bellParseStopTimings(stopsStr, stopTimingsJson) {
+  const stops = [];
+  if (stopTimingsJson) {
+    try {
+      const parsed = typeof stopTimingsJson === "string" ? JSON.parse(stopTimingsJson) : stopTimingsJson;
+      if (Array.isArray(parsed)) {
+        parsed.forEach((o) => {
+          const nm = String(o?.stopName || o?.name || "").trim();
+          const ev = String(o?.eveningTime || o?.evening || "").trim();
+          if (nm || ev) stops.push({ stopName: nm, eveningTime: ev });
+        });
+      }
+    } catch (_) {}
+  }
+  if (stops.length === 0 && stopsStr) {
+    String(stopsStr).split(",").map((s) => s.trim()).filter(Boolean).forEach((s) => {
+      stops.push({ stopName: s, eveningTime: "" });
+    });
+  }
+  return stops;
+}
+
+export async function downloadAllSchoolBellSoundsOffline(forceRefresh = false) {
+  if (_bellState.downloadPromise) return _bellState.downloadPromise;
+  _bellState.downloadPromise = (async () => {
+    const meta = bellLoadMeta();
+    const cachedLogicalCount = BELL_LOGICAL_KEYS.filter((k) => Boolean(meta.keyToUrl[k])).length;
+    if (!forceRefresh && cachedLogicalCount >= 13 && (Date.now() - meta.lastSyncMs) < 6 * 3600 * 1000) {
+      _bellState.cachedKeys = { ...meta.keyToUrl };
+      bellUpdateHeaderButtonUi();
+      return meta;
+    }
+
+    const cache = typeof caches !== "undefined" ? await caches.open(BELL_CACHE_NAME).catch(() => null) : null;
+    const cacheAudioUrl = async (url, sha = "") => {
+      try {
+        if (cache && !forceRefresh) {
+          const existing = await cache.match(url).catch(() => null);
+          if (existing && (!sha || meta.shas[url] === sha)) return true;
+        }
+        const resp = await fetch(url, { mode: "cors", cache: forceRefresh ? "reload" : "default" });
+        if (!resp.ok) return false;
+        const ct = String(resp.headers.get("content-type") || "").toLowerCase();
+        if (ct.includes("text/html")) return false;
+        if (cache) {
+          await cache.put(url, resp.clone());
+        }
+        if (sha) meta.shas[url] = sha;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+
+    let apiOk = false;
+    try {
+      const res = await fetch(BELL_GITHUB_CONTENTS_URL, {
+        headers: { Accept: "application/vnd.github+json" },
+        mode: "cors"
+      });
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list)) {
+          apiOk = true;
+          for (const item of list) {
+            if (!item || item.type !== "file") continue;
+            const name = String(item.name || "").trim();
+            const ext = name.split(".").pop()?.toLowerCase() || "";
+            if (!BELL_AUDIO_EXTS.has(ext)) continue;
+            const dlUrl = item.download_url || `${BELL_GITHUB_RAW_BASE}${encodeURIComponent(name)}`;
+            const ok = await cacheAudioUrl(dlUrl, String(item.sha || ""));
+            if (ok) {
+              bellResolveLogicalKeys(name).forEach((k) => { meta.keyToUrl[k] = dlUrl; });
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (!apiOk || BELL_LOGICAL_KEYS.some((k) => !meta.keyToUrl[k])) {
+      for (const key of BELL_LOGICAL_KEYS) {
+        if (!forceRefresh && meta.keyToUrl[key]) {
+          if (!cache || (await cache.match(meta.keyToUrl[key]).catch(() => null))) continue;
+        }
+        const cands = BELL_RAW_FALLBACKS[key] || [];
+        for (const cand of cands) {
+          const url = `${BELL_GITHUB_RAW_BASE}${encodeURIComponent(cand)}`;
+          const ok = await cacheAudioUrl(url);
+          if (ok) {
+            meta.keyToUrl[key] = url;
+            break;
+          }
+        }
+      }
+    }
+
+    meta.lastSyncMs = Date.now();
+    bellSaveMeta(meta);
+    _bellState.cachedKeys = { ...meta.keyToUrl };
+    bellUpdateHeaderButtonUi();
+    return meta;
+  })().finally(() => {
+    _bellState.downloadPromise = null;
+  });
+  return _bellState.downloadPromise;
+}
+
+function unlockBellAudioContext() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      if (!_bellState.audioCtx) _bellState.audioCtx = new AudioCtx();
+      if (_bellState.audioCtx.state === "suspended") {
+        _bellState.audioCtx.resume().catch(() => {});
+      }
+    }
+    _bellState.unlocked = true;
+  } catch (_) {}
+}
+
+function playFallbackWebBellChime() {
+  return new Promise((resolve) => {
+    try {
+      unlockBellAudioContext();
+      const ctx = _bellState.audioCtx;
+      if (!ctx) { resolve(); return; }
+      const ringAt = (freq, startOff, dur) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + startOff);
+        gain.gain.exponentialRampToValueAtTime(0.28, ctx.currentTime + startOff + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startOff + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + startOff);
+        osc.stop(ctx.currentTime + startOff + dur + 0.03);
+      };
+      ringAt(784, 0, 0.5);
+      ringAt(988, 0.55, 0.55);
+      ringAt(1174.66, 1.15, 0.85);
+      setTimeout(resolve, 2100);
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+async function playSingleBellAudioKey(key) {
+  const meta = bellLoadMeta();
+  const url = meta.keyToUrl[key] || _bellState.cachedKeys[key] || "";
+  if (!url) return false;
+
+  let playSrc = url;
+  let revokeUrl = "";
+  try {
+    if (typeof caches !== "undefined") {
+      const cache = await caches.open(BELL_CACHE_NAME).catch(() => null);
+      const match = cache ? await cache.match(url).catch(() => null) : null;
+      if (match) {
+        const blob = await match.blob();
+        if (blob && blob.size > 0) {
+          revokeUrl = URL.createObjectURL(blob);
+          playSrc = revokeUrl;
+        }
+      }
+    }
+  } catch (_) {}
+
+  return await new Promise((resolve) => {
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      if (revokeUrl) {
+        try { URL.revokeObjectURL(revokeUrl); } catch (_) {}
+      }
+      resolve(ok);
+    };
+    try {
+      const audio = new Audio(playSrc);
+      audio.volume = 1.0;
+      const safetyTimer = setTimeout(() => {
+        try { audio.pause(); } catch (_) {}
+        done(true);
+      }, 30000);
+      audio.onended = () => { clearTimeout(safetyTimer); done(true); };
+      audio.onerror = () => { clearTimeout(safetyTimer); done(false); };
+      const p = audio.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {
+          clearTimeout(safetyTimer);
+          done(false);
+        });
+      }
+    } catch (_) {
+      done(false);
+    }
+  });
+}
+
+function speakBellHindiAnnouncement(text) {
+  if (!text || typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "hi-IN";
+      utter.rate = 0.96;
+      utter.pitch = 1.0;
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      const hiVoice = voices.find((v) => String(v.lang || "").toLowerCase().startsWith("hi"));
+      if (hiVoice) utter.voice = hiVoice;
+      const guard = setTimeout(resolve, 14000);
+      utter.onend = () => { clearTimeout(guard); resolve(); };
+      utter.onerror = () => { clearTimeout(guard); resolve(); };
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+async function executeScheduledBellEvent(ev) {
+  if (!ev || _bellState.playing) return;
+  _bellState.playing = true;
+  bellUpdateHeaderButtonUi();
+  try {
+    showToast(`🔔 ${ev.eventTitle || "स्कूल बेल"}`);
+    let playedAny = false;
+    for (const k of ev.soundKeys || []) {
+      const ok = await playSingleBellAudioKey(k);
+      if (ok) playedAny = true;
+    }
+    if (!playedAny) {
+      await playFallbackWebBellChime();
+    }
+    if (ev.ttsAnnouncement && _bellState.allowVoice) {
+      await speakBellHindiAnnouncement(ev.ttsAnnouncement);
+    }
+  } finally {
+    _bellState.playing = false;
+    bellUpdateHeaderButtonUi();
+  }
+}
+
+export async function refreshVidyaTrackBellEngine({ forceRefresh = false, triggerOfflineDownload = false } = {}) {
+  const session = _bellState.session || getWebSession();
+  if (!session || session.role === "PARENTS") return _bellState;
+  if (_bellState.syncPromise && !forceRefresh && !triggerOfflineDownload) return _bellState.syncPromise;
+
+  _bellState.syncPromise = (async () => {
+    try {
+      const [timingNode, holidays, busRoutes, periods, classes, subjects, teachers, attendance] = await Promise.all([
+        fetchSchoolEntity(session, "School_Timing", forceRefresh).catch(() => null),
+        fetchSchoolEntity(session, "holidays", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "bus_routes", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "time_table", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "classes", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "subjects", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "teachers", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "attendance", forceRefresh).catch(() => [])
+      ]);
+
+      const now = new Date();
+      const todayIso = bellLocalIso(now);
+      const isSunday = now.getDay() === 0;
+      let holidayTitle = "";
+      (holidays || []).forEach((h) => {
+        const s = bellToIsoDate(h.startDate || h.date);
+        const e = bellToIsoDate(h.endDate || h.startDate || h.date);
+        if (s && todayIso >= s && todayIso <= (e || s)) {
+          holidayTitle = String(h.title || h.name || "अवकाश").trim();
+        }
+      });
+
+      if (isSunday || holidayTitle) {
+        _bellState.eligible = false;
+        _bellState.isHoliday = true;
+        _bellState.holidayReason = isSunday ? "रविवार" : holidayTitle;
+        _bellState.needsTeacherPresent = false;
+        _bellState.allowVoice = false;
+        _bellState.events = [];
+        _bellState.cachedKeys = { ...bellLoadMeta().keyToUrl };
+        bellUpdateHeaderButtonUi();
+        return _bellState;
+      }
+
+      const role = String(session.role || "").toUpperCase();
+      const isStandardOrAdmin = role === "STANDARD_USER" || Boolean(session.isAdminModeOn);
+      const isTeacherOnly = role === "TEACHER" && !session.isAdminModeOn;
+
+      const cleanMob = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+      const myTeacher = isTeacherOnly
+        ? ((teachers || []).find((t) => Number(session.teacherId) > 0 && Number(t.id) === Number(session.teacherId)) ||
+            (teachers || []).find((t) => cleanMob(t.mobileNumber || t.phone) && cleanMob(t.mobileNumber || t.phone) === cleanMob(session.mobileNumber || session.username)) ||
+            (teachers || []).find((t) => String(t.fullName || t.name || "").trim().toLowerCase() === String(session.displayName || "").trim().toLowerCase()) ||
+            null)
+        : null;
+      const myTeacherId = Number(myTeacher?.id || session.teacherId || 0);
+
+      let teacherPresentToday = false;
+      if (isTeacherOnly && myTeacherId > 0) {
+        const recs = (attendance || []).filter((a) =>
+          String(a.targetType || "").toUpperCase() === "TEACHER" &&
+          Number(a.targetId) === myTeacherId &&
+          bellToIsoDate(a.date) === todayIso
+        );
+        teacherPresentToday = recs.some((a) => {
+          const rem = String(a.remarks || "").trim().toLowerCase();
+          if (rem === "sunday marked" || rem === "holiday marked" || rem === "sunday holiday marked") return false;
+          const m1 = String(a.meeting1Status || a.status || "").trim().toUpperCase();
+          const m2 = String(a.meeting2Status || "").trim().toUpperCase();
+          return m1 === "PRESENT" || m2 === "PRESENT" || m1 === "P" || m2 === "P" || m1 === "HALF_DAY" || m2 === "HALF_DAY";
+        });
+      }
+
+      if (!isStandardOrAdmin && (!isTeacherOnly || !teacherPresentToday)) {
+        _bellState.eligible = false;
+        _bellState.isHoliday = false;
+        _bellState.holidayReason = "";
+        _bellState.needsTeacherPresent = isTeacherOnly;
+        _bellState.allowVoice = false;
+        _bellState.events = [];
+        _bellState.cachedKeys = { ...bellLoadMeta().keyToUrl };
+        bellUpdateHeaderButtonUi();
+        return _bellState;
+      }
+
+      const allowVoice = isTeacherOnly && myTeacherId > 0;
+      const { slots } = resolveActiveTimingSlots(timingNode);
+      const cuesByMin = new Map();
+      const periodByMin = new Map();
+      const addCue = (min, key, title) => {
+        if (min === null || min < 0 || min > 1439) return;
+        if (!cuesByMin.has(min)) cuesByMin.set(min, []);
+        const list = cuesByMin.get(min);
+        if (!list.some((x) => x.key === key)) list.push({ key, title });
+      };
+
+      const startMins = [];
+      const endMins = [];
+      slots.forEach((slot) => {
+        const stMin = parseTimeToMinutesOfDay(slot.startTime);
+        const enMin = parseTimeToMinutesOfDay(slot.endTime);
+        if (stMin !== null) startMins.push(stMin);
+        if (enMin !== null) endMins.push(enMin);
+        const nm = String(slot.name || "").trim().toLowerCase();
+        if (nm.includes("प्रार्थना") || nm.includes("prayer") || nm.includes("assembly")) {
+          addCue(stMin, "prayer", "प्रार्थना सभा");
+        } else if (nm.includes("मध्यान्ह") || nm.includes("अन्तराल") || nm.includes("lunch") || nm.includes("interval") || nm.includes("recess")) {
+          addCue(stMin, "lunch_start", "मध्यान्ह अवकाश प्रारंभ");
+          addCue(enMin, "lunch_end", "मध्यान्ह अवकाश समाप्त");
+        } else {
+          const pNum = bellDetectPeriodNumber(nm);
+          if (pNum >= 1 && pNum <= 8 && stMin !== null) {
+            addCue(stMin, BELL_PERIOD_KEYS[pNum - 1], `${BELL_HINDI_TITLES[pNum - 1]} कालांश`);
+            periodByMin.set(stMin, pNum);
+          }
+        }
+      });
+
+      if (startMins.length > 0) {
+        const earliest = Math.min(...startMins);
+        const list = cuesByMin.get(earliest) || [];
+        if (!list.some((x) => x.key === "school_start")) {
+          list.unshift({ key: "school_start", title: "विद्यालय प्रारंभ" });
+          cuesByMin.set(earliest, list);
+        }
+      }
+      if (endMins.length > 0) {
+        addCue(Math.max(...endMins), "school_end", "विद्यालय अवकाश (छुट्टी)");
+      }
+
+      const activeRoutes = (busRoutes || [])
+        .filter((r) => r && r.isActive !== false)
+        .map((r, idx) => {
+          const rName = String(r.routeName || "").trim();
+          const parsedStops = bellParseStopTimings(r.stops, r.stopTimingsJson);
+          if (parsedStops.length === 0) return null;
+          const schoolStop = parsedStops.find((st) => {
+            const sn = st.stopName.toLowerCase();
+            return sn.includes("school") || sn.includes("gate") || sn.includes("स्कूल") || sn.includes("विद्यालय");
+          }) || parsedStops[0];
+          const evMin = parseTimeToMinutesOfDay(schoolStop.eveningTime);
+          if (evMin === null) return null;
+          const mNum = rName.match(/(\d+)/);
+          const routeNo = mNum ? Number(mNum[1]) : (idx + 1);
+          return { id: Number(r.id || idx), routeNo, name: rName || `रूट ${idx + 1}`, evMin };
+        })
+        .filter(Boolean)
+        .sort((a, b) => (a.routeNo - b.routeNo) || (a.id - b.id))
+        .slice(0, 3);
+
+      const routeKeys = ["route_one", "route_two", "route_three"];
+      const routeLabels = ["बस रूट 1 प्रस्थान", "बस रूट 2 प्रस्थान", "बस रूट 3 प्रस्थान"];
+      activeRoutes.forEach((r, idx) => {
+        addCue(r.evMin, routeKeys[idx], `${routeLabels[idx]} (${r.name})`);
+      });
+
+      const classMap = new Map((classes || []).map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+      const subjectMap = new Map((subjects || []).map((s) => [Number(s.id), s.subjectName || ""]));
+      const engWeekdays = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+      const todayEngDay = engWeekdays[now.getDay()] || "";
+      const periodTtsMap = new Map();
+
+      if (allowVoice && todayEngDay && todayEngDay !== "SUNDAY") {
+        (periods || []).forEach((p) => {
+          const t1 = Number(p.teacherId || 0);
+          const t2 = Number(p.secondTeacherId || -1);
+          if (t1 !== myTeacherId && t2 !== myTeacherId) return;
+          const d = String(p.dayOfWeek || "").trim().toUpperCase();
+          const dayOk = !d || d === todayEngDay || d === "ALL" || d === "DAILY" || d === "EVERYDAY" || d.startsWith(todayEngDay.slice(0, 3));
+          if (!dayOk) return;
+          const pNo = Number(p.periodNumber || 0);
+          if (pNo < 1 || pNo > 8 || periodTtsMap.has(pNo)) return;
+          const rawClass = String(classMap.get(Number(p.classId)) || p.className || "").trim();
+          const rawSub = String(subjectMap.get(Number(p.subjectId)) || p.subjectName || "").trim();
+          if (!rawClass && !rawSub) return;
+          const cleanClass = (rawClass.startsWith("कक्षा") || /^class\b/i.test(rawClass)) ? rawClass : `कक्षा ${rawClass}`;
+          const subPart = rawSub ? `, विषय ${rawSub}` : "";
+          periodTtsMap.set(pNo, `आपका ${BELL_HINDI_ORDINALS[pNo - 1]} कालांश, ${cleanClass}${subPart}`);
+        });
+      }
+
+      const events = Array.from(cuesByMin.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([minuteOfDay, cueList]) => {
+          const pNo = periodByMin.get(minuteOfDay);
+          return {
+            minuteOfDay,
+            timeLabel: formatMinutesTo12Hour(minuteOfDay),
+            soundKeys: cueList.map((c) => c.key),
+            eventTitle: cueList.map((c) => c.title).join(" • "),
+            ttsAnnouncement: pNo ? (periodTtsMap.get(pNo) || "") : ""
+          };
+        });
+
+      _bellState.eligible = true;
+      _bellState.isHoliday = false;
+      _bellState.holidayReason = "";
+      _bellState.needsTeacherPresent = false;
+      _bellState.allowVoice = allowVoice;
+      _bellState.events = events;
+
+      const meta = bellLoadMeta();
+      const missingAny = BELL_LOGICAL_KEYS.filter((k) => !meta.keyToUrl[k]).length > 3;
+      if (triggerOfflineDownload || missingAny) {
+        downloadAllSchoolBellSoundsOffline(false).catch(() => {});
+      } else {
+        _bellState.cachedKeys = { ...meta.keyToUrl };
+      }
+      bellUpdateHeaderButtonUi();
+      return _bellState;
+    } finally {
+      _bellState.syncPromise = null;
+    }
+  })();
+  return _bellState.syncPromise;
+}
+
+function checkBellTicker() {
+  if (!_bellState.eligible || _bellState.playing || !_bellState.events.length) return;
+  const now = new Date();
+  const todayIso = bellLocalIso(now);
+  const curMin = now.getHours() * 60 + now.getMinutes();
+  const schoolPart = _bellState.session?.nodeName || "S";
+  const dedupeKey = `${schoolPart}|${todayIso}|${curMin}`;
+  try {
+    if (localStorage.getItem(BELL_FIRED_STORAGE_KEY) === dedupeKey) return;
+  } catch (_) {}
+  const matchEv = _bellState.events.find((e) => e.minuteOfDay === curMin);
+  if (!matchEv) return;
+  try {
+    localStorage.setItem(BELL_FIRED_STORAGE_KEY, dedupeKey);
+  } catch (_) {}
+  executeScheduledBellEvent(matchEv);
+}
+
+export function stopVidyaTrackBellEngine() {
+  if (_bellState.timerId) {
+    clearInterval(_bellState.timerId);
+    _bellState.timerId = null;
+  }
+  _bellState.session = null;
+  _bellState.eligible = false;
+  _bellState.events = [];
+  _bellState.allowVoice = false;
+  try { window.speechSynthesis?.cancel(); } catch (_) {}
+}
+
+function openBellStatusModal() {
+  unlockBellAudioContext();
+  document.getElementById("vtBellStatusModal")?.remove();
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay open";
+  overlay.id = "vtBellStatusModal";
+
+  const renderModalBody = () => {
+    const cachedCnt = BELL_LOGICAL_KEYS.filter((k) => Boolean(_bellState.cachedKeys[k])).length;
+    let statusBanner = "";
+    if (_bellState.isHoliday) {
+      statusBanner = `<div class="alert-box alert-warn" style="margin-bottom:10px;">📅 आज <strong>${escapeHtml(_bellState.holidayReason)}</strong> (अवकाश) होने के कारण स्कूल बेल बंद है।</div>`;
+    } else if (_bellState.needsTeacherPresent) {
+      statusBanner = `<div class="alert-box alert-danger" style="margin-bottom:10px;">🔒 अध्यापक की आज की <strong>Present</strong> हाजिरी सेव होने के बाद ही स्कूल बेल व हिन्दी पीरियड वॉयस सूचना सक्रिय व ऑफ़लाइन डाउनलोड होगी।</div>`;
+    } else if (_bellState.eligible) {
+      const modeText = _bellState.allowVoice
+        ? "सक्रिय (बेल साउंड + आपके कालांश की हिन्दी वॉयस सूचना)"
+        : "सक्रिय (केवल स्कूल व बस रूट बेल साउंड)";
+      statusBanner = `<div class="alert-box alert-success" style="margin-bottom:10px;">🔔 <strong>स्कूल बेल सिस्टम:</strong> ${escapeHtml(modeText)}</div>`;
+    } else {
+      statusBanner = `<div class="alert-box alert-info" style="margin-bottom:10px;">स्कूल बेल जानकारी लोड की जा रही है...</div>`;
+    }
+
+    const rowsHtml = _bellState.events.length === 0
+      ? `<div class="empty-state" style="padding:16px;">आज के लिए कोई बेल शेड्यूल सक्रिय नहीं है।</div>`
+      : `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>समय</th>
+                <th>घंटी / कार्यक्रम</th>
+                ${_bellState.allowVoice ? "<th>हिन्दी वॉयस सूचना</th>" : ""}
+              </tr>
+            </thead>
+            <tbody>
+              ${_bellState.events.map((ev) => `
+                <tr>
+                  <td style="white-space:nowrap;font-weight:700;">${escapeHtml(ev.timeLabel)}</td>
+                  <td>${escapeHtml(ev.eventTitle)}</td>
+                  ${_bellState.allowVoice ? `<td style="font-size:12.5px;color:#0f766e;font-weight:600;">${escapeHtml(ev.ttsAnnouncement || "—")}</td>` : ""}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+    overlay.innerHTML = `
+      <div class="modal-box" style="max-width:600px;">
+        <div class="modal-header">
+          <h3>🔔 स्वचालित स्कूल बेल व वॉयस अलर्ट</h3>
+          <button type="button" class="btn btn-sm btn-soft" id="vtBellModalCloseX">✕</button>
+        </div>
+        <div class="modal-body">
+          ${statusBanner}
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);">
+            <div style="font-size:13px;font-weight:700;color:var(--text);">
+              ऑफ़लाइन सेव साउंड: <span style="color:var(--primary);">${cachedCnt} / ${BELL_LOGICAL_KEYS.length}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-soft btn-sm" id="vtBellDownloadNowBtn">⬇️ साउंड ऑफ़लाइन डाउनलोड</button>
+              <button type="button" class="btn btn-accent btn-sm" id="vtBellTestSoundBtn">🔊 टेस्ट बेल</button>
+            </div>
+          </div>
+          ${rowsHtml}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary btn-sm" id="vtBellModalCloseBtn">बंद करें</button>
+        </div>
+      </div>
+    `;
+
+    overlay.querySelector("#vtBellModalCloseX")?.addEventListener("click", () => overlay.remove());
+    overlay.querySelector("#vtBellModalCloseBtn")?.addEventListener("click", () => overlay.remove());
+    overlay.querySelector("#vtBellDownloadNowBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "डाउनलोड हो रहा है...";
+      await downloadAllSchoolBellSoundsOffline(true);
+      await refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true });
+      showToast("स्कूल बेल ऑडियो ऑफ़लाइन सुरक्षित किए गए ✓");
+      renderModalBody();
+    });
+    overlay.querySelector("#vtBellTestSoundBtn")?.addEventListener("click", async () => {
+      unlockBellAudioContext();
+      await executeScheduledBellEvent({
+        soundKeys: ["prayer"],
+        eventTitle: "टेस्ट स्कूल बेल",
+        ttsAnnouncement: _bellState.allowVoice ? "आपका पहला कालांश, कक्षा 10, विषय गणित" : ""
+      });
+    });
+  };
+
+  renderModalBody();
+  document.body.appendChild(overlay);
+}
+
+export function initWebSchoolBellEngine(session) {
+  if (!session || session.role === "PARENTS") return;
+  _bellState.session = session;
+  _bellState.cachedKeys = { ...bellLoadMeta().keyToUrl };
+  bellUpdateHeaderButtonUi();
+
+  const unlockOnce = () => {
+    unlockBellAudioContext();
+    window.removeEventListener("pointerdown", unlockOnce);
+    window.removeEventListener("keydown", unlockOnce);
+  };
+  window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
+  window.addEventListener("keydown", unlockOnce, { once: true, passive: true });
+
+  const isNonTeacher = session.role === "STANDARD_USER" || Boolean(session.isAdminModeOn);
+  refreshVidyaTrackBellEngine({ triggerOfflineDownload: isNonTeacher }).catch(() => {});
+
+  if (_bellState.timerId) clearInterval(_bellState.timerId);
+  _bellState.timerId = setInterval(() => {
+    checkBellTicker();
+  }, 12000);
+}
+
 export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   const navItems = buildNavigationItems(session.role);
   const bottomItems = navItems.slice(0, 5);
   const showAdminToggle = session.baseRole === "TEACHER" && Boolean(session.isTeacherAdminEligible);
   const isAdminModeOn = showAdminToggle && Boolean(session.isAdminModeOn);
+  const showBellBtn = session.role === "TEACHER" || session.role === "STANDARD_USER";
 
   const headerHtml = `
     <header class="app-header">
@@ -2262,6 +3505,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
             <span class="amt-track"><span class="amt-knob"></span></span>
           </button>
         ` : ""}
+        ${showBellBtn ? `<button type="button" class="icon-btn" id="shellBellBtn" title="स्वचालित स्कूल बेल व वॉयस अलर्ट">🔔 बेल</button>` : ""}
         ${onRefresh ? `<button type="button" class="icon-btn" id="shellRefreshBtn" title="डेटा रीफ़्रेश करें">↻</button>` : ""}
         <button type="button" class="icon-btn" id="shellLogoutBtn" title="लॉगआउट">बाहर</button>
       </div>
@@ -2357,11 +3601,17 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         session,
         "WEB_PAGE_VIEW",
         `${pageTitle || activeKey} पेज खोला गया`,
-        `Page: ${activeKey} • Role: ${session.role}`
+        `Page: ${activeKey} • Role: ${getDisplayRoleLabel(session.role)}`
       ).catch(() => {});
     }
   } catch (_) {}
   maybeShowAndroidApkPopup();
+  if (showBellBtn) {
+    document.getElementById("shellBellBtn")?.addEventListener("click", () => {
+      openBellStatusModal();
+    });
+    initWebSchoolBellEngine(session);
+  }
   if (session.role === "TEACHER") {
     startTeacherLiveNotificationWatcher(session);
   }
