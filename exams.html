@@ -27,10 +27,15 @@
       <section class="card">
         <div class="card-title">
           <span>📝 विद्यालय परीक्षा व प्राप्तांक</span>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;" class="no-print">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;" class="no-print">
             <button type="button" class="btn btn-primary btn-sm" id="saveMarksBtn" style="display:none;" disabled>
               💾 बदले गए अंक सेव करें
             </button>
+            <select id="printOrientSelect" style="width:auto;min-width:128px;" aria-label="PDF प्रिंट ओरिएंटेशन">
+              <option value="AUTO">📄 ऑटो ओरिएंटेशन</option>
+              <option value="PORTRAIT">📄 पोर्ट्रेट (Portrait)</option>
+              <option value="LANDSCAPE">🖨️ लैंडस्केप (Landscape)</option>
+            </select>
             <button type="button" class="btn btn-accent btn-sm" id="printMarksPdfBtn" disabled>
               🖨️ अंक पत्रक PDF (प्रिंट / डाउनलोड)
             </button>
@@ -1214,11 +1219,33 @@
         }
       });
 
+      const getSelectedPrintOrientation = () => {
+        const val = String(document.getElementById("printOrientSelect")?.value || "AUTO").toLowerCase();
+        return (val === "portrait" || val === "landscape") ? val : "auto";
+      };
+
+      const buildExamsPrintCss = (isPortraitMode) => {
+        if (!isPortraitMode) return "";
+        // Keep student row heights intact while tightening Portrait header/footer/margins to utilize full page height cleanly
+        return `
+          @page {
+            size: A4 portrait;
+            margin: 7.5mm 7.5mm 11mm 7.5mm;
+          }
+          .pdf-header { padding: 7px 12px; margin-bottom: 8px; }
+          .pdf-school-name { font-size: 17px; }
+          .pdf-meta-bar { margin-top: 5px; padding-top: 4px; }
+          .pdf-body { padding-bottom: 18px; }
+          .pdf-sign-row { margin-top: 16px; padding-top: 10px; }
+        `;
+      };
+
       // ==================== UNIFIED BRANDED PDF EXPORT (CLASS & SUBJECT WISE) ====================
       printBtn.addEventListener("click", () => {
         const cid = Number(classSel.value || 0);
         const examName = examSel.value || "";
         const subId = Number(subSel.value || 0);
+        const orient = getSelectedPrintOrientation();
 
         // 1. PARENTS PDF
         if (session.role === "PARENTS") {
@@ -1277,6 +1304,8 @@
             metaItems: [`कुल प्रविष्टियाँ: ${rows.length}`],
             bodyHtml,
             landscape: false,
+            orientation: orient,
+            extraCss: buildExamsPrintCss(orient !== "landscape"),
             activityLabel: `Parent Marks PDF (${examName || "All"})`
           });
           return;
@@ -1381,6 +1410,8 @@
             ],
             bodyHtml,
             landscape: false,
+            orientation: orient,
+            extraCss: buildExamsPrintCss(orient !== "landscape"),
             activityLabel: `${clsLabel} | ${examName} | ${subLabel}`
           });
           return;
@@ -1454,13 +1485,16 @@
             </div>
           `;
 
+          const defaultLand = colSubIds.length >= 5;
           openBrandedPrintDocument({
             session,
             title: "कक्षावार समग्र परीक्षा अंक तालिका",
             subtitle: `${clsLabel} — ${examName} (सभी विषय)`,
             metaItems: [`कक्षा: ${clsLabel}`, `परीक्षा: ${examName}`, `कुल विद्यार्थी: ${classStudents.length}`],
             bodyHtml,
-            landscape: colSubIds.length >= 5,
+            landscape: defaultLand,
+            orientation: orient,
+            extraCss: buildExamsPrintCss(orient === "portrait" || (orient === "auto" && !defaultLand)),
             activityLabel: `${clsLabel} | ${examName} | All Subjects`
           });
           return;
@@ -1506,6 +1540,8 @@
           metaItems: [`कक्षा: ${clsLabel}`, `कुल प्रविष्टियाँ: ${matchingMarks.length}`],
           bodyHtml,
           landscape: false,
+          orientation: orient,
+          extraCss: buildExamsPrintCss(orient !== "landscape"),
           activityLabel: `${clsLabel} | All Exams`
         });
       });
