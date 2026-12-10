@@ -112,6 +112,8 @@
     .att-cell-hd { color: #9a3412; background: #ffedd5; font-weight: 800; }
     .att-cell-s { color: #92400e; background: #fffbeb; font-weight: 700; }
     .att-cell-h { color: #5b21b6; background: #f5f3ff; font-weight: 700; }
+    .att-m-pair { display: inline-flex; align-items: center; justify-content: center; gap: 1.5px; font-variant-numeric: tabular-nums; }
+    .att-m-sep { color: #64748b; font-weight: 500; }
     .att-btn:disabled,
     .self-att-btn:disabled {
       opacity: 0.48;
@@ -328,6 +330,7 @@
       openBrandedPrintDocument,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
+      refreshVidyaTrackBellEngine,
       logWebActivity,
       showToast,
       escapeHtml
@@ -896,6 +899,7 @@
             `${isoDate} | web self`
           ).catch(() => {});
           renderTeacherSelfCard();
+          refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true }).catch(() => {});
           showToast("आपकी स्वयं की उपस्थिति सहेजी गई ✓");
         } catch (err) {
           showToast(`त्रुटि: ${err.message}`);
@@ -1202,6 +1206,7 @@
               `दिनांक ${isoDate} हेतु ${saved} अध्यापकों की उपस्थिति सहेजी गई`,
               `Teachers | ${isoDate} (${saved})`
             ).catch(() => {});
+            refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true }).catch(() => {});
             showToast(`${saved} अध्यापकों की उपस्थिति सहेजी गई ✓`);
           } else {
             const clsLabel = document.getElementById("classSelect").options[document.getElementById("classSelect").selectedIndex]?.text || `Class #${cid}`;
@@ -1234,49 +1239,51 @@
         .att-cell-hd { color: #9a3412 !important; background: #ffedd5 !important; font-weight: 800; }
         .att-cell-s { color: #92400e !important; background: #fef3c7 !important; font-weight: 700; }
         .att-cell-h { color: #5b21b6 !important; background: #ede9fe !important; font-weight: 700; }
+        .att-m-pair { display: inline-flex; align-items: center; justify-content: center; gap: 1px; font-variant-numeric: tabular-nums; }
+        .att-m-sep { color: #64748b; font-weight: 500; }
       `;
 
       const buildMonthlyPrintCss = (rowCount, categoryCount = 0) => {
-        // Dynamically tune table density so up to ~42 rows fit cleanly on ONE A4 landscape page
+        // Dynamically tune table density (~15% taller student rows) while fitting up to ~42 rows on ONE A4 landscape page
         let cellFont = "8.2px";
-        let nameFont = "8.4px";
-        let cellPad = "2.6px 1.2px";
-        let namePad = "2.6px 3.5px";
-        let cellLine = "1.18";
-        let signMarginTop = "10px";
-        let signPadTop = "10px";
+        let nameFont = "8.5px";
+        let cellPad = "3.0px 1.2px";
+        let namePad = "3.0px 3.5px";
+        let cellLine = "1.35";
+        let signMarginTop = "8px";
+        let signPadTop = "8px";
 
         if (rowCount > 32 && rowCount <= 42) {
           cellFont = "6.4px";
           nameFont = "6.7px";
-          cellPad = "0.9px 0.5px";
-          namePad = "0.9px 2.5px";
-          cellLine = "1.04";
-          signMarginTop = "5px";
-          signPadTop = "6px";
+          cellPad = "1.05px 0.5px";
+          namePad = "1.05px 2.5px";
+          cellLine = "1.20";
+          signMarginTop = "4px";
+          signPadTop = "5px";
         } else if (rowCount > 24 && rowCount <= 32) {
           cellFont = "7.0px";
           nameFont = "7.3px";
-          cellPad = "1.4px 0.8px";
-          namePad = "1.4px 3px";
-          cellLine = "1.08";
-          signMarginTop = "6px";
-          signPadTop = "7px";
+          cellPad = "1.65px 0.8px";
+          namePad = "1.65px 3px";
+          cellLine = "1.24";
+          signMarginTop = "5px";
+          signPadTop = "6px";
         } else if (rowCount > 16 && rowCount <= 24) {
           cellFont = "7.6px";
           nameFont = "7.9px";
-          cellPad = "1.9px 1px";
-          namePad = "1.9px 3px";
-          cellLine = "1.12";
-          signMarginTop = "8px";
-          signPadTop = "8px";
+          cellPad = "2.2px 1px";
+          namePad = "2.2px 3px";
+          cellLine = "1.28";
+          signMarginTop = "7px";
+          signPadTop = "7px";
         } else if (rowCount > 42) {
           // Multi-page readable layout when class has > 42 entries
           cellFont = "7.4px";
-          nameFont = "7.7px";
-          cellPad = "1.8px 1px";
-          namePad = "1.8px 3px";
-          cellLine = "1.12";
+          nameFont = "7.8px";
+          cellPad = "2.1px 1px";
+          namePad = "2.1px 3px";
+          cellLine = "1.28";
         }
 
         const compactHdr = rowCount > 22;
@@ -1285,33 +1292,34 @@
           ${REPORT_PRINT_CSS}
           @page {
             size: A4 landscape;
-            margin: 5mm 5mm 8mm 5mm;
+            margin: 4.5mm 5mm 7mm 5mm;
           }
           body { font-size: 9px; line-height: 1.2; }
           .pdf-header {
-            padding: ${compactHdr ? "3px 8px" : "5px 10px"};
-            margin-bottom: 4px;
+            padding: ${compactHdr ? "2.5px 8px" : "4px 10px"};
+            margin-bottom: 3px;
             border-width: 1.5px;
             border-radius: 6px;
           }
-          .pdf-school-name { font-size: ${compactHdr ? "13px" : "15px"}; }
-          .pdf-school-sub { font-size: 8.5px; margin-top: 1px; }
-          .pdf-doc-title { font-size: 10px; padding: 1.5px 10px; margin: 2px 0 1px 0; }
-          .pdf-doc-subtitle { font-size: 9px; margin-top: 1.5px; }
-          .pdf-meta-bar { font-size: 8px; margin-top: 2px; padding-top: 2px; gap: 3px 10px; }
-          .pdf-body { padding-bottom: 16px; }
-          .pdf-footer { padding: 2px 4px 1px 4px; font-size: 8px; }
+          .pdf-school-name { font-size: ${compactHdr ? "12.5px" : "14.5px"}; }
+          .pdf-school-sub { font-size: 8.2px; margin-top: 1px; }
+          .pdf-doc-title { font-size: 9.8px; padding: 1.5px 10px; margin: 2px 0 1px 0; }
+          .pdf-doc-subtitle { font-size: 8.8px; margin-top: 1px; }
+          .pdf-meta-bar { font-size: 7.8px; margin-top: 2px; padding-top: 2px; gap: 3px 10px; }
+          .pdf-body { padding-bottom: 12px; }
+          .pdf-footer { padding: 2px 4px 1px 4px; font-size: 7.8px; }
           .pdf-sign-row {
             margin-top: ${signMarginTop};
             padding-top: ${signPadTop};
-            font-size: 9px;
+            font-size: 8.8px;
           }
           .pdf-summary-band {
             display: flex;
             flex-wrap: ${wrapCats ? "wrap" : "nowrap"};
             align-items: stretch;
             gap: 4px;
-            margin-bottom: 4px;
+            margin-top: 5px;
+            margin-bottom: 2px;
             page-break-inside: avoid;
             break-inside: avoid;
           }
@@ -1891,11 +1899,14 @@
         let grandPrevDays = 0, grandCumDays = 0;
         const bodyRows = entities.map((ent) => {
           let p = 0, a = 0, l = 0, hd = 0;
+          let runningPresentMeetings = 0;
           const dayCells = dayMeta.map((dm, dIdx) => {
             const st = attMatrix.get(`${ent.id}|${dm.d}`) || "";
             if (st === "PRESENT") {
               p++; grandP++; grandMarked++; perDayPresentCounts[dIdx]++;
-              return `<td class="att-cell-p">P</td>`;
+              const m1 = ++runningPresentMeetings;
+              const m2 = ++runningPresentMeetings;
+              return `<td class="att-cell-p"><span class="att-m-pair"><span>${m1}</span><span class="att-m-sep">|</span><span>${m2}</span></span></td>`;
             }
             if (st === "ABSENT") {
               a++; grandA++; grandMarked++;
@@ -1907,7 +1918,8 @@
             }
             if (st === "HALF_DAY") {
               hd++; grandHd++; grandMarked++; perDayPresentCounts[dIdx] += 0.5;
-              return `<td class="att-cell-hd">HD</td>`;
+              const m1 = ++runningPresentMeetings;
+              return `<td class="att-cell-hd"><span class="att-m-pair"><span>${m1}</span><span class="att-m-sep">|</span><span style="color:#991b1b;">A</span></span></td>`;
             }
             if (dm.isSun) return `<td class="att-cell-s" title="रविवार">S</td>`;
             if (dm.isHol) return `<td class="att-cell-h" title="${escapeHtml(dm.holTitle)}">H</td>`;
@@ -2044,7 +2056,7 @@
 
         const legendHtml = `
           <div class="pdf-legend" style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">
-            संकेत: <strong style="color:#065f46;">P</strong> = उपस्थित &nbsp;|&nbsp; <strong style="color:#991b1b;">A</strong> = अनुपस्थित &nbsp;|&nbsp; <strong style="color:#1d4ed8;">L</strong> = अवकाश &nbsp;|&nbsp; <strong style="color:#9a3412;">HD</strong> = हाफ-डे &nbsp;|&nbsp; <strong style="color:#92400e;">S</strong> = रविवार &nbsp;|&nbsp; <strong style="color:#5b21b6;">H</strong> = घोषित अवकाश &nbsp;|&nbsp; <strong>गत</strong> = गत माह उपस्थित दिवस &nbsp;|&nbsp; <strong>कुल</strong> = कुल सत्र उपस्थित दिवस
+            संकेत: <strong style="color:#065f46;">1|2</strong> = उपस्थित मीटिंग क्रमांक &nbsp;|&nbsp; <strong style="color:#9a3412;">5|A</strong> = हाफ-डे &nbsp;|&nbsp; <strong style="color:#991b1b;">A</strong> = अनुपस्थित &nbsp;|&nbsp; <strong style="color:#1d4ed8;">L</strong> = अवकाश &nbsp;|&nbsp; <strong style="color:#92400e;">S</strong> = रविवार &nbsp;|&nbsp; <strong style="color:#5b21b6;">H</strong> = घोषित अवकाश &nbsp;|&nbsp; <strong>गत P</strong> = गत माह उपस्थित दिवस &nbsp;|&nbsp; <strong>कुल P</strong> = कुल सत्र उपस्थित दिवस
           </div>
         `;
 
@@ -2097,7 +2109,7 @@
             `कुल ${strengthTitle}: ${totalPeopleCount}`,
             `कार्यदिवस: ${wdThis}/${wdTotal}`
           ],
-          bodyHtml: `${pdfSummaryStripHtml}${legendHtml}${coreTableHtml}${PDF_SIGNATURES_HTML}`,
+          bodyHtml: `${legendHtml}${coreTableHtml}${pdfSummaryStripHtml}${PDF_SIGNATURES_HTML}`,
           landscape: true,
           extraCss: buildMonthlyPrintCss(entities.length, nonZeroCategories.length),
           activityLabel: `Monthly Register | ${scopeShort} | ${monthLabel}`
