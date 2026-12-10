@@ -108,27 +108,32 @@
         const map = new Map();
         activeTimingLabel = "";
         if (!timingNode || typeof timingNode !== "object") return map;
-        const activeProf = String(timingNode.activeProfile || "SUMMER").toUpperCase();
+        const activeProf = String(timingNode.activeProfile || timingNode.active_profile || timingNode.profile || "SUMMER").trim().toUpperCase();
         activeTimingLabel = activeProf === "WINTER" ? "शीतकालीन समय-सारणी (Winter)" : "ग्रीष्मकालीन समय-सारणी (Summer)";
+        const winterRaw = timingNode.winterTimings || timingNode.winter_timings || timingNode.winter;
+        const summerRaw = timingNode.summerTimings || timingNode.summer_timings || timingNode.summer;
         const rawList = activeProf === "WINTER"
-          ? (timingNode.winterTimings || timingNode.timings || timingNode.summerTimings)
-          : (timingNode.summerTimings || timingNode.timings || timingNode.winterTimings);
+          ? (winterRaw || timingNode.timings || timingNode.slots || summerRaw)
+          : (summerRaw || timingNode.timings || timingNode.slots || winterRaw);
         const arr = Array.isArray(rawList)
           ? rawList
           : (rawList && typeof rawList === "object" ? Object.values(rawList) : []);
         let periodSeq = 0;
         arr.forEach((slot) => {
           if (!slot || typeof slot !== "object") return;
-          const nm = String(slot.name || "").trim();
+          const nm = String(slot.name || slot.label || slot.title || "").trim();
           const lower = nm.toLowerCase();
-          if (lower.includes("prayer") || lower.includes("प्रार्थना") || lower.includes("interval") || lower.includes("recess") || lower.includes("मध्यांतर") || lower.includes("break")) {
+          if (lower.includes("prayer") || lower.includes("प्रार्थना") || lower.includes("interval") || lower.includes("recess") || lower.includes("मध्यांतर") || lower.includes("break") || lower.includes("assembly")) {
             return;
           }
           const numMatch = nm.match(/(\d+)/);
-          const pNo = numMatch ? Number(numMatch[1]) : (periodSeq + 1);
+          const explicitNo = Number(slot.periodNumber ?? slot.period_number ?? 0);
+          const pNo = explicitNo > 0 ? explicitNo : (numMatch ? Number(numMatch[1]) : (periodSeq + 1));
           periodSeq = Math.max(periodSeq + 1, pNo);
-          if (slot.startTime || slot.endTime) {
-            map.set(pNo, { startTime: String(slot.startTime || ""), endTime: String(slot.endTime || ""), name: nm });
+          const sTime = String(slot.startTime || slot.start_time || slot.from || "").trim();
+          const eTime = String(slot.endTime || slot.end_time || slot.to || "").trim();
+          if (sTime || eTime) {
+            map.set(pNo, { startTime: sTime, endTime: eTime, name: nm });
           }
         });
         return map;
