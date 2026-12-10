@@ -1114,7 +1114,8 @@ export function openBrandedPrintDocument({
   metaItems = [],
   bodyHtml = "",
   landscape = false,
-  activityLabel = ""
+  activityLabel = "",
+  extraCss = ""
 } = {}) {
   const schoolName = session?.schoolName || "VidyaTrack School";
   const sessionName = session?.activeSessionName || "-";
@@ -1286,6 +1287,7 @@ export function openBrandedPrintDocument({
       height: 18px;
       background: transparent !important;
     }
+    ${extraCss}
   </style>
 </head>
 <body>
