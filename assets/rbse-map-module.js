@@ -231,6 +231,169 @@ function colorForName(str) {
   return PALETTE[Math.abs(h) % PALETTE.length];
 }
 
+const RBSE_ARCHIVE_CONFIG_URL = "https://ramnivasbishnoi.github.io/R29/archive_config.json";
+const RBSE_DEFAULT_BASE_URL = "https://ramnivasbishnoi.github.io/R29/";
+const DEFAULT_RBSE_REPO_RULES = [
+  { year: 2026, cls: 10, repo: "R26-10" }, { year: 2026, cls: 12, repo: "R26-12" },
+  { year: 2025, cls: 10, repo: "R25-10" }, { year: 2025, cls: 12, repo: "R25-12" },
+  { year: 2024, cls: 10, repo: "R24-10" }, { year: 2024, cls: 12, repo: "R24-12" },
+  { year: 2023, cls: 10, repo: "R23-10" }, { year: 2023, cls: 12, repo: "R23-12" },
+  { year: 2022, cls: 10, repo: "R22-10" }, { year: 2022, cls: 12, repo: "R22-12" },
+  { year: 2021, cls: 10, repo: "R21-10" }, { year: 2021, cls: 12, repo: "R21-12" },
+  { year: 2020, cls: 10, repo: "R20-10" }, { year: 2020, cls: 12, repo: "R20-12" },
+  { year: 2019, cls: 10, repo: "R19-10" }, { year: 2019, cls: 12, repo: "R19-12" },
+  { year: 2018, cls: 10, repo: "R18-10" }, { year: 2018, cls: 12, repo: "R18-12" },
+  { year: 2017, cls: 10, repo: "R17-10" }, { year: 2017, cls: 12, repo: "R17-12" },
+  { year: 2016, cls: 10, repo: "R16-10" }, { year: 2016, cls: 12, repo: "R16-12" },
+  { year: 2015, cls: 10, repo: "R15-10" }, { year: 2015, cls: 12, repo: "R15-12" },
+  { year: 2014, cls: 10, repo: "R14-10" }, { year: 2014, cls: 12, repo: "R14-12" },
+  { year: 2013, cls: 10, repo: "R13-10" }, { year: 2013, cls: 12, repo: "R13-12" },
+  { fromYear: 2001, toYear: 2012, repo: "R01" }
+];
+
+let mapSqlJsPromise = null;
+let mapArchiveConfigCache = null;
+const mapDbBytesCache = new Map();
+const mapSubjectsCache = new Map();
+
+async function getMapSqlJs() {
+  if (mapSqlJsPromise) return mapSqlJsPromise;
+  mapSqlJsPromise = new Promise((resolve, reject) => {
+    if (typeof window.initSqlJs === "function") {
+      window.initSqlJs({ locateFile: (f) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}` }).then(resolve, reject);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js";
+    script.onload = () => {
+      if (typeof window.initSqlJs !== "function") {
+        reject(new Error("SQLite इंजन लोड नहीं हो सका।"));
+        return;
+      }
+      window.initSqlJs({ locateFile: (f) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}` }).then(resolve, reject);
+    };
+    script.onerror = () => reject(new Error("इंटरनेट से SQLite इंजन लोड नहीं हो सका।"));
+    document.head.appendChild(script);
+  });
+  return mapSqlJsPromise;
+}
+
+async function fetchMapArchiveConfig() {
+  if (mapArchiveConfigCache) return mapArchiveConfigCache;
+  try {
+    const res = await fetch(`${RBSE_ARCHIVE_CONFIG_URL}?t=${Date.now()}`);
+    if (res.ok) {
+      mapArchiveConfigCache = await res.json();
+      return mapArchiveConfigCache;
+    }
+  } catch (_) {}
+  mapArchiveConfigCache = {
+    githubUser: "ramnivasbishnoi",
+    fallbackRepo: "R29",
+    subjectsUrl: `${RBSE_DEFAULT_BASE_URL}Subjects.db`,
+    repoRules: DEFAULT_RBSE_REPO_RULES
+  };
+  return mapArchiveConfigCache;
+}
+
+function resolveMapArchiveBaseUrl(cfg, year, clsNum) {
+  const yr = Number(year);
+  const c = Number(clsNum);
+  const ghUser = String(cfg?.githubUser || "ramnivasbishnoi").trim();
+  const repoRules = (Array.isArray(cfg?.repoRules) && cfg.repoRules.length > 0)
+    ? cfg.repoRules
+    : DEFAULT_RBSE_REPO_RULES;
+  for (const r of repoRules) {
+    if (r.year !== undefined && Number(r.year) === yr && (r.cls === undefined || r.cls === null || Number(r.cls) === c)) {
+      const repo = String(r.repo || "").trim();
+      if (repo) return `https://${ghUser}.github.io/${repo}/`;
+    }
+    if (r.fromYear !== undefined || r.toYear !== undefined) {
+      const fy = Number(r.fromYear ?? 0);
+      const ty = Number(r.toYear ?? 9999);
+      if (yr >= fy && yr <= ty && (r.cls === undefined || r.cls === null || Number(r.cls) === c)) {
+        const repo = String(r.repo || "").trim();
+        if (repo) return `https://${ghUser}.github.io/${repo}/`;
+      }
+    }
+  }
+  const fallbackRepo = String(cfg?.fallbackRepo || "R29").trim();
+  return `https://${ghUser}.github.io/${fallbackRepo}/`;
+}
+
+function equivalentSchoolCodeVariants(rawCode, distCode = "") {
+  const variants = new Set();
+  const raw = String(rawCode || "").trim();
+  if (raw) variants.add(raw);
+  const digits = raw.replace(/\D/g, "");
+  if (digits) {
+    variants.add(digits);
+    const stripped = digits.replace(/^0+/, "");
+    if (stripped) variants.add(stripped);
+  }
+  const dStr = String(distCode || deriveDistFromCode(raw) || "").replace(/\D/g, "");
+  const distInt = Number(dStr || 0);
+  const norm7 = normalize7DigitCode(raw, distCode);
+  if (norm7) {
+    variants.add(norm7);
+    const serial = norm7.slice(-4);
+    if (distInt >= 101 && distInt <= 199) {
+      const legacy2 = String(distInt - 100);
+      variants.add(`${legacy2}${serial}`);
+      variants.add(`${legacy2.padStart(2, "0")}${serial}`);
+    }
+  }
+  return Array.from(variants).filter(Boolean);
+}
+
+function decodeRbseResultLabel(codeRaw) {
+  const s = String(codeRaw ?? "").trim().toUpperCase();
+  if (s === "1") return { label: "I Div", cls: "badge-success", isPass: true, isFirst: true };
+  if (s === "2") return { label: "II Div", cls: "badge-primary", isPass: true, isFirst: false };
+  if (s === "3") return { label: "III Div", cls: "badge-warn", isPass: true, isFirst: false };
+  if (s === "5" || s === "PASS" || s === "P") return { label: "PASS", cls: "badge-success", isPass: true, isFirst: false };
+  if (s === "6" || s.includes("SUPP")) return { label: "SUPP", cls: "badge-warn", isPass: false, isFirst: false };
+  if (s === "7" || s.includes("ABS")) return { label: "ABS", cls: "badge-danger", isPass: false, isFirst: false };
+  if (s === "0" || s.includes("FAIL")) return { label: "FAIL", cls: "badge-danger", isPass: false, isFirst: false };
+  const isPassText = s.includes("I DIV") || s.includes("FIRST") || s.includes("SECOND") || s.includes("THIRD") || s.includes("PASS");
+  return { label: s || "-", cls: isPassText ? "badge-success" : "badge-warn", isPass: isPassText, isFirst: s === "I DIV" || s.includes("FIRST") };
+}
+
+async function fetchMapSubjectsLookup(SQL, cfg, baseUrl, clsNum) {
+  const key = `${clsNum}_${baseUrl}`;
+  if (mapSubjectsCache.has(key)) return mapSubjectsCache.get(key);
+  const map = new Map();
+  const candidates = [
+    String(cfg?.subjectsUrl || "").trim(),
+    `${baseUrl}Subjects.db`,
+    `${RBSE_DEFAULT_BASE_URL}Subjects.db`
+  ].filter(Boolean);
+  for (const url of candidates) {
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) continue;
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      const sdb = new SQL.Database(buf);
+      try {
+        const res = sdb.exec("SELECT SubjectID, SubjectName, IsExtra, ClassID FROM subjects");
+        const rows = res?.[0]?.values || [];
+        rows.forEach(([sid, sname, , scid]) => {
+          if (sid !== null && sid !== undefined && sname) {
+            if (!scid || Number(scid) === Number(clsNum) || !map.has(Number(sid))) {
+              map.set(Number(sid), String(sname).trim());
+            }
+          }
+        });
+        if (map.size > 0) break;
+      } finally {
+        sdb.close();
+      }
+    } catch (_) {}
+  }
+  mapSubjectsCache.set(key, map);
+  return map;
+}
+
 function loadLocalPendingOverrides() {
   try {
     const raw = localStorage.getItem(PENDING_SCHOOL_OVERRIDES_KEY);
@@ -284,12 +447,19 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       <div class="vt-map-breadcrumbs" id="vtMapBreadcrumbs"></div>
 
       <div class="toolbar no-print" style="margin-bottom:8px;">
-        <select id="vtMapDistSel" style="flex:1 1 170px;"></select>
-        <select id="vtMapSubSel" style="flex:1 1 170px;" disabled>
+        <select id="vtMapDistSel" style="flex:1 1 160px;"></select>
+        <select id="vtMapSubSel" style="flex:1 1 155px;" disabled>
           <option value="">-- पहले जिला चुनें --</option>
         </select>
-        <select id="vtMapVilSel" style="flex:1 1 170px;" disabled>
+        <select id="vtMapVilSel" style="flex:1 1 155px;" disabled>
           <option value="">-- सभी गाँव --</option>
+        </select>
+        <select id="vtMapYearSel" style="flex:0 1 130px;" title="बोर्ड परीक्षा वर्ष">
+          ${Array.from({ length: 26 }, (_, i) => 2026 - i).map((y) => `<option value="${y}" ${y === 2026 ? "selected" : ""}>सत्र/वर्ष ${y}</option>`).join("")}
+        </select>
+        <select id="vtMapClassSel" style="flex:0 1 128px;" title="बोर्ड कक्षा">
+          <option value="10" selected>कक्षा 10 (RBSE)</option>
+          <option value="12">कक्षा 12 (RBSE)</option>
         </select>
         <button type="button" class="btn btn-soft btn-sm" id="vtMapSyncBtn">↻ सिंक</button>
       </div>
@@ -369,6 +539,54 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline btn-sm" id="vtCloseReqModalBtn">बंद करें</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live School Board Result Viewer Modal -->
+    <div class="modal-overlay" id="vtSchoolResultModal" role="dialog" aria-modal="true">
+      <div class="modal-box" style="max-width:860px;">
+        <div class="modal-header">
+          <h3 id="vtResModalTitle">🏫 विद्यालय बोर्ड परिणाम</h3>
+          <button type="button" class="btn btn-sm btn-soft" id="vtCloseResModalX">✕</button>
+        </div>
+        <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+          <div id="vtResSchoolBanner" class="alert-box alert-info" style="margin:0;font-size:12.5px;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <select id="vtResYearSel" style="flex:0 1 130px;">
+              ${Array.from({ length: 26 }, (_, i) => 2026 - i).map((y) => `<option value="${y}">वर्ष ${y}</option>`).join("")}
+            </select>
+            <select id="vtResClassSel" style="flex:0 1 128px;">
+              <option value="10">कक्षा 10वीं</option>
+              <option value="12">कक्षा 12वीं</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="vtResReloadBtn">🔍 परिणाम देखें</button>
+            <input type="text" id="vtResSearchInput" placeholder="नाम या रोल नं. खोजें..." style="flex:1 1 170px;" />
+            <select id="vtResSortSel" style="flex:0 1 150px;">
+              <option value="MARKS_DESC">अंक: उच्च → निम्न</option>
+              <option value="ROLL_ASC">रोल नंबर क्रम</option>
+              <option value="NAME_ASC">नाम क्रम (A–Z)</option>
+            </select>
+          </div>
+          <div id="vtResKpiRow" class="kpi-grid" style="margin-bottom:2px;display:none;"></div>
+          <div id="vtResBodyMount" class="loader-wrap">डेटा लोड करने के लिए तैयार...</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline btn-sm" id="vtCloseResModalBtn">बंद करें</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Subject-Wise Marksheet Sub-Modal -->
+    <div class="modal-overlay" id="vtStudentMarksheetModal" role="dialog" aria-modal="true" style="z-index:260;">
+      <div class="modal-box" style="max-width:620px;">
+        <div class="modal-header">
+          <h3 id="vtMsTitle">📄 विद्यार्थी अंकतालिका</h3>
+          <button type="button" class="btn btn-sm btn-soft" id="vtCloseMsX">✕</button>
+        </div>
+        <div class="modal-body" id="vtMsBody" style="display:flex;flex-direction:column;gap:10px;"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline btn-sm" id="vtCloseMsBtn">बंद करें</button>
         </div>
       </div>
     </div>
@@ -1341,8 +1559,8 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
             const shortName = sName.length > 26 ? `${sName.slice(0, 25)}…` : sName;
             const pinLabel = vName ? `${shortName} (${vName})` : shortName;
             schoolPins.push(
-              `<g class="vt-dist-school-pin" style="pointer-events:none;">` +
-              `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="5.5" fill="#15803d" stroke="#ffffff" stroke-width="2" />` +
+              `<g class="vt-dist-school-pin" data-code="${escapeHtml(sch.schoolCode)}" style="pointer-events:auto;cursor:pointer;">` +
+              `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#15803d" stroke="#ffffff" stroke-width="2" />` +
               `<text class="vt-map-label" data-base-font="10.5" data-base-sw="2.8" x="${sx.toFixed(1)}" y="${(sy - 9).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#14532d" style="paint-order:stroke;stroke:#ffffff;stroke-width:2.8px;">${escapeHtml(pinLabel)}</text>` +
               `</g>`
             );
@@ -1353,8 +1571,17 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         clampMapTransform();
         applySvgViewportTransform();
         if (satelliteEnabled) renderSatelliteTilesNow();
-        const pinSummary = schoolPins.length > 0 ? ` • 🏫 ${schoolPins.length} विद्यालय पिन` : "";
+        const pinSummary = schoolPins.length > 0 ? ` • 🏫 ${schoolPins.length} विद्यालय पिन (क्लिक कर रिजल्ट देखें)` : "";
         legendEl.textContent = `जिला: ${distName} • ${allSubs.length} उपखंड${pinSummary} • किसी भी उपखंड पर क्लिक कर गाँव नक्शा खोलें`;
+        g.querySelectorAll(".vt-dist-school-pin[data-code]").forEach((pinEl) => {
+          pinEl.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (suppressNextPolyClick) { suppressNextPolyClick = false; return; }
+            const code = pinEl.getAttribute("data-code");
+            const sch = distSchools.find((x) => x.schoolCode === code);
+            if (sch) openSchoolResultModal(sch);
+          });
+        });
         g.querySelectorAll(".vt-geo-poly[data-sub]").forEach((el) => {
           el.addEventListener("click", () => {
             if (suppressNextPolyClick) { suppressNextPolyClick = false; return; }
@@ -1503,24 +1730,24 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
             sy = ly + 22 + Math.sin(angle) * (radius * 0.72);
           }
           const pinCol = sc.hasPendingLocalRequest ? "#d97706" : "#15803d";
-          labels.push(`<circle class="vt-map-pin" data-base-r="8.5" data-base-sw="2.2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="8.5" fill="${pinCol}" stroke="#ffffff" stroke-width="2.2" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="15.5" data-base-sw="3.5" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-14" x="${sx.toFixed(1)}" y="${(sy - 14).toFixed(1)}" text-anchor="middle" font-size="15.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.5px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 38))}</text>`);
+          labels.push(`<circle class="vt-map-pin vt-school-pin-hit" data-code="${escapeHtml(sc.schoolCode)}" data-base-r="8.5" data-base-sw="2.2" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="8.5" fill="${pinCol}" stroke="#ffffff" stroke-width="2.2" style="cursor:pointer;" />`);
+          labels.push(`<text class="vt-map-label vt-school-label vt-school-pin-hit" data-code="${escapeHtml(sc.schoolCode)}" data-base-font="15.5" data-base-sw="3.5" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-14" x="${sx.toFixed(1)}" y="${(sy - 14).toFixed(1)}" text-anchor="middle" font-size="15.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="cursor:pointer;paint-order:stroke;stroke:${satHalo};stroke-width:3.5px;">🏫 ${idx + 1}. ${escapeHtml(sc.schoolName.slice(0, 38))}</text>`);
         });
       } else if (hasSchool) {
         const coordSchools = linkedList.filter((s) => s.latitude && s.longitude && s.latitude >= 20 && s.latitude <= 35 && s.longitude >= 65 && s.longitude <= 85);
         if (coordSchools.length > 0) {
           coordSchools.forEach((sc) => {
             const [sx, sy] = proj(sc.longitude, sc.latitude);
-            labels.push(`<circle class="vt-map-pin" data-base-r="6.2" data-base-sw="1.6" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6.2" fill="${sc.hasPendingLocalRequest ? "#d97706" : "#15803d"}" stroke="#ffffff" stroke-width="1.6" />`);
-            labels.push(`<text class="vt-map-label vt-school-label" data-base-font="12.5" data-base-sw="3.0" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-9.5" x="${sx.toFixed(1)}" y="${(sy - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.0px;">🏫 ${escapeHtml(sc.schoolName.slice(0, 28))}</text>`);
+            labels.push(`<circle class="vt-map-pin vt-school-pin-hit" data-code="${escapeHtml(sc.schoolCode)}" data-base-r="6.2" data-base-sw="1.6" cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6.2" fill="${sc.hasPendingLocalRequest ? "#d97706" : "#15803d"}" stroke="#ffffff" stroke-width="1.6" style="cursor:pointer;" />`);
+            labels.push(`<text class="vt-map-label vt-school-label vt-school-pin-hit" data-code="${escapeHtml(sc.schoolCode)}" data-base-font="12.5" data-base-sw="3.0" data-anchor-y="${sy.toFixed(1)}" data-base-dy="-9.5" x="${sx.toFixed(1)}" y="${(sy - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#86efac" : "#14532d"}" style="cursor:pointer;paint-order:stroke;stroke:${satHalo};stroke-width:3.0px;">🏫 ${escapeHtml(sc.schoolName.slice(0, 28))}</text>`);
           });
         } else {
           const firstSch = linkedList[0];
           const schLabel = linkedList.length === 1
             ? firstSch.schoolName.slice(0, 32)
             : `${firstSch.schoolName.slice(0, 24)} (+${linkedList.length - 1})`;
-          labels.push(`<circle class="vt-map-pin" data-base-r="6.0" data-base-sw="1.5" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6.0" fill="#dc2626" stroke="#ffffff" stroke-width="1.5" />`);
-          labels.push(`<text class="vt-map-label vt-school-label" data-base-font="12.5" data-base-sw="3.1" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-9.5" x="${lx.toFixed(1)}" y="${(ly - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#7f1d1d"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:3.1px;">🏫 ${escapeHtml(schLabel)}</text>`);
+          labels.push(`<circle class="vt-map-pin vt-school-pin-hit" data-code="${escapeHtml(firstSch.schoolCode)}" data-base-r="6.0" data-base-sw="1.5" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6.0" fill="#dc2626" stroke="#ffffff" stroke-width="1.5" style="cursor:pointer;" />`);
+          labels.push(`<text class="vt-map-label vt-school-label vt-school-pin-hit" data-code="${escapeHtml(firstSch.schoolCode)}" data-base-font="12.5" data-base-sw="3.1" data-anchor-y="${ly.toFixed(1)}" data-base-dy="-9.5" x="${lx.toFixed(1)}" y="${(ly - 9.5).toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${satelliteEnabled ? "#fef08a" : "#7f1d1d"}" style="cursor:pointer;paint-order:stroke;stroke:${satHalo};stroke-width:3.1px;">🏫 ${escapeHtml(schLabel)}</text>`);
         }
       } else if (primaryFeats.length <= 240) {
         labels.push(`<text class="vt-map-label vt-village-label" data-base-font="11.2" data-base-sw="${satelliteEnabled ? "2.8" : "2.4"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="11.2" font-weight="700" fill="${satelliteEnabled ? "#ffffff" : "#0f172a"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:${satelliteEnabled ? "2.8px" : "2.4px"};">${escapeHtml(f.villageName)}</text>`);
@@ -1534,10 +1761,20 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     if (satelliteEnabled) renderSatelliteTilesNow();
 
     if (isSingleVillage) {
-      legendEl.textContent = `🏡 गाँव: ${selectedVillageName} (${selectedSubdistrict}) • ${scopedSchools.length} विद्यालय`;
+      legendEl.textContent = `🏡 गाँव: ${selectedVillageName} (${selectedSubdistrict}) • ${scopedSchools.length} विद्यालय (नाम/पिन पर क्लिक कर रिजल्ट देखें)`;
     } else {
-      legendEl.textContent = `${selectedSubdistrict ? selectedSubdistrict + " • " : ""}${primaryFeats.length} गाँव • किसी भी गाँव पर क्लिक कर बड़ा नक्शा खोलें`;
+      legendEl.textContent = `${selectedSubdistrict ? selectedSubdistrict + " • " : ""}${primaryFeats.length} गाँव • गाँव पर क्लिक कर ज़ूम करें या स्कूल पिन पर क्लिक कर रिजल्ट देखें`;
     }
+
+    g.querySelectorAll(".vt-school-pin-hit[data-code]").forEach((hitEl) => {
+      hitEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (suppressNextPolyClick) { suppressNextPolyClick = false; return; }
+        const code = hitEl.getAttribute("data-code");
+        const sch = distSchools.find((x) => x.schoolCode === code);
+        if (sch) openSchoolResultModal(sch);
+      });
+    });
 
     g.querySelectorAll(".vt-geo-poly[data-vil]").forEach((el) => {
       el.addEventListener("click", () => {
@@ -1612,8 +1849,10 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     mount.innerHTML = filtered.slice(0, 180).map((s) => `
       <div class="vt-school-card" style="margin-bottom:9px;">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
-          <div>
-            <div style="font-weight:800;font-size:14px;color:var(--text);">${escapeHtml(s.schoolName)}</div>
+          <div style="flex:1 1 240px;min-width:0;">
+            <div class="vt-school-result-link" data-code="${escapeHtml(s.schoolCode)}" style="font-weight:800;font-size:14.5px;color:#123666;cursor:pointer;">
+              🏫 ${escapeHtml(s.schoolName)}
+            </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">
               कोड: <strong>${escapeHtml(s.schoolCode)}</strong>
               ${s.tahasilName ? ` • तहसील: <strong>${escapeHtml(s.tahasilName)}</strong>` : ""}
@@ -1625,12 +1864,25 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
               </div>
             ` : ""}
           </div>
-          <button type="button" class="btn btn-soft btn-sm vt-req-change-btn" data-code="${escapeHtml(s.schoolCode)}">
-            📍 गाँव व तहसील बदलें
-          </button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-primary btn-sm vt-view-result-btn" data-code="${escapeHtml(s.schoolCode)}">
+              📊 बोर्ड रिजल्ट
+            </button>
+            <button type="button" class="btn btn-soft btn-sm vt-req-change-btn" data-code="${escapeHtml(s.schoolCode)}">
+              📍 गाँव व तहसील बदलें
+            </button>
+          </div>
         </div>
       </div>
     `).join("");
+
+    mount.querySelectorAll(".vt-view-result-btn, .vt-school-result-link").forEach((el) => {
+      el.addEventListener("click", () => {
+        const code = el.getAttribute("data-code");
+        const school = distSchools.find((x) => x.schoolCode === code);
+        if (school) openSchoolResultModal(school);
+      });
+    });
 
     mount.querySelectorAll(".vt-req-change-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1640,6 +1892,354 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       });
     });
   }
+
+  // ==================== SCHOOL BOARD RESULT MODAL & SUBJECT MARKSHEET ====================
+  const resModalEl = $("vtSchoolResultModal");
+  const msModalEl = $("vtStudentMarksheetModal");
+  let activeResultSchool = null;
+  let activeResultRows = [];
+  let activeResultCols = [];
+  let activeSubjectsLookup = new Map();
+
+  $("vtCloseResModalX").addEventListener("click", () => resModalEl.classList.remove("open"));
+  $("vtCloseResModalBtn").addEventListener("click", () => resModalEl.classList.remove("open"));
+  $("vtCloseMsX").addEventListener("click", () => msModalEl.classList.remove("open"));
+  $("vtCloseMsBtn").addEventListener("click", () => msModalEl.classList.remove("open"));
+  msModalEl.addEventListener("click", (e) => { if (e.target === msModalEl) msModalEl.classList.remove("open"); });
+
+  function pickRowVal(row, cols, ...candidates) {
+    for (const cName of candidates) {
+      const hit = cols.find((c) => c.toLowerCase() === cName.toLowerCase());
+      if (hit && row[hit] !== null && row[hit] !== undefined && String(row[hit]).trim() !== "") {
+        return String(row[hit]).trim();
+      }
+    }
+    return "";
+  }
+
+  function openStudentMarksheetDialog(rowObj) {
+    if (!rowObj) return;
+    const cols = activeResultCols;
+    const get = (...n) => pickRowVal(rowObj, cols, ...n);
+    const name = get("Name", "StudentName", "CandidateName", "CNAME") || "-";
+    const roll = get("Roll", "RollNo", "Roll_No") || "-";
+    const father = get("Father", "FatherName", "FNAME") || "-";
+    const mother = get("Mother", "MotherName", "MNAME") || "-";
+    const dob = get("DOB", "DateOfBirth") || "-";
+    const stream = get("Stream", "Faculty") || "";
+    const grand = get("GrandTotal", "Total", "Marks") || "-";
+    const pct = get("PassPercent", "Percent", "Percentage");
+    const resDecoded = decodeRbseResultLabel(get("Result", "Division", "Status"));
+    const grace = get("GrMarks", "Grace") || "";
+
+    const subjRows = [];
+    for (let i = 1; i <= 7; i++) {
+      const sid = Number(get(`S${i}_ID`, `S${i}ID`) || 0);
+      const tt = get(`S${i}_TT`, `S${i}TT`);
+      const th1 = get(`S${i}_TH`, `S${i}_TH1`, `S${i}TH`);
+      const th2 = get(`S${i}_TH2`, `S${i}TH2`);
+      const ss = get(`S${i}_SS`, `S${i}SS`);
+      const pr = get(`S${i}_PR`, `S${i}PR`);
+      if (sid > 0 || tt !== "") {
+        const sName = activeSubjectsLookup.get(sid) || (sid > 0 ? `Subject #${sid}` : `Subject ${i}`);
+        subjRows.push({ name: sName, th: [th1, th2].filter(Boolean).join(" / ") || "-", ss: ss || "-", pr: pr || "-", tt: tt || "-", extra: false });
+      }
+    }
+    for (let i = 1; i <= 6; i++) {
+      const sid = Number(get(`E${i}_ID`, `E${i}ID`) || 0);
+      const tt = get(`E${i}_TT`, `E${i}TT`);
+      if (sid > 0 || tt !== "") {
+        const sName = activeSubjectsLookup.get(sid) || (sid > 0 ? `Extra #${sid}` : `Extra ${i}`);
+        subjRows.push({
+          name: `${sName} (ऐच्छिक/अतिरिक्त)`,
+          th: get(`E${i}_TH`) || "-",
+          ss: get(`E${i}_SS`) || "-",
+          pr: get(`E${i}_PR`) || "-",
+          tt: tt || "-",
+          extra: true
+        });
+      }
+    }
+
+    $("vtMsTitle").textContent = `📄 अंकतालिका — ${name}`;
+    $("vtMsBody").innerHTML = `
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:11px 12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:15.5px;font-weight:800;color:#0f172a;">${escapeHtml(name)}</div>
+            <div style="font-size:12.5px;color:#334155;margin-top:2px;">
+              रोल नंबर: <strong>${escapeHtml(roll)}</strong>${stream ? ` • संकाय: <strong>${escapeHtml(stream)}</strong>` : ""}${dob !== "-" ? ` • जन्म तिथि: ${escapeHtml(dob)}` : ""}
+            </div>
+            <div style="font-size:12px;color:#475569;margin-top:2px;">पिता: ${escapeHtml(father)} • माता: ${escapeHtml(mother)}</div>
+          </div>
+          <span class="badge ${resDecoded.cls}" style="font-size:13px;padding:5px 11px;">${escapeHtml(resDecoded.label)}</span>
+        </div>
+      </div>
+      ${subjRows.length > 0 ? `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>विषय (Subject)</th>
+                <th>लिखित</th>
+                <th>सत्रांक</th>
+                <th>प्रायोगिक</th>
+                <th>योग</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${subjRows.map((sr) => `
+                <tr style="${sr.extra ? "background:#f8fafc;" : ""}">
+                  <td><strong>${escapeHtml(sr.name)}</strong></td>
+                  <td>${escapeHtml(sr.th)}</td>
+                  <td>${escapeHtml(sr.ss)}</td>
+                  <td>${escapeHtml(sr.pr)}</td>
+                  <td><strong>${escapeHtml(sr.tt)}</strong></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : `<div class="empty-state">विषयवार अंक उपलब्ध नहीं हैं।</div>`}
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:10px 12px;">
+        <div style="font-size:13.5px;font-weight:800;color:#14532d;">कुल प्राप्तांक: ${escapeHtml(grand)}${grace ? ` (Grace: ${escapeHtml(grace)})` : ""}</div>
+        <div style="font-size:14px;font-weight:800;color:#123666;">${pct ? `प्रतिशत: ${escapeHtml(pct.replace(/%/g, ""))}%` : ""}</div>
+      </div>
+    `;
+    msModalEl.classList.add("open");
+  }
+
+  function renderSchoolResultRows() {
+    const mount = $("vtResBodyMount");
+    const kpiRow = $("vtResKpiRow");
+    if (!activeResultRows || activeResultRows.length === 0) return;
+
+    const cols = activeResultCols;
+    const total = activeResultRows.length;
+    let passedCount = 0;
+    let firstDivCount = 0;
+    let bestPct = 0;
+    let bestMarks = 0;
+
+    const mapped = activeResultRows.map((r) => {
+      const roll = pickRowVal(r, cols, "Roll", "RollNo", "Roll_No");
+      const name = pickRowVal(r, cols, "Name", "StudentName", "CandidateName", "CNAME") || "-";
+      const father = pickRowVal(r, cols, "Father", "FatherName", "FNAME") || "-";
+      const grand = Number(pickRowVal(r, cols, "GrandTotal", "Total", "Marks") || 0);
+      const pctStr = pickRowVal(r, cols, "PassPercent", "Percent", "Percentage").replace(/%/g, "").trim();
+      const pctNum = pctStr ? Number(pctStr) : 0;
+      const dec = decodeRbseResultLabel(pickRowVal(r, cols, "Result", "Division", "Status"));
+      const stream = pickRowVal(r, cols, "Stream", "Faculty") || "";
+      if (dec.isPass) passedCount++;
+      if (dec.isFirst) firstDivCount++;
+      if (pctNum > bestPct) bestPct = pctNum;
+      if (grand > bestMarks) bestMarks = grand;
+      return { raw: r, roll, name, father, grand, pctStr, pctNum, dec, stream };
+    });
+
+    kpiRow.style.display = "grid";
+    kpiRow.innerHTML = `
+      <div class="kpi-card"><div class="kpi-label">कुल परीक्षार्थी</div><div class="kpi-value">${total}</div></div>
+      <div class="kpi-card"><div class="kpi-label">उत्तीर्ण (Pass %)</div><div class="kpi-value" style="color:#15803d;">${total ? ((passedCount * 100) / total).toFixed(1) : "0.0"}%</div><div class="kpi-sub">${passedCount}/${total} पास</div></div>
+      <div class="kpi-card"><div class="kpi-label">प्रथम श्रेणी (1st Div)</div><div class="kpi-value" style="color:#1a4d8f;">${firstDivCount}</div><div class="kpi-sub">${total ? ((firstDivCount * 100) / total).toFixed(1) : "0.0"}%</div></div>
+      <div class="kpi-card"><div class="kpi-label">सर्वोच्च अंक / %</div><div class="kpi-value" style="color:#0f766e;">${bestPct > 0 ? `${bestPct.toFixed(1)}%` : bestMarks}</div><div class="kpi-sub">अधिकतम: ${bestMarks}</div></div>
+    `;
+
+    const q = String($("vtResSearchInput").value || "").trim().toLowerCase();
+    const sortBy = $("vtResSortSel").value;
+    let shown = q
+      ? mapped.filter((x) => x.name.toLowerCase().includes(q) || x.roll.toLowerCase().includes(q) || x.father.toLowerCase().includes(q))
+      : [...mapped];
+
+    if (sortBy === "MARKS_DESC") shown.sort((a, b) => (b.grand - a.grand) || a.roll.localeCompare(b.roll));
+    else if (sortBy === "ROLL_ASC") shown.sort((a, b) => Number(a.roll || 0) - Number(b.roll || 0));
+    else shown.sort((a, b) => a.name.localeCompare(b.name));
+
+    mount.innerHTML = `
+      <div style="font-size:12px;color:#475569;margin-bottom:6px;font-weight:700;">किसी भी विद्यार्थी की पंक्ति पर क्लिक कर विषयवार अंकतालिका देखें (${shown.length} विद्यार्थी)</div>
+      <div class="table-wrap" style="max-height:46vh;overflow-y:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>रोल नं.</th>
+              <th>विद्यार्थी व पिता का नाम</th>
+              <th>अंक</th>
+              <th>%</th>
+              <th>परिणाम</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${shown.slice(0, 300).map((it, idx) => `
+              <tr class="vt-res-stu-row" data-roll="${escapeHtml(it.roll)}" style="cursor:pointer;">
+                <td>${idx + 1}</td>
+                <td><strong>${escapeHtml(it.roll)}</strong></td>
+                <td>
+                  <div style="font-weight:800;color:#123666;">${escapeHtml(it.name)}</div>
+                  <div style="font-size:11.5px;color:#475569;">${escapeHtml(it.father)}${it.stream ? ` • ${escapeHtml(it.stream)}` : ""}</div>
+                </td>
+                <td><strong>${it.grand || "-"}</strong></td>
+                <td>${it.pctStr ? `${escapeHtml(it.pctStr)}%` : "-"}</td>
+                <td><span class="badge ${it.dec.cls}">${escapeHtml(it.dec.label)}</span></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    mount.querySelectorAll(".vt-res-stu-row").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const rNo = tr.getAttribute("data-roll");
+        const hit = mapped.find((m) => m.roll === rNo);
+        if (hit) openStudentMarksheetDialog(hit.raw);
+      });
+    });
+  }
+
+  async function fetchAndRenderSchoolBoardResult() {
+    if (!activeResultSchool) return;
+    const year = Number($("vtResYearSel").value || 2026);
+    const clsNum = Number($("vtResClassSel").value || 10);
+    // Sync top map selectors cleanly
+    const mapY = $("vtMapYearSel");
+    const mapC = $("vtMapClassSel");
+    if (mapY) mapY.value = String(year);
+    if (mapC) mapC.value = String(clsNum);
+
+    const mount = $("vtResBodyMount");
+    const kpiRow = $("vtResKpiRow");
+    kpiRow.style.display = "none";
+    activeResultRows = [];
+    mount.innerHTML = `<div class="loader-wrap">RBSE ${year} कक्षा ${clsNum} परिणाम डेटाबेस लोड हो रहा है... (पहली बार कुछ सेकंड लग सकते हैं)</div>`;
+
+    try {
+      const [SQL, cfg] = await Promise.all([getMapSqlJs(), fetchMapArchiveConfig()]);
+      const baseUrl = resolveMapArchiveBaseUrl(cfg, year, clsNum);
+      const dCode = String(selectedDistCode || activeResultSchool.districtCode || deriveDistFromCode(activeResultSchool.schoolCode) || "").trim();
+      const dNum = Number(dCode || 0);
+      const legacyDist = (dNum >= 101 && dNum <= 199) ? String(dNum - 100) : "";
+
+      const candidates = [];
+      if (dCode) candidates.push({ label: `District ${dCode}`, url: `${baseUrl}AllResult${year}-${clsNum}-${dCode}.db` });
+      if (legacyDist) candidates.push({ label: `District ${legacyDist}`, url: `${baseUrl}AllResult${year}-${clsNum}-${legacyDist}.db` });
+      candidates.push({ label: "Master DB", url: `${baseUrl}AllResult${year}-${clsNum}-master.db` });
+
+      let dbBytes = null;
+      let loadedLabel = "";
+      for (const target of candidates) {
+        if (mapDbBytesCache.has(target.url)) {
+          dbBytes = mapDbBytesCache.get(target.url);
+          loadedLabel = target.label;
+          break;
+        }
+        try {
+          const resp = await fetch(target.url);
+          if (resp.ok) {
+            dbBytes = new Uint8Array(await resp.arrayBuffer());
+            if (mapDbBytesCache.size >= 4) {
+              const firstKey = mapDbBytesCache.keys().next().value;
+              mapDbBytesCache.delete(firstKey);
+            }
+            mapDbBytesCache.set(target.url, dbBytes);
+            loadedLabel = target.label;
+            break;
+          }
+        } catch (_) {}
+      }
+
+      if (!dbBytes) {
+        mount.innerHTML = `<div class="alert-box alert-warn">RBSE ${year} कक्षा ${clsNum} के लिए जिला (${escapeHtml(dCode || "-")}) का बोर्ड डेटाबेस उपलब्ध नहीं मिला। कृपया अन्य वर्ष या कक्षा चुनकर पुनः प्रयास करें।</div>`;
+        return;
+      }
+
+      const [subjLookup] = await Promise.all([
+        fetchMapSubjectsLookup(SQL, cfg, baseUrl, clsNum).catch(() => new Map())
+      ]);
+      activeSubjectsLookup = subjLookup;
+
+      const db = new SQL.Database(dbBytes);
+      try {
+        const tblRes = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='results'");
+        const tableName = tblRes?.[0]?.values?.[0]?.[0] || "results";
+        const infoRes = db.exec(`PRAGMA table_info(${tableName})`);
+        const cols = (infoRes?.[0]?.values || []).map((r) => String(r[1] || ""));
+        const colSchool = cols.find((c) => ["school", "schoolcode", "schcode", "school_code"].includes(c.toLowerCase())) || "";
+        const colSchoolName = cols.find((c) => ["schoolname", "schname", "school_name"].includes(c.toLowerCase())) || "";
+
+        const variants = equivalentSchoolCodeVariants(activeResultSchool.schoolCode, dCode);
+        const rows = [];
+
+        if (colSchool && variants.length > 0) {
+          const ph = variants.map(() => `CAST(${colSchool} AS TEXT) = ?`).join(" OR ");
+          const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE (${ph}) LIMIT 800`);
+          stmt.bind(variants);
+          while (stmt.step()) rows.push(stmt.getAsObject());
+          stmt.free();
+        }
+
+        if (rows.length === 0 && colSchoolName && activeResultSchool.schoolName) {
+          const tok = activeResultSchool.schoolName.trim().split(/\s+/).slice(0, 3).join("%").toUpperCase();
+          if (tok.length >= 4) {
+            const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE UPPER(${colSchoolName}) LIKE ? LIMIT 500`);
+            stmt.bind([`%${tok}%`]);
+            while (stmt.step()) rows.push(stmt.getAsObject());
+            stmt.free();
+          }
+        }
+
+        activeResultCols = cols;
+        activeResultRows = rows;
+        if (rows.length === 0) {
+          mount.innerHTML = `
+            <div class="alert-box alert-warn">
+              <strong>${escapeHtml(activeResultSchool.schoolName)}</strong> (${escapeHtml(activeResultSchool.schoolCode)}) का RBSE ${year} कक्षा ${clsNum} में कोई विद्यार्थी रिकॉर्ड नहीं मिला। (${escapeHtml(loadedLabel)} से जांचा गया — हो सकता है यह विद्यालय माध्यमिक/उच्च माध्यमिक न हो या इस वर्ष परीक्षा केंद्र/कोड भिन्न हो।)
+            </div>`;
+          return;
+        }
+        renderSchoolResultRows();
+      } finally {
+        db.close();
+      }
+    } catch (err) {
+      mount.innerHTML = `<div class="alert-box alert-danger">बोर्ड रिजल्ट लोड करने में त्रुटि: ${escapeHtml(err?.message || "अज्ञात त्रुटि")}</div>`;
+    }
+  }
+
+  function openSchoolResultModal(school) {
+    if (!school) return;
+    activeResultSchool = school;
+    const yr = $("vtMapYearSel")?.value || "2026";
+    const cl = $("vtMapClassSel")?.value || "10";
+    $("vtResYearSel").value = yr;
+    $("vtResClassSel").value = cl;
+    $("vtResSearchInput").value = "";
+    $("vtResModalTitle").textContent = `🏫 ${school.schoolName}`;
+    $("vtResSchoolBanner").innerHTML = `
+      <strong>${escapeHtml(school.schoolName)}</strong> (कोड: <strong>${escapeHtml(school.schoolCode)}</strong>)<br>
+      <small>जिला: ${escapeHtml(RBSE_DISTRICTS[selectedDistCode] || school.districtName || "-")} • तहसील: ${escapeHtml(school.tahasilName || "-")} • गाँव: ${escapeHtml(school.villageName || "-")}</small>
+    `;
+    resModalEl.classList.add("open");
+    fetchAndRenderSchoolBoardResult();
+  }
+
+  $("vtResReloadBtn").addEventListener("click", fetchAndRenderSchoolBoardResult);
+  $("vtResYearSel").addEventListener("change", fetchAndRenderSchoolBoardResult);
+  $("vtResClassSel").addEventListener("change", fetchAndRenderSchoolBoardResult);
+  $("vtResSearchInput").addEventListener("input", renderSchoolResultRows);
+  $("vtResSortSel").addEventListener("change", renderSchoolResultRows);
+  $("vtMapYearSel")?.addEventListener("change", () => {
+    if (resModalEl.classList.contains("open") && activeResultSchool) {
+      $("vtResYearSel").value = $("vtMapYearSel").value;
+      fetchAndRenderSchoolBoardResult();
+    }
+  });
+  $("vtMapClassSel")?.addEventListener("change", () => {
+    if (resModalEl.classList.contains("open") && activeResultSchool) {
+      $("vtResClassSel").value = $("vtMapClassSel").value;
+      fetchAndRenderSchoolBoardResult();
+    }
+  });
 
   function renderModalVillageOptions() {
     const tehsil = String($("vtReqTehsilCustom").value || "").trim();
