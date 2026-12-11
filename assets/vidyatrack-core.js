@@ -32,7 +32,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.2";
+export const WEB_PORTAL_VERSION = "2.3";
 
 const SESSION_KEY = "vt_web_session_v1";
 const REMEMBER_LOGIN_KEY = "vt_web_remember_login_v1";
@@ -1303,17 +1303,10 @@ export async function loadPasswordRecoveryContext(candidate) {
   };
 }
 
-export async function verifyAndResetWebPassword(candidate, ctx, payload = {}) {
+export async function verifyPasswordRecoveryIdentity(candidate, ctx, payload = {}) {
   if (!candidate || !candidate.record) throw new Error("अमान्य खाता विवरण।");
   const rec = candidate.record;
   const role = candidate.role;
-  const newPass = String(payload.newPassword || "").trim();
-  const confirmPass = String(payload.confirmPassword || "").trim();
-  if (newPass !== confirmPass) {
-    throw new Error("नया पासवर्ड और पुष्टि पासवर्ड आपस में मेल नहीं खाते!");
-  }
-  const pwErr = validateNewPassword(newPass, String(rec.password || ""), String(rec.previousPassword || ""));
-  if (pwErr) throw new Error(pwErr);
 
   // Layer 1: Security Question Answer (Exact Android SchoolViewModel parity)
   const storedAns = String(rec.securityAnswer || "").trim() || "New Adarsh School";
@@ -1414,7 +1407,21 @@ export async function verifyAndResetWebPassword(candidate, ctx, payload = {}) {
     }
   }
 
-  // All checks passed -> update encrypted credential in cloud
+  return { verified: true, username: candidate.username, displayName: candidate.displayName };
+}
+
+export async function completePasswordRecoveryReset(candidate, ctx, newPassword, confirmPassword) {
+  if (!candidate || !candidate.record) throw new Error("अमान्य खाता विवरण।");
+  const rec = candidate.record;
+  const newPass = String(newPassword || "").trim();
+  const confirmPass = String(confirmPassword || "").trim();
+  if (newPass !== confirmPass) {
+    throw new Error("नया पासवर्ड और पुष्टि पासवर्ड आपस में मेल नहीं खाते!");
+  }
+  const pwErr = validateNewPassword(newPass, String(rec.password || ""), String(rec.previousPassword || ""));
+  if (pwErr) throw new Error(pwErr);
+
+  // Update encrypted credential in cloud
   const now = Date.now();
   const cleanMerged = {
     ...rec,
@@ -1457,6 +1464,11 @@ export async function verifyAndResetWebPassword(candidate, ctx, payload = {}) {
   } catch (_) {}
 
   return { username: candidate.username, displayName: candidate.displayName };
+}
+
+export async function verifyAndResetWebPassword(candidate, ctx, payload = {}) {
+  await verifyPasswordRecoveryIdentity(candidate, ctx, payload);
+  return completePasswordRecoveryReset(candidate, ctx, payload.newPassword, payload.confirmPassword);
 }
 
 export function ensureMandatoryPasswordChangeModal(session) {
