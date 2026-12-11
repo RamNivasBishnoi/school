@@ -427,6 +427,8 @@
       isTeacherRecordLockedByManagement,
       TEACHER_ATT_REMARKS,
       refreshVidyaTrackBellEngine,
+      fetchTeacherPhotosMap,
+      resolveEntityPhotoSrc,
       logWebActivity,
       showToast,
       escapeHtml
@@ -634,6 +636,7 @@
       let schoolTimingNode = null;
       let attendanceTimeWindow = computeAttendanceTimeWindow(null);
       let myTeacherRecord = null;
+      let teacherPhotosMap = new Map();
 
       // Map targetId -> { status, origStatus, existingRecord }
       const draftMap = new Map();
@@ -1150,7 +1153,7 @@
             const mode = classifyPairMode(d.m1, d.m2);
             const meta = describePairModeHindi(mode);
             const isHd = mode === "HD_M1" || mode === "HD_M2";
-            const photo = String(t.photoUri || "").trim();
+            const photo = resolveEntityPhotoSrc(t, teacherPhotosMap);
             const initials = String(t.fullName || t.name || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
             const avatarHtml = photo
               ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(t.fullName || "")}" loading="lazy" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
@@ -2475,16 +2478,18 @@
 
       const loadAll = async (force = false) => {
         try {
-          const [classes, students, rawAttendance, teachers, holidays, timingNode] = await Promise.all([
+          const [classes, students, rawAttendance, teachers, holidays, timingNode, loadedTchPhotos] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "attendance", true).catch(() => []),
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "holidays", force).catch(() => []),
-            loadSchoolTiming(force)
+            loadSchoolTiming(force),
+            fetchTeacherPhotosMap(session, force).catch(() => new Map())
           ]);
 
           schoolTimingNode = timingNode;
+          teacherPhotosMap = loadedTchPhotos instanceof Map ? loadedTchPhotos : new Map();
           attendanceTimeWindow = computeAttendanceTimeWindow(schoolTimingNode, new Date());
 
           const scope = resolveTeacherScope(session, { teachers, classes });
