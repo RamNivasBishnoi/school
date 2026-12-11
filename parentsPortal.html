@@ -24,6 +24,14 @@
       </div>
     </section>
 
+    <section class="card" id="parentNotifCard" style="display:none;border-left:4px solid #15803d;background:#f0fdf4;">
+      <div class="card-title" style="margin-bottom:8px;">
+        <span style="color:#14532d;">🔔 अभिभावक लाइव सूचनाएं व फीस रसीद अलर्ट</span>
+        <span class="badge badge-success" id="parentNotifCountBadge">0</span>
+      </div>
+      <div id="parentNotifList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </section>
+
     <div id="childContentArea">
       <div class="card loader-wrap">डेटा लोड हो रहा है...</div>
     </div>
@@ -44,7 +52,16 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      fetchParentLiveNotifications,
+      filterActiveNotificationsForParent,
+      markParentNotificationSeen,
+      formatNotifDateTime,
+      getNotifCategoryMeta,
+      formatPaymentModeHi,
+      openFeeReceiptPdfWeb,
+      shareFeeReceiptSummaryWeb,
       renderAppOnlyNoticeBox,
+      showToast,
       escapeHtml,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
@@ -53,13 +70,104 @@
     if (session) {
       document.getElementById("boardDirectLink").href = BOARD_RESULTS_URL;
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "लाइव स्कूल बस GPS लोकेशन ट्रैकिंग व पुश नोटिफिकेशन केवल Android App में उपलब्ध हैं।"
+        "लाइव स्कूल बस GPS लोकेशन ट्रैकिंग केवल Android App में उपलब्ध है। फीस रसीद अलर्ट व PDF अब Web पोर्टल पर भी उपलब्ध हैं।"
       ]);
 
       let allData = {};
       let matchedChildren = [];
 
       const norm10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+
+      const renderParentNotifications = (rawNotifs) => {
+        const cardEl = document.getElementById("parentNotifCard");
+        const listEl = document.getElementById("parentNotifList");
+        const badgeEl = document.getElementById("parentNotifCountBadge");
+        if (!cardEl || !listEl) return;
+
+        const childIds = matchedChildren.map((c) => Number(c.id)).filter((x) => x > 0);
+        const parentMob = norm10(session.mobileNumber || session.username);
+        const activeNotifs = session.role === "STANDARD_USER"
+          ? (rawNotifs || []).slice(0, 8)
+          : filterActiveNotificationsForParent(rawNotifs || [], childIds, parentMob, false);
+
+        if (!activeNotifs || activeNotifs.length === 0) {
+          cardEl.style.display = "none";
+          return;
+        }
+
+        cardEl.style.display = "";
+        if (badgeEl) badgeEl.textContent = `${activeNotifs.length} सूचना`;
+
+        const pKey = parentMob || String(session.username || "parent").replace(/[^a-zA-Z0-9_-]/g, "_");
+
+        listEl.innerHTML = activeNotifs.slice(0, 8).map((n) => {
+          const meta = getNotifCategoryMeta(n.category || "FEE_RECEIPT");
+          const isSeen = Boolean(n.seenByParents && n.seenByParents[pKey]);
+          const amtText = Number(n.amountPaid || 0) > 0
+            ? `₹${Math.round(Number(n.amountPaid)).toLocaleString("en-IN")}`
+            : "";
+          const timeText = n.createdAtDisplay || formatNotifDateTime(n.createdAtMs);
+          return `
+            <div style="background:#ffffff;border:1px solid ${isSeen ? "#cbd5e1" : "#16a34a"};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
+                <div style="font-weight:800;font-size:14px;color:#0f172a;">
+                  ${escapeHtml(meta.icon)} ${escapeHtml(n.title || "फीस रसीद जारी हुई")}
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  ${!isSeen && session.role === "PARENTS" ? `<span class="badge badge-danger" style="font-size:11px;">नई सूचना</span>` : `<span class="badge badge-success" style="font-size:11px;">✓ देखी गई</span>`}
+                  <span style="font-size:11.5px;color:#475569;font-weight:600;">${escapeHtml(timeText)}</span>
+                </div>
+              </div>
+              <div style="font-size:13px;color:#1e293b;line-height:1.45;white-space:pre-line;">${escapeHtml(n.message || "")}</div>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;">
+                <div style="display:flex;flex-wrap:wrap;gap:6px;font-size:12px;">
+                  ${n.studentName ? `<span class="badge badge-primary">🎓 ${escapeHtml(n.studentName)}${n.className ? ` (${escapeHtml(n.className)})` : ""}</span>` : ""}
+                  ${n.receiptNo ? `<span class="badge badge-info">रसीद: ${escapeHtml(n.receiptNo)}</span>` : ""}
+                  ${amtText ? `<span class="badge badge-success">राशि: ${escapeHtml(amtText)}</span>` : ""}
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${n.studentId ? `<button type="button" class="btn btn-soft btn-sm parent-notif-jump-btn" data-sid="${Number(n.studentId)}" style="min-height:36px;">🧾 रसीद देखें</button>` : ""}
+                  ${!isSeen && session.role === "PARENTS" ? `<button type="button" class="btn btn-primary btn-sm parent-notif-seen-btn" data-nid="${escapeHtml(n.id)}" style="min-height:36px;">✓ ठीक है</button>` : ""}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        listEl.querySelectorAll(".parent-notif-seen-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const nid = btn.getAttribute("data-nid");
+            btn.disabled = true;
+            try {
+              await markParentNotificationSeen(session, nid, parentMob, session.displayName || parentMob);
+              const found = (allData.parentNotifs || []).find((x) => x.id === nid);
+              if (found) {
+                found.seenByParents = found.seenByParents || {};
+                found.seenByParents[pKey] = { seenAtMs: Date.now() };
+              }
+              renderParentNotifications(allData.parentNotifs || []);
+              showToast("सूचना पढ़ी गई के रूप में चिह्नित हुई ✓");
+            } catch (_) {
+              btn.disabled = false;
+            }
+          });
+        });
+
+        listEl.querySelectorAll(".parent-notif-jump-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const sid = Number(btn.getAttribute("data-sid") || 0);
+            const idx = matchedChildren.findIndex((c) => Number(c.id) === sid);
+            if (idx >= 0) {
+              const sel = document.getElementById("childSelect");
+              if (sel) sel.value = String(idx);
+              renderChildDetails(matchedChildren[idx]);
+            }
+            setTimeout(() => {
+              document.getElementById("fees")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 60);
+          });
+        });
+      };
 
       const renderChildDetails = (student) => {
         const area = document.getElementById("childContentArea");
@@ -82,7 +190,7 @@
 
         const stuFees = allData.fees
           .filter((f) => Number(f.studentId) === sid)
-          .sort((a, b) => String(b.paymentDate || "").localeCompare(String(a.paymentDate || "")));
+          .sort((a, b) => String(b.paymentDate || "").localeCompare(String(a.paymentDate || "")) || (Number(b.id || 0) - Number(a.id || 0)));
         const paidTotal = stuFees.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
         const prevDue = Number(student.previousDues ?? student.previousYearDues ?? 0);
 
@@ -152,18 +260,27 @@
             `}
           </section>
 
-          <section class="card">
-            <div class="card-title"><span>💰 जमा फीस रसीदें</span></div>
+          <section class="card" id="fees">
+            <div class="card-title">
+              <span>💰 जमा फीस रसीदें</span>
+              <span class="badge badge-primary">${stuFees.length} रसीदें</span>
+            </div>
             ${stuFees.length === 0 ? `<div class="empty-state">कोई फीस रसीद दर्ज नहीं है।</div>` : `
               <div class="table-wrap"><table>
-                <thead><tr><th>दिनांक</th><th>रसीद नं.</th><th>राशि</th><th>माध्यम</th></tr></thead>
+                <thead><tr><th>दिनांक</th><th>रसीद नं.</th><th>राशि</th><th>माध्यम</th><th>रसीद PDF / शेयर</th></tr></thead>
                 <tbody>
-                  ${stuFees.slice(0, 12).map((f) => `
+                  ${stuFees.slice(0, 30).map((f, idx) => `
                     <tr>
-                      <td>${escapeHtml(f.paymentDate || "-")}</td>
-                      <td>${escapeHtml(f.receiptNo || f.receiptNumber || f.id || "-")}</td>
-                      <td><strong>₹${Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0).toLocaleString("en-IN")}</strong></td>
-                      <td><span class="badge badge-primary">${escapeHtml(f.paymentMode || "CASH")}</span></td>
+                      <td style="white-space:nowrap;">${escapeHtml(f.paymentDate || "-")}</td>
+                      <td style="white-space:nowrap;"><strong>${escapeHtml(f.receiptNo || f.receiptNumber || f.id || "-")}</strong></td>
+                      <td style="white-space:nowrap;"><strong>₹${Math.round(Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0)).toLocaleString("en-IN")}</strong></td>
+                      <td><span class="badge badge-primary">${escapeHtml(formatPaymentModeHi(f.paymentMode || "CASH", f.upiProvider || ""))}</span></td>
+                      <td style="white-space:nowrap;">
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                          <button type="button" class="btn btn-soft btn-sm parent-fee-pdf-btn" data-fidx="${idx}" style="min-height:36px;">🖨️ PDF</button>
+                          <button type="button" class="btn btn-outline btn-sm parent-fee-share-btn" data-fidx="${idx}" style="min-height:36px;">📤 शेयर</button>
+                        </div>
+                      </td>
                     </tr>
                   `).join("")}
                 </tbody>
@@ -220,11 +337,24 @@
             `}
           </section>
         `;
+
+        area.querySelectorAll(".parent-fee-pdf-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const p = stuFees[Number(btn.getAttribute("data-fidx") || 0)];
+            if (p) openFeeReceiptPdfWeb({ session, student, schoolClass: classObj || { className }, payment: p });
+          });
+        });
+        area.querySelectorAll(".parent-fee-share-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const p = stuFees[Number(btn.getAttribute("data-fidx") || 0)];
+            if (p) await shareFeeReceiptSummaryWeb({ session, student, schoolClass: classObj || { className }, payment: p });
+          });
+        });
       };
 
       const loadParentPortal = async (force = false) => {
         try {
-          const [students, classes, subjects, attendance, fees, homework, exams, marks, holidays] = await Promise.all([
+          const [students, classes, subjects, attendance, fees, homework, exams, marks, holidays, parentNotifs] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
@@ -233,10 +363,11 @@
             fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
             fetchSchoolEntity(session, "exams", force).catch(() => []),
             fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
-            fetchSchoolEntity(session, "holidays", force).catch(() => [])
+            fetchSchoolEntity(session, "holidays", force).catch(() => []),
+            fetchParentLiveNotifications(session, force).catch(() => [])
           ]);
 
-          allData = { students, classes, subjects, attendance, fees, homework, exams, marks, holidays };
+          allData = { students, classes, subjects, attendance, fees, homework, exams, marks, holidays, parentNotifs };
 
           const keyMob = norm10(session.mobileNumber || session.username);
           const cleanUser = String(session.username || "").trim().toLowerCase();
@@ -267,6 +398,7 @@
             selectWrap.style.display = "none";
           }
 
+          renderParentNotifications(parentNotifs);
           renderChildDetails(matchedChildren[0] || null);
         } catch (err) {
           document.getElementById("childContentArea").innerHTML = `<div class="card"><span style="color:var(--danger);">डेटा लोड त्रुटि: ${escapeHtml(err.message)}</span></div>`;
