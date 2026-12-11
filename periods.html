@@ -15,7 +15,10 @@
     <section class="card">
       <div class="card-title">
         <span>🕒 कालांश समय-सारणी (Time Table)</span>
-        <button type="button" class="btn btn-soft btn-sm no-print" id="printBtn">🖨️ प्रिंट / PDF</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-accent btn-sm no-print" id="openBusRouteTimingBtn" style="display:none;">🚌 बस रूट समय</button>
+          <button type="button" class="btn btn-soft btn-sm no-print" id="printBtn">🖨️ प्रिंट / PDF</button>
+        </div>
       </div>
       <div class="toolbar no-print">
         <select id="daySelect" style="width:auto;min-width:140px;">
@@ -48,11 +51,17 @@
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
       openBrandedPrintDocument,
+      openBusRouteTimingModal,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
+      const busTimingBtn = document.getElementById("openBusRouteTimingBtn");
+      if (busTimingBtn && (session.role === "STANDARD_USER" || session.role === "ADMIN" || session.isAdminModeOn)) {
+        busTimingBtn.style.display = "";
+        busTimingBtn.addEventListener("click", () => openBusRouteTimingModal(session, () => loadPeriods(true)));
+      }
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
         "कालांश बनाना, मर्ज क्लास सेटअप, टीचर क्लैश डिटेक्शन व सिंगल-पेज लैंडस्केप A4 PDF सेटअप Android App के कालांश प्रबंधक में उपलब्ध है।"
       ]);
