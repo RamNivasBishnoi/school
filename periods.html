@@ -9,6 +9,61 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
   <title>कालांश प्रबंधक — VidyaTrack Web</title>
+  <style>
+    .tt-mode-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .tt-matrix-table th,
+    .tt-matrix-table td {
+      vertical-align: top;
+      min-width: 112px;
+      padding: 6px 7px;
+      font-size: 12px;
+    }
+    .tt-matrix-table th:first-child,
+    .tt-matrix-table td:first-child {
+      min-width: 105px;
+      background: #f8fafc;
+      font-weight: 800;
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      border-right: 2px solid var(--border);
+    }
+    .tt-cell-entry {
+      padding: 4px 5px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      border-left: 3px solid var(--primary);
+      margin-bottom: 4px;
+      line-height: 1.3;
+    }
+    .tt-cell-entry:last-child { margin-bottom: 0; }
+    .tt-cell-sub { font-weight: 800; color: #0f172a; font-size: 11.5px; }
+    .tt-cell-tch { color: #334155; font-size: 11px; font-weight: 600; margin-top: 1px; }
+    .tt-cell-merge { color: #9a3412; font-size: 10px; font-weight: 700; margin-top: 2px; }
+    .tt-period-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #e0ecff;
+      color: #1a4d8f;
+      font-weight: 800;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+  </style>
 </head>
 <body>
   <main class="page-container">
@@ -17,11 +72,13 @@
         <span>🕒 कालांश समय-सारणी (Time Table)</span>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn btn-accent btn-sm no-print" id="openBusRouteTimingBtn" style="display:none;">🚌 बस रूट समय</button>
+          <button type="button" class="btn btn-primary btn-sm no-print" id="printMasterPdfBtn" style="display:none;">📊 मास्टर ग्रिड PDF</button>
           <button type="button" class="btn btn-soft btn-sm no-print" id="printBtn">🖨️ प्रिंट / PDF</button>
         </div>
       </div>
+
       <div class="toolbar no-print">
-        <select id="daySelect" style="width:auto;min-width:140px;">
+        <select id="daySelect" style="width:auto;min-width:140px;" aria-label="दिन चुनें">
           <option value="Monday">सोमवार (Monday)</option>
           <option value="Tuesday">मंगलवार (Tuesday)</option>
           <option value="Wednesday">बुधवार (Wednesday)</option>
@@ -30,13 +87,22 @@
           <option value="Saturday">शनिवार (Saturday)</option>
           <option value="ALL">सभी दिन</option>
         </select>
-        <select id="classFilter" style="flex:1 1 150px;">
+        <select id="classFilter" style="flex:1 1 150px;" aria-label="कक्षा फ़िल्टर">
           <option value="">सभी कक्षाएं</option>
         </select>
-        <select id="teacherFilter" style="flex:1 1 160px;">
+        <select id="teacherFilter" style="flex:1 1 160px;" aria-label="अध्यापक फ़िल्टर">
           <option value="">सभी अध्यापक</option>
         </select>
       </div>
+
+      <div class="tt-mode-bar no-print" id="viewModeBar" style="display:none;">
+        <div id="timingSummaryLabel" style="font-size:12.5px;color:var(--primary-dark);font-weight:700;"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;" id="viewModeToggleWrap">
+          <button type="button" class="btn btn-sm btn-primary" id="btnViewList">📋 क्रमानुसार सूची (1 से अंतिम)</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btnViewMatrix">🗓️ मास्टर मैट्रिक्स (कक्षा × कालांश)</button>
+        </div>
+      </div>
+
       <div id="periodsMount" class="loader-wrap">कालांश समय-सारणी लोड हो रही है...</div>
     </section>
 
@@ -52,41 +118,26 @@
       renderAppOnlyNoticeBox,
       openBrandedPrintDocument,
       openBusRouteTimingModal,
+      showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
+      const isStandardUser = session.role === "STANDARD_USER" || session.role === "ADMIN" || Boolean(session.isAdminModeOn);
       const busTimingBtn = document.getElementById("openBusRouteTimingBtn");
-      if (busTimingBtn && (session.role === "STANDARD_USER" || session.role === "ADMIN" || session.isAdminModeOn)) {
+      const printMasterBtn = document.getElementById("printMasterPdfBtn");
+      if (busTimingBtn && isStandardUser) {
         busTimingBtn.style.display = "";
         busTimingBtn.addEventListener("click", () => openBusRouteTimingModal(session, () => loadPeriods(true)));
       }
-      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "कालांश बनाना, मर्ज क्लास सेटअप, टीचर क्लैश डिटेक्शन व सिंगल-पेज लैंडस्केप A4 PDF सेटअप Android App के कालांश प्रबंधक में उपलब्ध है।"
-      ]);
+      if (printMasterBtn && isStandardUser) {
+        printMasterBtn.style.display = "";
+      }
 
-      document.getElementById("printBtn").addEventListener("click", () => {
-        const dayOpt = daySel.options[daySel.selectedIndex]?.text || daySel.value;
-        const clsSelEl = document.getElementById("classFilter");
-        const tchSelEl = document.getElementById("teacherFilter");
-        const clsLabel = clsSelEl.options[clsSelEl.selectedIndex]?.text || "सभी कक्षाएं";
-        const tchLabel = tchSelEl.options[tchSelEl.selectedIndex]?.text || "सभी अध्यापक";
-        const tableHtml = document.getElementById("periodsMount")?.querySelector("table")?.outerHTML;
-        if (!tableHtml) {
-          window.print();
-          return;
-        }
-        openBrandedPrintDocument({
-          session,
-          title: "कालांश समय-सारणी (Time Table)",
-          subtitle: activeTimingLabel || "विद्यालय समय-सारणी",
-          metaItems: [`दिन: ${dayOpt}`, `कक्षा: ${clsLabel}`, `अध्यापक: ${tchLabel}`],
-          bodyHtml: tableHtml,
-          landscape: true,
-          activityLabel: `TimeTable | ${dayOpt} | ${clsLabel}`
-        });
-      });
+      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
+        "नए कालांश जोड़ना, मर्ज क्लास सेटअप व टीचर क्लैश डिटेक्शन Android App के कालांश प्रबंधक में उपलब्ध है। वेब पोर्टल पर कालांश क्रमानुसार (1 से अंतिम तक) देखें, कक्षा/अध्यापक अनुसार फ़िल्टर करें तथा एकल अध्यापक (Portrait) व संपूर्ण विद्यालय मास्टर ग्रिड (Landscape A4) PDF डाउनलोड/प्रिंट करें।"
+      ]);
 
       const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
       const dayHiMap = {
@@ -97,12 +148,18 @@
         friday: "शुक्रवार",
         saturday: "शनिवार"
       };
+      const dayOrderMap = {
+        monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, all: 0, daily: 0
+      };
       const todayName = dayNames[new Date().getDay()];
       const daySel = document.getElementById("daySelect");
+      const clsSel = document.getElementById("classFilter");
+      const tchSel = document.getElementById("teacherFilter");
       if (todayName !== "Sunday") daySel.value = todayName;
       else daySel.value = "ALL";
 
       let classesList = [];
+      let allClassesList = [];
       let teachersList = [];
       let subjectsList = [];
       let periodsList = [];
@@ -111,7 +168,10 @@
       let classMap = new Map();
       let classOrderMap = new Map();
       let teacherMap = new Map();
+      let teacherObjMap = new Map();
       let subjectMap = new Map();
+      let currentViewMode = "LIST"; // LIST | MATRIX
+      let currentTeacherScope = null;
 
       const parseSchoolTimingSlots = (timingNode) => {
         const map = new Map();
@@ -159,12 +219,22 @@
         return d === f || d === f.slice(0, 3) || d.includes(f) || (fHi && d.includes(fHi));
       };
 
-      const renderPeriods = () => {
-        const dayVal = daySel.value;
-        const clsId = document.getElementById("classFilter").value;
-        const tchId = document.getElementById("teacherFilter").value;
+      const getPeriodNumber = (p) => {
+        const n = Number(p?.periodNumber ?? p?.period_number ?? 0);
+        return Number.isFinite(n) ? n : 0;
+      };
 
-        const filtered = periodsList
+      const getPeriodTimingText = (p, pNoOverride = null) => {
+        const pNo = pNoOverride ?? getPeriodNumber(p);
+        const slotTiming = timingByPeriodNo.get(pNo);
+        const startT = String(p?.startTime || slotTiming?.startTime || "").trim();
+        const endT = String(p?.endTime || slotTiming?.endTime || "").trim();
+        if (!startT && !endT) return "-";
+        return endT ? `${startT} - ${endT}` : startT;
+      };
+
+      const getFilteredPeriodsChronological = ({ dayVal = daySel.value, clsId = clsSel.value, tchId = tchSel.value } = {}) => {
+        return periodsList
           .filter((p) => {
             if (!matchesDay(p.dayOfWeek, dayVal)) return false;
             if (clsId && String(p.classId) !== String(clsId) && String(p.mergedWithClassId || "") !== String(clsId)) return false;
@@ -172,31 +242,393 @@
             return true;
           })
           .sort((a, b) => {
+            // Strictly chronological: 1st period to last period first!
+            const pA = getPeriodNumber(a);
+            const pB = getPeriodNumber(b);
+            if (pA !== pB) return pA - pB;
             const ordA = classOrderMap.get(Number(a.classId)) ?? Number(a.classId || 0);
             const ordB = classOrderMap.get(Number(b.classId)) ?? Number(b.classId || 0);
             if (ordA !== ordB) return ordA - ordB;
-            return Number(a.periodNumber || 0) - Number(b.periodNumber || 0);
+            const dA = dayOrderMap[String(a.dayOfWeek || "").trim().toLowerCase()] ?? 9;
+            const dB = dayOrderMap[String(b.dayOfWeek || "").trim().toLowerCase()] ?? 9;
+            return dA - dB;
           });
+      };
 
+      const getMaxPeriodCount = (rows) => {
+        let maxP = 0;
+        rows.forEach((p) => {
+          const n = getPeriodNumber(p);
+          if (n > maxP) maxP = n;
+        });
+        timingByPeriodNo.forEach((_, pNo) => {
+          if (pNo > maxP) maxP = pNo;
+        });
+        return Math.max(maxP, 1);
+      };
+
+      const buildMasterMatrixHtml = (rows, forPdf = false) => {
+        const maxPeriod = getMaxPeriodCount(rows);
+        const periodNums = Array.from({ length: maxPeriod }, (_, i) => i + 1);
+
+        // Determine classes in displayOrder
+        const activeClsIds = new Set();
+        rows.forEach((p) => {
+          if (Number(p.classId) > 0) activeClsIds.add(Number(p.classId));
+          if (Number(p.mergedWithClassId) > 0) activeClsIds.add(Number(p.mergedWithClassId));
+        });
+        const matrixClasses = allClassesList.filter((c) => activeClsIds.has(Number(c.id)));
+        const fallbackClasses = matrixClasses.length > 0 ? matrixClasses : classesList;
+
+        // Build lookup: classId_periodNum -> array of entries
+        const cellMap = new Map();
+        const pushCell = (cId, pNo, entry) => {
+          const k = `${cId}_${pNo}`;
+          if (!cellMap.has(k)) cellMap.set(k, []);
+          cellMap.get(k).push(entry);
+        };
+
+        rows.forEach((p) => {
+          const pNo = getPeriodNumber(p);
+          if (pNo <= 0) return;
+          const primaryCid = Number(p.classId || 0);
+          const mergedCid = Number(p.mergedWithClassId || 0);
+          if (primaryCid > 0) {
+            pushCell(primaryCid, pNo, { p, isMergedMirror: false });
+          }
+          if (mergedCid > 0 && mergedCid !== primaryCid) {
+            pushCell(mergedCid, pNo, { p, isMergedMirror: true });
+          }
+        });
+
+        const pdfInlineStyles = forPdf ? `
+          <style>
+            .pdf-master-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: ${fallbackClasses.length > 10 ? "8.5px" : "9.5px"}; }
+            .pdf-master-table th, .pdf-master-table td { border: 1px solid #94a3b8; padding: ${fallbackClasses.length > 10 ? "3px 3px" : "4px 4px"}; vertical-align: top; word-wrap: break-word; overflow-wrap: anywhere; }
+            .pdf-master-table thead th { background: #1e3a8a !important; color: #ffffff !important; text-align: center; font-weight: 800; }
+            .pdf-master-table tbody tr:nth-child(even) td { background: #f8fafc; }
+            .pdf-cls-col { width: 10%; font-weight: 800; background: #eff6ff !important; color: #0f172a; text-align: left; }
+            .pdf-slot-time { display: block; font-size: 7.5px; font-weight: 600; opacity: 0.92; margin-top: 1px; }
+            .pdf-cell-box { margin-bottom: 3px; line-height: 1.22; }
+            .pdf-cell-box:last-child { margin-bottom: 0; }
+            .pdf-cell-sub { font-weight: 800; color: #0f172a; }
+            .pdf-cell-tch { color: #334155; font-size: 0.92em; }
+            .pdf-cell-merge { color: #9a3412; font-size: 0.85em; font-weight: 700; }
+            .pdf-sig-row { display: flex; justify-content: space-between; margin-top: 18px; padding: 0 12px; font-size: 11px; font-weight: 700; color: #1e293b; }
+          </style>
+        ` : "";
+
+        const headerCols = periodNums.map((pNo) => {
+          const slot = timingByPeriodNo.get(pNo);
+          const tStr = slot?.startTime ? (slot.endTime ? `${slot.startTime} - ${slot.endTime}` : slot.startTime) : "";
+          return `
+            <th>
+              <div>कालांश ${pNo}</div>
+              ${tStr ? `<span class="${forPdf ? "pdf-slot-time" : ""}" style="${forPdf ? "" : "display:block;font-size:10px;font-weight:600;opacity:0.85;margin-top:2px;"}">${escapeHtml(tStr)}</span>` : ""}
+            </th>
+          `;
+        }).join("");
+
+        const bodyRows = fallbackClasses.map((cls) => {
+          const cid = Number(cls.id);
+          const clsLabel = classMap.get(cid) || cls.className || `Class ${cid}`;
+          const tds = periodNums.map((pNo) => {
+            const entries = cellMap.get(`${cid}_${pNo}`) || [];
+            if (entries.length === 0) {
+              return `<td style="text-align:center;color:#94a3b8;">—</td>`;
+            }
+            const inner = entries.map(({ p, isMergedMirror }) => {
+              const sub1 = subjectMap.get(Number(p.subjectId)) || (Number(p.subjectId) > 0 ? `Sub #${p.subjectId}` : "-");
+              const sub2 = Number(p.secondSubjectId) > 0 ? subjectMap.get(Number(p.secondSubjectId)) : "";
+              const t1 = teacherMap.get(Number(p.teacherId)) || (Number(p.teacherId) > 0 ? `T#${p.teacherId}` : "-");
+              const t2 = Number(p.secondTeacherId) > 0 ? (teacherMap.get(Number(p.secondTeacherId)) || "") : "";
+              const partnerCid = isMergedMirror ? Number(p.classId) : Number(p.mergedWithClassId || 0);
+              const partnerLabel = partnerCid > 0 ? (classMap.get(partnerCid) || "") : "";
+              return `
+                <div class="${forPdf ? "pdf-cell-box" : "tt-cell-entry"}">
+                  <div class="${forPdf ? "pdf-cell-sub" : "tt-cell-sub"}">${escapeHtml(sub1)}${sub2 ? ` / ${escapeHtml(sub2)}` : ""}</div>
+                  <div class="${forPdf ? "pdf-cell-tch" : "tt-cell-tch"}">${escapeHtml(t1)}${t2 ? ` + ${escapeHtml(t2)}` : ""}</div>
+                  ${partnerLabel ? `<div class="${forPdf ? "pdf-cell-merge" : "tt-cell-merge"}">मर्ज: ${escapeHtml(partnerLabel)}</div>` : ""}
+                </div>
+              `;
+            }).join("");
+            return `<td>${inner}</td>`;
+          }).join("");
+
+          return `
+            <tr>
+              <td class="${forPdf ? "pdf-cls-col" : ""}">${escapeHtml(clsLabel)}</td>
+              ${tds}
+            </tr>
+          `;
+        }).join("");
+
+        const sigHtml = forPdf ? `
+          <div class="pdf-sig-row">
+            <div>समय-सारणी प्रभारी हस्ताक्षर</div>
+            <div>प्रधानाचार्य / संस्था प्रधान हस्ताक्षर व मोहर</div>
+          </div>
+        ` : "";
+
+        return `
+          ${pdfInlineStyles}
+          <div class="${forPdf ? "" : "table-wrap"}">
+            <table class="${forPdf ? "pdf-master-table" : "tt-matrix-table"}">
+              <thead>
+                <tr>
+                  <th class="${forPdf ? "pdf-cls-col" : ""}">कक्षा / वर्ग</th>
+                  ${headerCols}
+                </tr>
+              </thead>
+              <tbody>
+                ${bodyRows}
+              </tbody>
+            </table>
+          </div>
+          ${sigHtml}
+        `;
+      };
+
+      const buildPortraitPdfTableHtml = (rows, mode) => {
+        // mode: "TEACHER" | "CLASS"
+        const isTeacherPdf = mode === "TEACHER";
+        const theadHtml = isTeacherPdf
+          ? `
+            <tr>
+              <th style="width:12%;">कालांश</th>
+              <th style="width:20%;">समय</th>
+              <th style="width:20%;">कक्षा</th>
+              <th style="width:24%;">विषय</th>
+              <th style="width:24%;">भूमिका / कमरा / दिन</th>
+            </tr>
+          `
+          : `
+            <tr>
+              <th style="width:12%;">कालांश</th>
+              <th style="width:20%;">समय</th>
+              <th style="width:24%;">विषय</th>
+              <th style="width:28%;">अध्यापक व भूमिका</th>
+              <th style="width:16%;">दिन / कमरा</th>
+            </tr>
+          `;
+
+        const tbodyHtml = rows.map((p) => {
+          const pNo = getPeriodNumber(p);
+          const timeText = getPeriodTimingText(p, pNo);
+          const clsName = classMap.get(Number(p.classId)) || `Class ${p.classId}`;
+          const mergedCls = Number(p.mergedWithClassId) > 0 ? classMap.get(Number(p.mergedWithClassId)) : "";
+          const sub1 = subjectMap.get(Number(p.subjectId)) || (Number(p.subjectId) > 0 ? `Subject #${p.subjectId}` : "-");
+          const sub2 = Number(p.secondSubjectId) > 0 ? subjectMap.get(Number(p.secondSubjectId)) : "";
+          const t1 = teacherMap.get(Number(p.teacherId)) || (Number(p.teacherId) > 0 ? `Teacher #${p.teacherId}` : "-");
+          const t2 = Number(p.secondTeacherId) > 0 ? (teacherMap.get(Number(p.secondTeacherId)) || "") : "";
+          const dayLabel = p.dayOfWeek || "सोमवार - शनिवार";
+          const roomLabel = p.roomNumber ? `Room: ${p.roomNumber}` : "";
+
+          if (isTeacherPdf) {
+            const selectedTchId = Number(tchSel.value || currentTeacherScope?.myTeacherId || 0);
+            const roleTxt = Number(p.secondTeacherId) === selectedTchId
+              ? (p.secondTeacherRole || "सह-अध्यापक")
+              : (p.primaryTeacherRole || "मुख्य अध्यापक");
+            return `
+              <tr>
+                <td style="text-align:center;font-weight:800;">कालांश ${escapeHtml(pNo || "-")}</td>
+                <td style="white-space:nowrap;text-align:center;">${escapeHtml(timeText)}</td>
+                <td>
+                  <strong>${escapeHtml(clsName)}</strong>
+                  ${mergedCls ? `<br><small style="color:#9a3412;font-weight:700;">+ ${escapeHtml(mergedCls)}</small>` : ""}
+                </td>
+                <td>
+                  <strong>${escapeHtml(sub1)}</strong>
+                  ${sub2 ? `<br><small>+ ${escapeHtml(sub2)}</small>` : ""}
+                </td>
+                <td>
+                  <div><strong>${escapeHtml(roleTxt)}</strong></div>
+                  <small style="color:#475569;">${escapeHtml(dayLabel)}${roomLabel ? ` • ${escapeHtml(roomLabel)}` : ""}</small>
+                </td>
+              </tr>
+            `;
+          }
+
+          return `
+            <tr>
+              <td style="text-align:center;font-weight:800;">कालांश ${escapeHtml(pNo || "-")}</td>
+              <td style="white-space:nowrap;text-align:center;">${escapeHtml(timeText)}</td>
+              <td>
+                <strong>${escapeHtml(sub1)}</strong>
+                ${sub2 ? `<br><small>+ ${escapeHtml(sub2)}</small>` : ""}
+                ${mergedCls ? `<br><small style="color:#9a3412;font-weight:700;">मर्ज कक्षा: ${escapeHtml(mergedCls)}</small>` : ""}
+              </td>
+              <td>
+                <div><strong>${escapeHtml(t1)}</strong>${p.primaryTeacherRole ? ` <small>(${escapeHtml(p.primaryTeacherRole)})</small>` : ""}</div>
+                ${t2 ? `<div style="font-size:11px;color:#0f766e;">+ ${escapeHtml(t2)}${p.secondTeacherRole ? ` (${escapeHtml(p.secondTeacherRole)})` : ""}</div>` : ""}
+              </td>
+              <td>
+                <div>${escapeHtml(dayLabel)}</div>
+                ${roomLabel ? `<small style="color:#475569;">${escapeHtml(roomLabel)}</small>` : ""}
+              </td>
+            </tr>
+          `;
+        }).join("");
+
+        return `
+          <style>
+            .pdf-port-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+            .pdf-port-table th, .pdf-port-table td { border: 1px solid #94a3b8; padding: 7px 8px; vertical-align: middle; }
+            .pdf-port-table thead th { background: #1e3a8a !important; color: #ffffff !important; font-weight: 800; }
+            .pdf-port-table tbody tr:nth-child(even) td { background: #f8fafc; }
+            .pdf-sig-row { display: flex; justify-content: space-between; margin-top: 28px; padding: 0 12px; font-size: 11.5px; font-weight: 700; color: #1e293b; }
+          </style>
+          <table class="pdf-port-table">
+            <thead>${theadHtml}</thead>
+            <tbody>${tbodyHtml}</tbody>
+          </table>
+          <div class="pdf-sig-row">
+            <div>${isTeacherPdf ? "अध्यापक हस्ताक्षर" : "कक्षा अध्यापक हस्ताक्षर"}</div>
+            <div>प्रधानाचार्य / संस्था प्रधान हस्ताक्षर व मोहर</div>
+          </div>
+        `;
+      };
+
+      const openMasterGridPdf = () => {
+        const dayOpt = daySel.options[daySel.selectedIndex]?.text || daySel.value;
+        const rows = getFilteredPeriodsChronological({ dayVal: daySel.value, clsId: "", tchId: "" });
+        if (rows.length === 0) {
+          showToast("मास्टर ग्रिड PDF के लिए कोई कालांश उपलब्ध नहीं है।", "error");
+          return;
+        }
+        openBrandedPrintDocument({
+          session,
+          title: "विद्यालय मास्टर समय-सारणी (Master Time Table)",
+          subtitle: activeTimingLabel || "संपूर्ण विद्यालय कक्षावार कालांश तालिका",
+          metaItems: [
+            `दिन: ${dayOpt}`,
+            `कुल कक्षाएं: ${allClassesList.length}`,
+            `कुल कालांश प्रविष्टियाँ: ${rows.length}`
+          ],
+          bodyHtml: buildMasterMatrixHtml(rows, true),
+          landscape: true,
+          activityLabel: `Master TimeTable PDF | ${dayOpt}`
+        });
+      };
+
+      if (printMasterBtn) {
+        printMasterBtn.addEventListener("click", openMasterGridPdf);
+      }
+
+      document.getElementById("printBtn").addEventListener("click", () => {
+        const dayOpt = daySel.options[daySel.selectedIndex]?.text || daySel.value;
+        const clsId = clsSel.value;
+        const tchId = tchSel.value;
+        const clsLabel = clsSel.options[clsSel.selectedIndex]?.text || "सभी कक्षाएं";
+        const tchLabel = tchSel.options[tchSel.selectedIndex]?.text || "सभी अध्यापक";
+        const filtered = getFilteredPeriodsChronological();
+
+        if (filtered.length === 0) {
+          showToast("प्रिंट / PDF के लिए कोई कालांश उपलब्ध नहीं है।", "error");
+          return;
+        }
+
+        // 1. Single Teacher Selected (or TEACHER login) -> Portrait Teacher-Wise PDF (Android parity)
+        if (tchId) {
+          const tchObj = teacherObjMap.get(Number(tchId));
+          const tchSubject = tchObj?.subject ? `विषय: ${tchObj.subject}` : null;
+          const meta = [
+            `अध्यापक: ${tchObj?.fullName || tchLabel}`,
+            ...(tchSubject ? [tchSubject] : []),
+            `दिन: ${dayOpt}`,
+            ...(clsId ? [`कक्षा: ${clsLabel}`] : []),
+            `कुल कालांश: ${filtered.length}`
+          ];
+          openBrandedPrintDocument({
+            session,
+            title: "अध्यापक कालांश समय-सारणी (Teacher Time Table)",
+            subtitle: activeTimingLabel || "व्यक्तिगत कालांश विवरण (प्रथम से अंतिम कालांश)",
+            metaItems: meta,
+            bodyHtml: buildPortraitPdfTableHtml(filtered, "TEACHER"),
+            landscape: false,
+            activityLabel: `Teacher TimeTable PDF | ${tchObj?.fullName || tchLabel}`
+          });
+          return;
+        }
+
+        // 2. Single Class Selected (with All Teachers) -> Portrait Class-Wise PDF
+        if (clsId) {
+          openBrandedPrintDocument({
+            session,
+            title: `कक्षा समय-सारणी — ${clsLabel}`,
+            subtitle: activeTimingLabel || "कक्षावार कालांश तालिका (प्रथम से अंतिम कालांश)",
+            metaItems: [
+              `कक्षा: ${clsLabel}`,
+              `दिन: ${dayOpt}`,
+              `कुल कालांश: ${filtered.length}`
+            ],
+            bodyHtml: buildPortraitPdfTableHtml(filtered, "CLASS"),
+            landscape: false,
+            activityLabel: `Class TimeTable PDF | ${clsLabel}`
+          });
+          return;
+        }
+
+        // 3. Whole School (All Classes & All Teachers) -> Landscape A4 Master Matrix PDF (Android parity)
+        openMasterGridPdf();
+      });
+
+      const btnViewList = document.getElementById("btnViewList");
+      const btnViewMatrix = document.getElementById("btnViewMatrix");
+      const updateViewModeButtons = () => {
+        if (!btnViewList || !btnViewMatrix) return;
+        btnViewList.className = `btn btn-sm ${currentViewMode === "LIST" ? "btn-primary" : "btn-outline"}`;
+        btnViewMatrix.className = `btn btn-sm ${currentViewMode === "MATRIX" ? "btn-primary" : "btn-outline"}`;
+      };
+      btnViewList?.addEventListener("click", () => {
+        currentViewMode = "LIST";
+        updateViewModeButtons();
+        renderPeriods();
+      });
+      btnViewMatrix?.addEventListener("click", () => {
+        currentViewMode = "MATRIX";
+        updateViewModeButtons();
+        renderPeriods();
+      });
+
+      const renderPeriods = () => {
+        const clsId = clsSel.value;
+        const tchId = tchSel.value;
+        const filtered = getFilteredPeriodsChronological();
         const mount = document.getElementById("periodsMount");
+        const viewModeBar = document.getElementById("viewModeBar");
+        const timingSummary = document.getElementById("timingSummaryLabel");
+        const toggleWrap = document.getElementById("viewModeToggleWrap");
+
+        if (viewModeBar) {
+          viewModeBar.style.display = "flex";
+          const parts = [];
+          if (activeTimingLabel) parts.push(`⏱️ ${activeTimingLabel}`);
+          parts.push(`कुल ${filtered.length} कालांश (क्रमानुसार)`);
+          timingSummary.textContent = parts.join(" • ");
+          if (toggleWrap) {
+            toggleWrap.style.display = (!clsId && !tchId && isStandardUser) ? "flex" : "none";
+          }
+        }
+
         if (filtered.length === 0) {
           mount.innerHTML = `<div class="empty-state">चुने गए दिन / फ़िल्टर के लिए कोई कालांश नहीं मिला।</div>`;
           return;
         }
 
-        const profileBanner = activeTimingLabel
-          ? `<div style="font-size:12px;color:var(--primary-dark);font-weight:700;margin-bottom:8px;">⏱️ सक्रिय विद्यालय समय: ${escapeHtml(activeTimingLabel)} • कुल ${filtered.length} कालांश</div>`
-          : "";
+        if (currentViewMode === "MATRIX" && !clsId && !tchId && isStandardUser) {
+          mount.innerHTML = buildMasterMatrixHtml(filtered, false);
+          return;
+        }
 
         mount.innerHTML = `
-          ${profileBanner}
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>कक्षा</th>
                   <th>कालांश</th>
                   <th>समय</th>
+                  <th>कक्षा</th>
                   <th>विषय</th>
                   <th>अध्यापक व भूमिका</th>
                   <th>दिन / कमरा</th>
@@ -204,24 +636,22 @@
               </thead>
               <tbody>
                 ${filtered.map((p) => {
+                  const pNo = getPeriodNumber(p);
                   const clsName = classMap.get(Number(p.classId)) || `Class ${p.classId}`;
                   const mergedCls = Number(p.mergedWithClassId) > 0 ? classMap.get(Number(p.mergedWithClassId)) : "";
                   const sub1 = subjectMap.get(Number(p.subjectId)) || (Number(p.subjectId) > 0 ? `Subject #${p.subjectId}` : "-");
                   const sub2 = Number(p.secondSubjectId) > 0 ? subjectMap.get(Number(p.secondSubjectId)) : "";
                   const t1 = teacherMap.get(Number(p.teacherId)) || (Number(p.teacherId) > 0 ? `Teacher #${p.teacherId}` : "-");
                   const t2 = Number(p.secondTeacherId) > 0 ? (teacherMap.get(Number(p.secondTeacherId)) || `Teacher #${p.secondTeacherId}`) : "";
-                  const slotTiming = timingByPeriodNo.get(Number(p.periodNumber || 0));
-                  const startT = String(p.startTime || slotTiming?.startTime || "").trim();
-                  const endT = String(p.endTime || slotTiming?.endTime || "").trim();
-                  const timeText = startT ? (endT ? `${startT} - ${endT}` : startT) : "-";
+                  const timeText = getPeriodTimingText(p, pNo);
                   return `
                     <tr>
+                      <td><span class="tt-period-pill">कालांश ${escapeHtml(pNo || "-")}</span></td>
+                      <td style="white-space:nowrap;font-weight:700;color:var(--text);">${escapeHtml(timeText)}</td>
                       <td>
                         <strong>${escapeHtml(clsName)}</strong>
                         ${mergedCls ? `<br><span class="badge badge-warn">+ ${escapeHtml(mergedCls)}</span>` : ""}
                       </td>
-                      <td><span class="badge badge-primary">P-${escapeHtml(p.periodNumber || "-")}</span></td>
-                      <td style="white-space:nowrap;">${escapeHtml(timeText)}</td>
                       <td>
                         <strong>${escapeHtml(sub1)}</strong>
                         ${sub2 ? `<br><small style="color:var(--text-muted);">+ ${escapeHtml(sub2)}</small>` : ""}
@@ -241,8 +671,8 @@
       };
 
       daySel.addEventListener("change", renderPeriods);
-      document.getElementById("classFilter").addEventListener("change", renderPeriods);
-      document.getElementById("teacherFilter").addEventListener("change", renderPeriods);
+      clsSel.addEventListener("change", renderPeriods);
+      tchSel.addEventListener("change", renderPeriods);
 
       const loadPeriods = async (force = false) => {
         try {
@@ -257,7 +687,9 @@
 
           timingByPeriodNo = parseSchoolTimingSlots(schoolTiming);
           const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+          currentTeacherScope = scope;
           const sortedClasses = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          allClassesList = sortedClasses;
           classesList = scope.isTeacher
             ? sortedClasses.filter((c) => scope.assignedClassIds.has(Number(c.id)))
             : sortedClasses;
@@ -270,22 +702,30 @@
           classMap = new Map(sortedClasses.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
           classOrderMap = new Map(sortedClasses.map((c, idx) => [Number(c.id), idx]));
           teacherMap = new Map(teachersList.map((t) => [Number(t.id), t.fullName || `Teacher #${t.id}`]));
+          teacherObjMap = new Map(teachersList.map((t) => [Number(t.id), t]));
           subjectMap = new Map(subjectsList.map((s) => [Number(s.id), s.subjectName || `Sub ${s.id}`]));
 
-          const clsSel = document.getElementById("classFilter");
+          const prevCls = clsSel.value;
           clsSel.innerHTML = `<option value="">${scope.isTeacher ? "मेरी सभी आवंटित कक्षाएं" : "सभी कक्षाएं"}</option>` + classesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
+          if (prevCls && classesList.some((c) => String(c.id) === String(prevCls))) {
+            clsSel.value = prevCls;
+          }
 
-          const tchSel = document.getElementById("teacherFilter");
           if (scope.isTeacher) {
             const myLabel = scope.myTeacher?.fullName || session.displayName || `Teacher #${scope.myTeacherId}`;
             tchSel.innerHTML = `<option value="${scope.myTeacherId}">${escapeHtml(myLabel)} (स्वयं)</option>`;
             tchSel.value = String(scope.myTeacherId);
             tchSel.disabled = true;
           } else {
+            const prevTch = tchSel.value;
             tchSel.innerHTML = `<option value="">सभी अध्यापक</option>` + teachersList.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || `Teacher #${t.id}`)}</option>`).join("");
+            if (prevTch && teachersList.some((t) => String(t.id) === String(prevTch))) {
+              tchSel.value = prevTch;
+            }
             tchSel.disabled = false;
           }
 
+          updateViewModeButtons();
           renderPeriods();
         } catch (err) {
           document.getElementById("periodsMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
