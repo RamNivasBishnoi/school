@@ -144,7 +144,7 @@
           <div id="recCandidatesMount" style="margin-top:12px;display:none;"></div>
         </div>
 
-        <!-- Step B: Multi-Layer Verify & Reset -->
+        <!-- Step B: Multi-Layer Identity Verification ONLY -->
         <form id="recVerifyForm" style="display:none;flex-direction:column;gap:10px;">
           <div id="recAccountSummary" class="alert-box alert-info" style="margin:0;font-size:12.5px;"></div>
 
@@ -156,6 +156,17 @@
           <!-- Dynamic Role-Specific Fields -->
           <div id="recRoleFieldsMount" style="display:flex;flex-direction:column;gap:10px;"></div>
 
+          <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px;">
+            <button type="button" class="btn btn-outline btn-sm" id="recBackToFindBtn" style="min-height:42px;">← खाता बदलें</button>
+            <button type="submit" class="btn btn-primary btn-sm" id="recVerifyOnlyBtn" style="min-height:42px;">🔍 पहचान सत्यापित करें</button>
+          </div>
+        </form>
+
+        <!-- Step C: Set New Password (Shown ONLY after identity is verified) -->
+        <form id="recSetPasswordForm" style="display:none;flex-direction:column;gap:10px;">
+          <div id="recVerifiedBanner" class="alert-box alert-success" style="margin:0;font-size:12.5px;">
+            ✅ <strong>पहचान सत्यापित हो गई!</strong> अब नीचे अपना नया पासवर्ड सेट करें।
+          </div>
           <div class="vt-policy-box" id="recPolicyHint" style="font-size:11.5px;"></div>
           <div class="form-group">
             <label for="recNewPass">नया पासवर्ड *</label>
@@ -172,8 +183,8 @@
             </div>
           </div>
           <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px;">
-            <button type="button" class="btn btn-outline btn-sm" id="recBackToFindBtn" style="min-height:40px;">← खाता बदलें</button>
-            <button type="submit" class="btn btn-accent btn-sm" id="recResetSubmitBtn" style="min-height:40px;">✅ सत्यापित करें व पासवर्ड रीसेट करें</button>
+            <button type="button" class="btn btn-outline btn-sm" id="recBackToVerifyBtn" style="min-height:42px;">← सत्यापन पर वापस</button>
+            <button type="submit" class="btn btn-accent btn-sm" id="recResetSubmitBtn" style="min-height:42px;">🔑 नया पासवर्ड सेव करें</button>
           </div>
         </form>
       </div>
@@ -192,7 +203,8 @@
       authenticateSchoolUser,
       findPasswordRecoveryCandidates,
       loadPasswordRecoveryContext,
-      verifyAndResetWebPassword,
+      verifyPasswordRecoveryIdentity,
+      completePasswordRecoveryReset,
       PASSWORD_RULES_HINT_HI,
       getWebSession,
       getHomeUrlForRole,
@@ -451,12 +463,14 @@
     const recOkBox = document.getElementById("recOkBox");
     const recStepFind = document.getElementById("recStepFind");
     const recVerifyForm = document.getElementById("recVerifyForm");
+    const recSetPasswordForm = document.getElementById("recSetPasswordForm");
     const recCandidatesMount = document.getElementById("recCandidatesMount");
     const recRoleFieldsMount = document.getElementById("recRoleFieldsMount");
     document.getElementById("recPolicyHint").textContent = PASSWORD_RULES_HINT_HI;
 
     let activeRecCandidate = null;
     let activeRecContext = null;
+    let isRecIdentityVerified = false;
 
     const showRecErr = (msg) => {
       recOkBox.style.display = "none";
@@ -472,11 +486,14 @@
       clearRecAlerts();
       activeRecCandidate = null;
       activeRecContext = null;
+      isRecIdentityVerified = false;
       recStepFind.style.display = "block";
       recVerifyForm.style.display = "none";
+      recSetPasswordForm.style.display = "none";
       recCandidatesMount.style.display = "none";
       recCandidatesMount.innerHTML = "";
       recVerifyForm.reset();
+      recSetPasswordForm.reset();
       document.getElementById("recUserInput").value = prefillUser || document.getElementById("vtUsername").value.trim() || "";
       recModal.classList.add("open");
     }
@@ -486,15 +503,25 @@
     document.getElementById("openSchoolRecoveryBtn").addEventListener("click", () => openRecoveryModal());
     document.getElementById("recBackToFindBtn").addEventListener("click", () => {
       clearRecAlerts();
+      isRecIdentityVerified = false;
       recVerifyForm.style.display = "none";
+      recSetPasswordForm.style.display = "none";
       recStepFind.style.display = "block";
+    });
+    document.getElementById("recBackToVerifyBtn").addEventListener("click", () => {
+      clearRecAlerts();
+      isRecIdentityVerified = false;
+      recSetPasswordForm.style.display = "none";
+      recVerifyForm.style.display = "flex";
     });
 
     async function selectRecoveryCandidate(cand) {
       clearRecAlerts();
       activeRecCandidate = cand;
       activeRecContext = null;
+      isRecIdentityVerified = false;
       recStepFind.style.display = "none";
+      recSetPasswordForm.style.display = "none";
       recVerifyForm.style.display = "flex";
       document.getElementById("recAccountSummary").innerHTML = `
         <strong>👤 ${escapeHtml(cand.displayName)}</strong> (${escapeHtml(cand.roleLabel)})<br>
@@ -632,14 +659,12 @@
         showRecErr("कृपया पहले अपना खाता खोजें।");
         return;
       }
-      const btn = document.getElementById("recResetSubmitBtn");
+      const btn = document.getElementById("recVerifyOnlyBtn");
       btn.disabled = true;
       btn.textContent = "⏳ सत्यापन हो रहा है...";
       try {
         const payload = {
           securityAnswer: document.getElementById("recSecAnswer").value.trim(),
-          newPassword: document.getElementById("recNewPass").value.trim(),
-          confirmPassword: document.getElementById("recConfirmPass").value.trim(),
           schoolCodeInput: document.getElementById("recSchoolCodeIn")?.value?.trim() || "",
           schoolDetailInput: document.getElementById("recSchoolDetailIn")?.value?.trim() || "",
           classTeacherClassId: document.getElementById("recCtClsIn")?.value ?? -1,
@@ -651,16 +676,53 @@
           childNameInput: document.getElementById("recChildNameIn")?.value?.trim() || "",
           childClassIdInput: document.getElementById("recChildClsIn")?.value || 0
         };
-        const res = await verifyAndResetWebPassword(activeRecCandidate, activeRecContext, payload);
+        await verifyPasswordRecoveryIdentity(activeRecCandidate, activeRecContext, payload);
+        isRecIdentityVerified = true;
+        recVerifyForm.style.display = "none";
+        recSetPasswordForm.reset();
+        document.getElementById("recVerifiedBanner").innerHTML = `
+          ✅ <strong>${escapeHtml(activeRecCandidate.displayName)}</strong> की पहचान सफलतापूर्वक सत्यापित हो गई!<br>
+          अब नीचे अपना नया पासवर्ड सेट करें।
+        `;
+        recSetPasswordForm.style.display = "flex";
+        document.getElementById("recNewPass")?.focus();
+      } catch (err) {
+        isRecIdentityVerified = false;
+        showRecErr(err?.message || "पहचान सत्यापित नहीं हो सकी।");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔍 पहचान सत्यापित करें";
+      }
+    });
+
+    recSetPasswordForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearRecAlerts();
+      if (!activeRecCandidate || !activeRecContext || !isRecIdentityVerified) {
+        showRecErr("कृपया पहले पहचान सत्यापित करें।");
+        recSetPasswordForm.style.display = "none";
+        recVerifyForm.style.display = "flex";
+        return;
+      }
+      const btn = document.getElementById("recResetSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ पासवर्ड सेव हो रहा है...";
+      try {
+        const res = await completePasswordRecoveryReset(
+          activeRecCandidate,
+          activeRecContext,
+          document.getElementById("recNewPass").value.trim(),
+          document.getElementById("recConfirmPass").value.trim()
+        );
         document.getElementById("vtUsername").value = res.username || activeRecCandidate.username;
         document.getElementById("vtPassword").value = "";
         closeRecoveryModal();
-        showStatus(`✅ <strong>${escapeHtml(res.displayName)}</strong> का पासवर्ड सफलतापूर्वक रीसेट हो गया! अब अपने नए पासवर्ड से लॉगिन करें।`, "success");
+        showStatus(`✅ <strong>${escapeHtml(res.displayName)}</strong> का पासवर्ड सफलतापूर्वक बदल गया! अब अपने नए पासवर्ड से लॉगिन करें।`, "success");
       } catch (err) {
-        showRecErr(err?.message || "पासवर्ड रीसेट करने में त्रुटि आई।");
+        showRecErr(err?.message || "पासवर्ड बदलने में त्रुटि आई।");
       } finally {
         btn.disabled = false;
-        btn.textContent = "✅ सत्यापित करें व पासवर्ड रीसेट करें";
+        btn.textContent = "🔑 नया पासवर्ड सेव करें";
       }
     });
   </script>
