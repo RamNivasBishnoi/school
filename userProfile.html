@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>मेरी प्रोफ़ाइल व पासवर्ड — VidyaTrack Web</title>
+  <style>
+    .profile-hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      padding: 14px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+      border: 1.5px solid #bfdbfe;
+      margin-bottom: 14px;
+    }
+    .profile-avatar {
+      width: 68px;
+      height: 68px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid #1a4d8f;
+      background: #ffffff;
+      color: #1e3a8a;
+      font-weight: 800;
+      font-size: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .profile-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-bottom: 9px;
+      margin-bottom: 12px;
+      border-bottom: 1.5px solid var(--border);
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #123666;
+    }
+  </style>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div class="profile-hero">
+        <div class="profile-avatar" id="heroAvatar">U</div>
+        <div style="flex:1 1 220px;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong id="heroDisplayName" style="font-size:17px;color:#0f172a;">लोड हो रहा है...</strong>
+            <span class="badge badge-primary" id="heroRoleBadge">-</span>
+          </div>
+          <div id="heroMeta" style="font-size:12.5px;color:#475569;margin-top:4px;line-height:1.45;"></div>
+          <div id="teacherProfileShortcutWrap" style="margin-top:10px;display:none;">
+            <a href="./teacherEdit.html?self=1" class="btn btn-primary btn-sm" style="min-height:40px;">
+              👩‍🏫 पूर्ण अध्यापक प्रोफ़ाइल व 10वीं/12वीं बोर्ड वेरिफिकेशन एडिट करें →
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 1: USER ACCOUNT PROFILE & SECURITY QUESTION -->
+      <div class="sec-head">
+        <h2>👤 यूज़र खाता प्रोफ़ाइल व सुरक्षा प्रश्न</h2>
+        <span class="badge badge-success">Encrypted Cloud Sync</span>
+      </div>
+      <div id="profileLoadBox" class="loader-wrap">खाता विवरण लोड हो रहा है...</div>
+      <form id="userProfileForm" style="display:none;">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="upUsername">यूज़रनेम (Username — अपरिवर्तनीय)</label>
+            <input type="text" id="upUsername" disabled style="background:#f1f5f9;color:#475569;cursor:not-allowed;" />
+          </div>
+          <div class="form-group">
+            <label for="upDisplayName">प्रदर्शित नाम (Display Name) *</label>
+            <input type="text" id="upDisplayName" required placeholder="अपना नाम दर्ज करें" />
+          </div>
+          <div class="form-group">
+            <label for="upMobile">रजिस्टर्ड मोबाइल नंबर (10 अंक)</label>
+            <input type="tel" id="upMobile" placeholder="10 अंकों का मोबाइल नंबर" />
+          </div>
+          <div class="form-group">
+            <label for="upSecQuestionPreset">पासवर्ड रिकवरी सुरक्षा प्रश्न चुनें</label>
+            <select id="upSecQuestionPreset"></select>
+          </div>
+          <div class="form-group" id="customQuestionWrap" style="display:none;grid-column:1 / -1;">
+            <label for="upSecQuestionCustom">अपना कस्टम सुरक्षा प्रश्न लिखें *</label>
+            <input type="text" id="upSecQuestionCustom" placeholder="उदा. आपके पहले स्कूल का नाम क्या है?" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="upSecAnswer">सुरक्षा प्रश्न का उत्तर (पासवर्ड भूलने पर रिकवरी हेतु) *</label>
+            <div class="vt-pw-wrap">
+              <input type="password" id="upSecAnswer" autocomplete="off" placeholder="सुरक्षा प्रश्न का उत्तर दर्ज करें" />
+              <button type="button" class="vt-pw-eye" data-pw-target="upSecAnswer" aria-label="उत्तर दिखाएं/छुपाएं">👁️</button>
+            </div>
+            <small style="color:var(--text-muted);font-size:11.5px;">यदि आप उत्तर बदलना नहीं चाहते तो पुराना उत्तर वैसे ही रहने दें।</small>
+          </div>
+        </div>
+        <div id="upErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
+        <div id="upOkBox" class="alert-box alert-success" style="display:none;margin-top:10px;"></div>
+        <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-primary btn-sm" id="saveProfileBtn" style="min-height:44px;min-width:170px;">💾 प्रोफ़ाइल व सुरक्षा प्रश्न सेव करें</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- CARD 2: CHANGE PASSWORD -->
+    <section class="card">
+      <div class="sec-head">
+        <h2>🔐 पासवर्ड अपडेट करें (Change Password)</h2>
+      </div>
+      <div class="vt-policy-box" id="pwRulesHintBox" style="margin-bottom:12px;"></div>
+      <form id="changePasswordForm">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="cpCurrent">वर्तमान पासवर्ड *</label>
+            <div class="vt-pw-wrap">
+              <input type="password" id="cpCurrent" required autocomplete="current-password" placeholder="वर्तमान पासवर्ड दर्ज करें" />
+              <button type="button" class="vt-pw-eye" data-pw-target="cpCurrent" aria-label="वर्तमान पासवर्ड दिखाएं/छुपाएं">👁️</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="cpNew">नया पासवर्ड *</label>
+            <div class="vt-pw-wrap">
+              <input type="password" id="cpNew" required autocomplete="new-password" placeholder="नया पासवर्ड दर्ज करें" />
+              <button type="button" class="vt-pw-eye" data-pw-target="cpNew" aria-label="नया पासवर्ड दिखाएं/छुपाएं">👁️</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="cpConfirm">नया पासवर्ड पुनः दर्ज करें *</label>
+            <div class="vt-pw-wrap">
+              <input type="password" id="cpConfirm" required autocomplete="new-password" placeholder="नया पासवर्ड दोबारा लिखें" />
+              <button type="button" class="vt-pw-eye" data-pw-target="cpConfirm" aria-label="पुष्टि पासवर्ड दिखाएं/छुपाएं">👁️</button>
+            </div>
+          </div>
+        </div>
+        <div id="cpErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
+        <div id="cpOkBox" class="alert-box alert-success" style="display:none;margin-top:10px;"></div>
+        <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-accent btn-sm" id="savePwBtn" style="min-height:44px;min-width:170px;">🔑 नया पासवर्ड अपडेट करें</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- CARD 3: PASSWORD RECOVERY -->
+    <section class="card">
+      <div class="sec-head">
+        <h2>🛡️ पासवर्ड रिकवरी (Forgot Password)</h2>
+      </div>
+      <p style="margin:0 0 12px 0;font-size:13px;color:var(--text-muted);line-height:1.5;">
+        यदि आप अपना वर्तमान पासवर्ड भूल गए हैं, तो ऊपर सेव किए गए <strong>सुरक्षा प्रश्न</strong> और भूमिका-आधारित सत्यापन (विद्यालय विवरण / कक्षाध्यापक व कालांश / विद्यार्थी विवरण) द्वारा बिना कार्यालय की सहायता के अपना पासवर्ड रीसेट कर सकते हैं।
+      </p>
+      <button type="button" class="btn btn-outline btn-sm" id="openRecoveryFlowBtn" style="min-height:42px;">
+        🔑 पासवर्ड भूल गए? रिकवरी विज़ार्ड खोलें →
+      </button>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      loadCurrentWebUserRecord,
+      saveCurrentWebUserProfile,
+      updateWebUserPassword,
+      validateNewPassword,
+      attachPasswordEyeToggles,
+      fetchTeacherPhotosMap,
+      resolveEntityPhotoSrc,
+      logoutSchoolUserOnly,
+      getDisplayRoleLabel,
+      SECURITY_QUESTIONS_PRESET,
+      PASSWORD_RULES_HINT_HI,
+      showToast,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
+    if (session) {
+      initAppShell(session, "userProfile", "मेरी प्रोफ़ाइल व पासवर्ड");
+      document.getElementById("pwRulesHintBox").textContent = PASSWORD_RULES_HINT_HI;
+      attachPasswordEyeToggles(document);
+
+      const updateHero = (name, photoSrc = "") => {
+        const display = name || session.displayName || session.username;
+        document.getElementById("heroDisplayName").textContent = display;
+        document.getElementById("heroRoleBadge").textContent = session.isAdminModeOn
+          ? "Admin Mode (Teacher)"
+          : getDisplayRoleLabel(session.role);
+        document.getElementById("heroMeta").innerHTML = `
+          यूज़रनेम: <strong>${escapeHtml(session.username)}</strong> • विद्यालय: <strong>${escapeHtml(session.schoolName)}</strong> (कोड: ${escapeHtml(session.schoolCodeNumber || "-")})<br>
+          ईमेल: ${escapeHtml(session.firebaseEmail || "-")} • सत्र: ${escapeHtml(session.activeSessionName || "-")}
+        `;
+        const av = document.getElementById("heroAvatar");
+        const init = String(display || "U").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "U";
+        if (photoSrc) {
+          av.innerHTML = `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(display)}" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(init)}';" />`;
+        } else {
+          av.textContent = init;
+        }
+      };
+
+      if (session.baseRole === "TEACHER" || Number(session.teacherId || 0) > 0) {
+        document.getElementById("teacherProfileShortcutWrap").style.display = "";
+      }
+
+      // Populate Security Question Dropdown
+      const qSel = document.getElementById("upSecQuestionPreset");
+      qSel.innerHTML =
+        SECURITY_QUESTIONS_PRESET.map((q) => `<option value="${escapeHtml(q)}">${escapeHtml(q)}</option>`).join("") +
+        `<option value="__CUSTOM__">✏️ अन्य कस्टम प्रश्न लिखें...</option>`;
+      const toggleCustomQ = () => {
+        document.getElementById("customQuestionWrap").style.display = qSel.value === "__CUSTOM__" ? "" : "none";
+      };
+      qSel.addEventListener("change", toggleCustomQ);
+
+      let loadedUserRec = null;
+
+      try {
+        const [userFound, tchPhotos] = await Promise.all([
+          loadCurrentWebUserRecord(session),
+          Number(session.teacherId || 0) > 0 ? fetchTeacherPhotosMap(session).catch(() => new Map()) : Promise.resolve(new Map())
+        ]);
+        loadedUserRec = userFound.record;
+        const photoSrc = Number(session.teacherId || 0) > 0
+          ? resolveEntityPhotoSrc({ id: Number(session.teacherId) }, tchPhotos)
+          : "";
+        updateHero(loadedUserRec.teacherName || session.displayName, photoSrc);
+
+        document.getElementById("upUsername").value = loadedUserRec.username || session.username;
+        document.getElementById("upDisplayName").value = loadedUserRec.teacherName || session.displayName || "";
+        document.getElementById("upMobile").value = loadedUserRec.mobileNumber || session.userProfileMobile || "";
+
+        const curQ = String(loadedUserRec.securityQuestion || "").trim() || SECURITY_QUESTIONS_PRESET[0];
+        if (SECURITY_QUESTIONS_PRESET.includes(curQ)) {
+          qSel.value = curQ;
+        } else {
+          qSel.value = "__CUSTOM__";
+          document.getElementById("upSecQuestionCustom").value = curQ;
+        }
+        toggleCustomQ();
+        document.getElementById("upSecAnswer").value = loadedUserRec.securityAnswer || "";
+
+        document.getElementById("profileLoadBox").style.display = "none";
+        document.getElementById("userProfileForm").style.display = "block";
+      } catch (err) {
+        updateHero(session.displayName);
+        document.getElementById("profileLoadBox").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err?.message || "खाता विवरण लोड नहीं हो सका।")}</div>`;
+      }
+
+      // Save User Profile
+      document.getElementById("userProfileForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById("upErrBox");
+        const okEl = document.getElementById("upOkBox");
+        errEl.style.display = "none";
+        okEl.style.display = "none";
+
+        const displayName = document.getElementById("upDisplayName").value.trim();
+        const mobileNumber = document.getElementById("upMobile").value.trim();
+        const secQ = qSel.value === "__CUSTOM__"
+          ? document.getElementById("upSecQuestionCustom").value.trim()
+          : qSel.value;
+        const secA = document.getElementById("upSecAnswer").value.trim();
+
+        if (!displayName) {
+          errEl.textContent = "कृपया प्रदर्शित नाम (Display Name) दर्ज करें।";
+          errEl.style.display = "block";
+          return;
+        }
+        if (!secQ) {
+          errEl.textContent = "कृपया सुरक्षा प्रश्न चुनें या लिखें।";
+          errEl.style.display = "block";
+          return;
+        }
+
+        const btn = document.getElementById("saveProfileBtn");
+        btn.disabled = true;
+        btn.textContent = "⏳ सहेजा जा रहा है...";
+        try {
+          const { record } = await saveCurrentWebUserProfile(session, {
+            displayName,
+            mobileNumber,
+            securityQuestion: secQ,
+            securityAnswer: secA
+          });
+          loadedUserRec = record;
+          document.getElementById("heroDisplayName").textContent = record.teacherName || session.displayName;
+          okEl.textContent = "यूज़र प्रोफ़ाइल व पासवर्ड रिकवरी सुरक्षा प्रश्न सफलतापूर्वक सहेजे गए ✓";
+          okEl.style.display = "block";
+          showToast("प्रोफ़ाइल अपडेट हो गई ✓");
+        } catch (err) {
+          errEl.textContent = err?.message || "प्रोफ़ाइल सहेजने में त्रुटि आई।";
+          errEl.style.display = "block";
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "💾 प्रोफ़ाइल व सुरक्षा प्रश्न सेव करें";
+        }
+      });
+
+      // Change Password
+      document.getElementById("changePasswordForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById("cpErrBox");
+        const okEl = document.getElementById("cpOkBox");
+        errEl.style.display = "none";
+        okEl.style.display = "none";
+
+        const curPw = document.getElementById("cpCurrent").value.trim();
+        const newPw = document.getElementById("cpNew").value.trim();
+        const confPw = document.getElementById("cpConfirm").value.trim();
+
+        if (newPw !== confPw) {
+          errEl.textContent = "नया पासवर्ड और पुष्टि पासवर्ड आपस में मेल नहीं खाते!";
+          errEl.style.display = "block";
+          return;
+        }
+        const localErr = validateNewPassword(newPw, curPw, loadedUserRec?.previousPassword || session.previousPassword || "");
+        if (localErr) {
+          errEl.textContent = localErr;
+          errEl.style.display = "block";
+          return;
+        }
+
+        const btn = document.getElementById("savePwBtn");
+        btn.disabled = true;
+        btn.textContent = "⏳ अपडेट हो रहा है...";
+        try {
+          await updateWebUserPassword(session, curPw, newPw);
+          document.getElementById("changePasswordForm").reset();
+          okEl.textContent = "आपका नया पासवर्ड सफलतापूर्वक अपडेट हो गया है ✓ (Android App व Web दोनों में तुरंत लागू)";
+          okEl.style.display = "block";
+          showToast("पासवर्ड सफलतापूर्वक बदल गया ✓");
+        } catch (err) {
+          errEl.textContent = err?.message || "पासवर्ड बदलने में त्रुटि आई।";
+          errEl.style.display = "block";
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "🔑 नया पासवर्ड अपडेट करें";
+        }
+      });
+
+      // Open Recovery Flow
+      document.getElementById("openRecoveryFlowBtn").addEventListener("click", async () => {
+        try {
+          localStorage.setItem("vt_open_recovery_on_login", session.username || "");
+        } catch (_) {}
+        await logoutSchoolUserOnly();
+      });
+    }
+  </script>
+</body>
+</html>
