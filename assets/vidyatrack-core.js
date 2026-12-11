@@ -32,7 +32,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.1";
+export const WEB_PORTAL_VERSION = "2.2";
 
 const SESSION_KEY = "vt_web_session_v1";
 const REMEMBER_LOGIN_KEY = "vt_web_remember_login_v1";
@@ -2720,6 +2720,9 @@ export function getNotifCategoryMeta(cat) {
     case "ATTENDANCE": return { label: "आज की हाजिरी", icon: "✅", href: "./attendance.html", badge: "badge-danger" };
     case "EXAM_MARKS": return { label: "परीक्षा अंक", icon: "📝", href: "./exams.html", badge: "badge-warn" };
     case "HOMEWORK": return { label: "गृहकार्य जांच", icon: "📚", href: "./homework.html", badge: "badge-primary" };
+    case "SALARY_SLIP":
+    case "SALARY": return { label: "सैलरी स्लिप", icon: "💰", href: "./teacherPortal.html", badge: "badge-success" };
+    case "FEE_RECEIPT": return { label: "फीस रसीद", icon: "🧾", href: "./parentsPortal.html", badge: "badge-success" };
     default: return { label: "विशेष सूचना", icon: "📢", href: "./teacherPortal.html", badge: "badge-success" };
   }
 }
@@ -2992,6 +2995,711 @@ export function startTeacherLiveNotificationWatcher(session) {
   };
   setTimeout(checkNow, 900);
   setInterval(checkNow, 20000);
+}
+
+// =====================================================================
+// Parent Live Notifications (Fee Receipt Issued -> Concerned Parents)
+// Exact Android ParentLiveNotificationManager.kt RTDB Parity
+// =====================================================================
+function normalizeMobile10Core(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+export async function fetchParentLiveNotifications(session, forceRefresh = false) {
+  if (!session) return [];
+  const raw = await fetchSchoolEntity(session, "parent_live_notifications", forceRefresh).catch(() => []);
+  const arr = Array.isArray(raw) ? raw : normalizeFirebaseCollection(raw);
+  return arr
+    .filter((item) => item && typeof item === "object" && (item.id || item._fbKey) && (item.message || item.title))
+    .map((item) => {
+      const createdAtMs = Number(item.createdAtMs || 0) || Date.now();
+      const expiryMinutes = Math.max(0, Number(item.expiryMinutes || 0));
+      const expiresAtMs = Number(item.expiresAtMs || 0) || (expiryMinutes > 0 ? createdAtMs + expiryMinutes * 60000 : 0);
+      const mobiles = Array.isArray(item.parentMobiles)
+        ? item.parentMobiles.map((m) => normalizeMobile10Core(m)).filter(Boolean)
+        : [];
+      return {
+        ...item,
+        id: String(item.id || item._fbKey),
+        title: String(item.title || "अभिभावक सूचना").trim(),
+        message: String(item.message || item.title || "").trim(),
+        category: String(item.category || "FEE_RECEIPT").trim(),
+        studentId: Number(item.studentId || 0),
+        studentName: String(item.studentName || "").trim(),
+        classId: Number(item.classId || 0),
+        className: String(item.className || "").trim(),
+        parentMobiles: mobiles,
+        receiptNo: String(item.receiptNo || "").trim(),
+        amountPaid: Number(item.amountPaid || 0),
+        paymentDate: String(item.paymentDate || "").trim(),
+        paymentMode: String(item.paymentMode || "").trim(),
+        alertMode: String(item.alertMode || "RING_AND_VIBRATE").trim(),
+        senderName: String(item.senderName || "").trim(),
+        senderRole: String(item.senderRole || "STANDARD_USER").trim(),
+        createdAtMs,
+        createdAtDisplay: String(item.createdAtDisplay || formatNotifDateTime(createdAtMs)).trim(),
+        expiryMinutes,
+        expiresAtMs,
+        seenByParents: item.seenByParents && typeof item.seenByParents === "object" ? item.seenByParents : {}
+      };
+    })
+    .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+}
+
+export async function sendParentLiveNotification(session, payload) {
+  const now = Date.now();
+  const id = `pn_${now}_${Math.random().toString(36).slice(2, 10)}`;
+  const expiryMinutes = Math.max(0, Number(payload.expiryMinutes || 0));
+  const expiresAtMs = expiryMinutes > 0 ? now + expiryMinutes * 60000 : 0;
+  const cleanMobiles = Array.from(
+    new Set((Array.isArray(payload.parentMobiles) ? payload.parentMobiles : []).map(normalizeMobile10Core).filter(Boolean))
+  );
+  const fullPayload = {
+    id,
+    title: String(payload.title || "🧾 फीस रसीद जारी हुई").trim(),
+    message: String(payload.message || "").trim(),
+    category: String(payload.category || "FEE_RECEIPT").trim(),
+    studentId: Number(payload.studentId || 0),
+    studentName: String(payload.studentName || "").trim(),
+    classId: Number(payload.classId || 0),
+    className: String(payload.className || "").trim(),
+    parentMobiles: cleanMobiles,
+    receiptNo: String(payload.receiptNo || "").trim(),
+    amountPaid: Number(payload.amountPaid || 0),
+    paymentDate: String(payload.paymentDate || "").trim(),
+    paymentMode: String(payload.paymentMode || "").trim(),
+    alertMode: String(payload.alertMode || "RING_AND_VIBRATE").trim(),
+    senderName: String(payload.senderName || session.displayName || session.username || "विद्यालय कार्यालय").trim(),
+    senderRole: String(session.role || "STANDARD_USER").trim(),
+    senderDeviceId: "vidyatrack_web",
+    createdAtMs: now,
+    createdAtDisplay: formatNotifDateTime(now),
+    expiryMinutes,
+    expiresAtMs
+  };
+  await saveSchoolEntityItem(session, "parent_live_notifications", id, fullPayload);
+  return fullPayload;
+}
+
+export async function markParentNotificationSeen(session, notifId, parentMobile, parentName) {
+  const cleanId = String(notifId || "").trim();
+  const pKey = normalizeMobile10Core(parentMobile) || String(parentMobile || session?.username || "parent").replace(/[^a-zA-Z0-9_-]/g, "_");
+  if (!cleanId || !pKey) return null;
+  const now = Date.now();
+  const seenObj = {
+    parentKey: pKey,
+    parentName: String(parentName || session?.displayName || pKey).trim(),
+    seenAtMs: now,
+    seenAtDisplay: formatNotifDateTime(now)
+  };
+  const path = resolveSchoolPath(session, `parent_live_notifications/${cleanId}/seenByParents/${pKey}`);
+  await rtdbPut(session.dataUrl, path, seenObj, session.webApiKey);
+  clearEntityCache(session, "parent_live_notifications");
+  await emitLiveSignal(session, "parent_live_notifications", `${session.sessionKey}/parent_live_notifications/${cleanId}`);
+  return seenObj;
+}
+
+export function filterActiveNotificationsForParent(list, matchedStudentIds = [], parentMobile = "", includeExpired = false) {
+  const idSet = new Set((matchedStudentIds || []).map((x) => Number(x)).filter((x) => x > 0));
+  const mob10 = normalizeMobile10Core(parentMobile);
+  const now = Date.now();
+  return (list || []).filter((n) => {
+    if (!includeExpired && isNotificationExpired(n, now)) return false;
+    if (Number(n.studentId || 0) > 0 && idSet.has(Number(n.studentId))) return true;
+    if (mob10 && Array.isArray(n.parentMobiles) && n.parentMobiles.some((m) => normalizeMobile10Core(m) === mob10)) {
+      return true;
+    }
+    return false;
+  });
+}
+
+function showParentIncomingLivePopup(session, notif, onCloseDone) {
+  if (document.getElementById("vtLiveParentPopup")) return;
+  const pMob = session.mobileNumber || session.username || "";
+  const pKey = normalizeMobile10Core(pMob) || String(pMob);
+  if (pKey && !notif.seenByParents?.[pKey]) {
+    markParentNotificationSeen(session, notif.id, pMob, session.displayName || pMob).catch(() => {});
+  }
+  playWebNotificationAlert(notif.alertMode || "RING_AND_VIBRATE");
+
+  const overlay = document.createElement("div");
+  overlay.className = "vt-live-popup-overlay";
+  overlay.id = "vtLiveParentPopup";
+  overlay.innerHTML = `
+    <div class="vt-live-popup-card" role="dialog" aria-modal="true" style="border:2px solid #166534;">
+      <div class="vt-live-popup-head" style="background:linear-gradient(135deg,#166534,#15803d);">
+        <div style="font-size:12px;font-weight:700;opacity:0.94;margin-bottom:4px;">
+          🧾 अभिभावक लाइव सूचना • फीस रसीद
+        </div>
+        <h3 style="margin:0;font-size:18px;font-weight:800;color:#ffffff;">${escapeHtml(notif.title)}</h3>
+      </div>
+      <div style="padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+        <div style="font-size:15px;font-weight:600;color:var(--text);line-height:1.5;white-space:pre-wrap;">${escapeHtml(notif.message)}</div>
+        <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:10px;font-size:12.5px;color:var(--text-muted);">
+          ${notif.studentName ? `<div><strong>विद्यार्थी:</strong> ${escapeHtml(notif.studentName)}${notif.className ? ` (${escapeHtml(notif.className)})` : ""}</div>` : ""}
+          ${notif.receiptNo ? `<div style="margin-top:3px;color:#166534;font-weight:700;">रसीद नं.: #${escapeHtml(notif.receiptNo)} • राशि: ₹${Math.round(Number(notif.amountPaid || 0)).toLocaleString("en-IN")}</div>` : ""}
+          <div style="margin-top:3px;"><strong>प्रेषक:</strong> ${escapeHtml(notif.senderName || "विद्यालय कार्यालय")} • ${escapeHtml(notif.createdAtDisplay || formatNotifDateTime(notif.createdAtMs))}</div>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <a href="./parentsPortal.html#fees" id="vtLiveParentOpenFees" class="btn btn-accent btn-sm">🧾 फीस रसीद देखें →</a>
+        <button type="button" id="vtLiveParentAckBtn" class="btn btn-primary btn-sm">✓ ठीक है</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const finish = () => {
+    ackLiveNotifLocal(session, notif.id);
+    overlay.remove();
+    if (onCloseDone) onCloseDone();
+  };
+  overlay.querySelector("#vtLiveParentAckBtn")?.addEventListener("click", finish);
+  overlay.querySelector("#vtLiveParentOpenFees")?.addEventListener("click", () => {
+    ackLiveNotifLocal(session, notif.id);
+    overlay.remove();
+  });
+}
+
+export function startParentLiveNotificationWatcher(session) {
+  if (!session || session.role !== "PARENTS") return;
+  let running = false;
+  const checkNow = async () => {
+    if (running || document.getElementById("vtLiveParentPopup")) return;
+    running = true;
+    try {
+      const [list, students] = await Promise.all([
+        fetchParentLiveNotifications(session, true),
+        fetchSchoolEntity(session, "students", false).catch(() => [])
+      ]);
+      const pMob = normalizeMobile10Core(session.mobileNumber || session.username);
+      const cleanUser = String(session.username || "").trim().toLowerCase();
+      const matchedIds = (students || [])
+        .filter((s) => {
+          const fm = normalizeMobile10Core(s.fatherMobile);
+          const mm = normalizeMobile10Core(s.motherMobile);
+          const gm = normalizeMobile10Core(s.guardianMobile);
+          const sr = String(s.admissionNo || s.srNumber || "").trim().toLowerCase();
+          return (pMob && (fm === pMob || mm === pMob || gm === pMob)) || (sr && sr === cleanUser);
+        })
+        .map((s) => Number(s.id));
+      const active = filterActiveNotificationsForParent(list, matchedIds, pMob, false);
+      const acked = getAckedLiveNotifIds(session);
+      const maxAgeMs = 14 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const pending = active.filter((n) => !acked.has(n.id) && now - Number(n.createdAtMs || 0) <= maxAgeMs);
+      if (pending.length > 0) {
+        showParentIncomingLivePopup(session, pending[0], () => {
+          setTimeout(checkNow, 400);
+        });
+      }
+    } catch (_) {
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(checkNow, 1100);
+  setInterval(checkNow, 22000);
+}
+
+// =====================================================================
+// Recycle Bin Cloud Helpers (Exact Android FirebaseSchoolDataSync.kt Parity)
+// =====================================================================
+export async function fetchRecycleBinItems(session, forceRefresh = false) {
+  if (!session) return [];
+  const raw = await fetchSchoolEntity(session, "recycle_bin", forceRefresh).catch(() => []);
+  const arr = Array.isArray(raw) ? raw : normalizeFirebaseCollection(raw);
+  const now = Date.now();
+  const cutoff30d = now - 30 * 24 * 60 * 60 * 1000;
+  return arr
+    .filter((item) => item && typeof item === "object" && (Number(item.id || 0) > 0 || item._fbKey))
+    .map((item) => ({
+      ...item,
+      id: Number(item.id || item._fbKey || 0),
+      itemType: String(item.itemType || "").trim().toUpperCase(),
+      originalId: Number(item.originalId || 0),
+      title: String(item.title || "").trim(),
+      subtitle: String(item.subtitle || "").trim(),
+      deletedAt: String(item.deletedAt || "").trim(),
+      deletedTimestamp: Number(item.deletedTimestamp || now),
+      itemDataJson: String(item.itemDataJson || "{}")
+    }))
+    .filter((item) => {
+      const isLog = ["LOG", "TEACHER_LOG", "CERTIFICATE_LOG"].includes(item.itemType);
+      return isLog || item.deletedTimestamp >= cutoff30d;
+    })
+    .sort((a, b) => Number(b.deletedTimestamp || 0) - Number(a.deletedTimestamp || 0));
+}
+
+export async function moveFeePaymentToRecycleBinWeb(session, payment, studentName = "") {
+  if (!session || !payment) throw new Error("अमान्य रसीद डेटा");
+  const existingRb = await fetchRecycleBinItems(session, true).catch(() => []);
+  const rbId = await allocateNextEntityId(session, "recycle_bin", existingRb);
+  const now = Date.now();
+  const paymentKey = String(payment._fbKey || payment.id);
+  const feeDataObj = {
+    id: Number(payment.id || 0),
+    receiptNo: String(payment.receiptNo || payment.receiptNumber || ""),
+    studentId: Number(payment.studentId || 0),
+    classId: Number(payment.classId || 0),
+    sessionId: Number(payment.sessionId || session.activeSessionId || 1),
+    paymentDate: String(payment.paymentDate || ""),
+    amountPaid: Number(payment.amountPaid ?? payment.amount ?? payment.paidAmount ?? 0),
+    paymentMode: String(payment.paymentMode || "CASH"),
+    upiProvider: String(payment.upiProvider || ""),
+    transactionId: String(payment.transactionId || ""),
+    transactionDateTime: String(payment.transactionDateTime || ""),
+    discount: Number(payment.discount || 0),
+    fine: Number(payment.fine || 0),
+    remarks: String(payment.remarks || ""),
+    collectedBy: String(payment.collectedBy || "Accounts")
+  };
+  const rbItem = {
+    id: rbId,
+    currentSessionId: Number(session.activeSessionId || 1),
+    itemType: "FEE_PAYMENT",
+    originalId: Number(payment.id || 0),
+    title: `फीस रसीद #${feeDataObj.receiptNo} - ₹${Math.round(feeDataObj.amountPaid)}`,
+    subtitle: `${studentName ? `${studentName} • ` : ""}दिनांक: ${feeDataObj.paymentDate} • ${feeDataObj.paymentMode}`,
+    deletedAt: formatNotifDateTime(now),
+    deletedTimestamp: now,
+    itemDataJson: JSON.stringify(feeDataObj),
+    updatedAt: now
+  };
+  await saveSchoolEntityItem(session, "recycle_bin", String(rbId), rbItem);
+  const delPath = resolveSchoolPath(session, `fee_payments/${paymentKey}`);
+  await rtdbPut(session.dataUrl, delPath, null, session.webApiKey);
+  clearEntityCache(session, "fee_payments");
+  await emitLiveSignal(session, "fee_payments", `${session.sessionKey}/fee_payments/${paymentKey}`);
+  logWebActivity(
+    session,
+    "DELETE_FEE",
+    `फीस रसीद #${feeDataObj.receiptNo} रीसाइकिल बिन में भेजी गई`,
+    `${studentName || feeDataObj.studentId} | ₹${Math.round(feeDataObj.amountPaid)}`
+  ).catch(() => {});
+  return rbItem;
+}
+
+export async function moveSalaryPaymentToRecycleBinWeb(session, salary, teacherName = "") {
+  if (!session || !salary) throw new Error("अमान्य सैलरी स्लिप डेटा");
+  const existingRb = await fetchRecycleBinItems(session, true).catch(() => []);
+  const rbId = await allocateNextEntityId(session, "recycle_bin", existingRb);
+  const now = Date.now();
+  const salKey = String(salary._fbKey || salary.id);
+  const salDataObj = {
+    id: Number(salary.id || 0),
+    slipNo: String(salary.slipNo || ""),
+    teacherId: Number(salary.teacherId || 0),
+    monthYear: String(salary.monthYear || salary.salaryMonth || ""),
+    paymentDate: String(salary.paymentDate || ""),
+    basicSalary: Number(salary.basicSalary || 0),
+    bonus: Number(salary.bonus || 0),
+    increment: Number(salary.increment || 0),
+    extraAllowance: Number(salary.extraAllowance || 0),
+    deduction: Number(salary.deduction || 0),
+    leaveDeduction: Number(salary.leaveDeduction || 0),
+    loanDeduction: Number(salary.loanDeduction || 0),
+    netPaid: Number(salary.netPaid ?? salary.amountPaid ?? salary.amount ?? 0),
+    paymentMode: String(salary.paymentMode || "BANK_TRANSFER"),
+    upiProvider: String(salary.upiProvider || ""),
+    transactionId: String(salary.transactionId || ""),
+    transactionDateTime: String(salary.transactionDateTime || ""),
+    remarks: String(salary.remarks || "")
+  };
+  const rbItem = {
+    id: rbId,
+    currentSessionId: Number(session.activeSessionId || 1),
+    itemType: "SALARY_PAYMENT",
+    originalId: Number(salary.id || 0),
+    title: `सैलरी स्लिप #${salDataObj.slipNo} - ₹${Math.round(salDataObj.netPaid)}`,
+    subtitle: `${teacherName ? `${teacherName} • ` : ""}${salDataObj.monthYear} (${salDataObj.paymentDate})`,
+    deletedAt: formatNotifDateTime(now),
+    deletedTimestamp: now,
+    itemDataJson: JSON.stringify(salDataObj),
+    updatedAt: now
+  };
+  await saveSchoolEntityItem(session, "recycle_bin", String(rbId), rbItem);
+  const delPath = resolveSchoolPath(session, `salary_payments/${salKey}`);
+  await rtdbPut(session.dataUrl, delPath, null, session.webApiKey);
+  clearEntityCache(session, "salary_payments");
+  await emitLiveSignal(session, "salaries", `${session.sessionKey}/salary_payments/${salKey}`);
+  logWebActivity(
+    session,
+    "DELETE_SALARY",
+    `सैलरी स्लिप #${salDataObj.slipNo} रीसाइकिल बिन में भेजी गई`,
+    `${teacherName || salDataObj.teacherId} | ₹${Math.round(salDataObj.netPaid)}`
+  ).catch(() => {});
+  return rbItem;
+}
+
+export async function restoreRecycleBinItemWeb(session, rbItem) {
+  if (!session || !rbItem) throw new Error("अमान्य रीसाइकिल बिन आइटम");
+  const parsed = JSON.parse(rbItem.itemDataJson || "{}");
+  const type = String(rbItem.itemType || "").toUpperCase();
+  const now = Date.now();
+  const activeSessId = Number(session.activeSessionId || 1);
+
+  if (type === "FEE_PAYMENT") {
+    const existingFees = await fetchSchoolEntity(session, "fee_payments", true).catch(() => []);
+    const restoredId = Number(parsed.id || 0) > 0 && !existingFees.some((f) => Number(f.id) === Number(parsed.id))
+      ? Number(parsed.id)
+      : await allocateNextEntityId(session, "fee_payments", existingFees);
+    const feePayload = {
+      id: restoredId,
+      receiptNo: String(parsed.receiptNo || `REC-${restoredId}`),
+      studentId: Number(parsed.studentId || 0),
+      classId: Number(parsed.classId || 1),
+      sessionId: Number(parsed.sessionId || activeSessId),
+      currentSessionId: Number(parsed.sessionId || activeSessId),
+      paymentDate: String(parsed.paymentDate || ""),
+      amountPaid: Number(parsed.amountPaid || 0),
+      paymentMode: String(parsed.paymentMode || "CASH"),
+      upiProvider: String(parsed.upiProvider || ""),
+      transactionId: String(parsed.transactionId || ""),
+      transactionDateTime: String(parsed.transactionDateTime || ""),
+      discount: Number(parsed.discount || 0),
+      fine: Number(parsed.fine || 0),
+      remarks: String(parsed.remarks || ""),
+      collectedBy: String(parsed.collectedBy || "Accounts"),
+      updatedAt: now
+    };
+    await saveSchoolEntityItem(session, "fee_payments", String(restoredId), feePayload);
+  } else if (type === "SALARY_PAYMENT") {
+    const existingSals = await fetchSchoolEntity(session, "salary_payments", true).catch(() => []);
+    const restoredId = Number(parsed.id || 0) > 0 && !existingSals.some((s) => Number(s.id) === Number(parsed.id))
+      ? Number(parsed.id)
+      : await allocateNextEntityId(session, "salary_payments", existingSals);
+    const salPayload = {
+      id: restoredId,
+      currentSessionId: activeSessId,
+      slipNo: String(parsed.slipNo || `SLIP-${restoredId}`),
+      teacherId: Number(parsed.teacherId || 0),
+      monthYear: String(parsed.monthYear || ""),
+      paymentDate: String(parsed.paymentDate || ""),
+      basicSalary: Number(parsed.basicSalary || 0),
+      bonus: Number(parsed.bonus || 0),
+      increment: Number(parsed.increment || 0),
+      extraAllowance: Number(parsed.extraAllowance || 0),
+      deduction: Number(parsed.deduction || 0),
+      leaveDeduction: Number(parsed.leaveDeduction || 0),
+      loanDeduction: Number(parsed.loanDeduction || 0),
+      netPaid: Number(parsed.netPaid || 0),
+      paymentMode: String(parsed.paymentMode || "BANK_TRANSFER"),
+      upiProvider: String(parsed.upiProvider || ""),
+      transactionId: String(parsed.transactionId || ""),
+      transactionDateTime: String(parsed.transactionDateTime || ""),
+      remarks: String(parsed.remarks || ""),
+      updatedAt: now
+    };
+    await saveSchoolEntityItem(session, "salary_payments", String(restoredId), salPayload);
+  } else {
+    throw new Error("यह प्रकार वेब से रिस्टोर करने हेतु समर्थित नहीं है");
+  }
+
+  const rbKey = String(rbItem._fbKey || rbItem.id);
+  const rbPath = resolveSchoolPath(session, `recycle_bin/${rbKey}`);
+  await rtdbPut(session.dataUrl, rbPath, null, session.webApiKey);
+  clearEntityCache(session, "recycle_bin");
+  await emitLiveSignal(session, "recycle_bin", `${session.sessionKey}/recycle_bin/${rbKey}`);
+  logWebActivity(
+    session,
+    "RESTORE_RECYCLE_BIN",
+    `रीसाइकिल बिन से रिस्टोर किया गया: ${rbItem.title}`,
+    `${type} | ID: ${rbKey}`
+  ).catch(() => {});
+  return true;
+}
+
+export async function permanentlyDeleteRecycleBinItemWeb(session, rbItem) {
+  if (!session || !rbItem) return;
+  const rbKey = String(rbItem._fbKey || rbItem.id);
+  const rbPath = resolveSchoolPath(session, `recycle_bin/${rbKey}`);
+  await rtdbPut(session.dataUrl, rbPath, null, session.webApiKey);
+  clearEntityCache(session, "recycle_bin");
+  await emitLiveSignal(session, "recycle_bin", `${session.sessionKey}/recycle_bin/${rbKey}`);
+}
+
+// =====================================================================
+// Branded Fee Receipt & Salary Slip PDF Print + Share Helpers
+// =====================================================================
+export function formatPaymentModeHi(mode, upiProvider = "") {
+  const m = String(mode || "CASH").toUpperCase();
+  if (m === "CASH") return "नकद (Cash)";
+  if (m === "UPI") return upiProvider ? `UPI (${upiProvider})` : "UPI ऑनलाइन";
+  if (m === "BANK_TRANSFER" || m === "BANK") return "बैंक ट्रांसफर";
+  if (m === "CHEQUE") return "चेक (Cheque)";
+  return m;
+}
+
+export function openFeeReceiptPdfWeb({ session, student, schoolClass, payment, breakdown = null }) {
+  const receiptNo = String(payment.receiptNo || payment.receiptNumber || payment.id || "-");
+  const amt = Number(payment.amountPaid ?? payment.amount ?? payment.paidAmount ?? 0);
+  const clsName = schoolClass ? (schoolClass.className || schoolClass.name || "") : "";
+  const modeStr = formatPaymentModeHi(payment.paymentMode, payment.upiProvider);
+  const totalFee = breakdown ? Number(breakdown.totalSessionFee || 0) : 0;
+  const dueBefore = breakdown ? Number(breakdown.dueBeforeThis || 0) : 0;
+  const balanceAfter = breakdown ? Number(breakdown.balanceAfterThis || 0) : 0;
+  const priorPaid = breakdown ? Number(breakdown.priorPaidBeforeThis || 0) : 0;
+
+  const bodyHtml = `
+    <div style="border:2px solid #1e3a8a;border-radius:12px;padding:16px;background:#ffffff;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #dbeafe;padding-bottom:10px;margin-bottom:12px;">
+        <div>
+          <div style="font-size:16px;font-weight:800;color:#1e3a8a;">फीस रसीद / FEE RECEIPT</div>
+          <div style="font-size:12px;color:#475569;">रसीद संख्या (Receipt No.): <strong>#${escapeHtml(receiptNo)}</strong></div>
+        </div>
+        <div style="text-align:right;font-size:12px;">
+          <div><strong>भुगतान दिनांक:</strong> ${escapeHtml(payment.paymentDate || "-")}</div>
+          <div><strong>माध्यम:</strong> ${escapeHtml(modeStr)}</div>
+          ${payment.transactionId ? `<div><strong>UTR / Txn ID:</strong> ${escapeHtml(payment.transactionId)}</div>` : ""}
+        </div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:12.5px;">
+        <tbody>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;width:24%;font-weight:700;">विद्यार्थी का नाम</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;font-weight:800;">${escapeHtml(student?.fullName || student?.name || `Student #${payment.studentId}`)}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;width:20%;font-weight:700;">कक्षा</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;font-weight:700;">${escapeHtml(clsName || "-")}</td>
+          </tr>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पिता का नाम</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">${escapeHtml(student?.fatherName || "-")}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">SR / रोल नं.</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">${escapeHtml(student?.admissionNo || "-")} / ${escapeHtml(student?.rollNo || "-")}</td>
+          </tr>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">मोबाइल नंबर</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">${escapeHtml(student?.fatherMobile || student?.motherMobile || "-")}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">प्राप्तकर्ता</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">${escapeHtml(payment.collectedBy || "Accounts Officer")}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:13px;">
+        <thead>
+          <tr style="background:#1e3a8a;color:#ffffff;">
+            <th style="padding:8px 10px;text-align:left;border:1px solid #1e3a8a;">विवरण (Particulars)</th>
+            <th style="padding:8px 10px;text-align:right;border:1px solid #1e3a8a;width:160px;">राशि (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${breakdown ? `
+            <tr><td style="padding:7px 10px;border:1px solid #cbd5e1;">वार्षिक कक्षा फीस (Base Class Fee)</td><td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(Number(breakdown.baseClassFee || 0)).toLocaleString("en-IN")}</td></tr>
+            ${Number(breakdown.busAnnualFee || 0) > 0 ? `<tr><td style="padding:7px 10px;border:1px solid #cbd5e1;">बस शुल्क (${escapeHtml(breakdown.busRouteName || "Bus")})</td><td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(Number(breakdown.busAnnualFee)).toLocaleString("en-IN")}</td></tr>` : ""}
+            ${Number(breakdown.totalExamFee || 0) > 0 ? `<tr><td style="padding:7px 10px;border:1px solid #cbd5e1;">परीक्षा शुल्क (Exam Fee)</td><td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(Number(breakdown.totalExamFee)).toLocaleString("en-IN")}</td></tr>` : ""}
+            ${Number(breakdown.previousDues || 0) > 0 ? `<tr><td style="padding:7px 10px;border:1px solid #cbd5e1;">पिछला बकाया (Previous Dues)</td><td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(Number(breakdown.previousDues)).toLocaleString("en-IN")}</td></tr>` : ""}
+            <tr style="background:#f8fafc;font-weight:700;"><td style="padding:7px 10px;border:1px solid #cbd5e1;">कुल सत्र फीस (Total Session Fee)</td><td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(totalFee).toLocaleString("en-IN")}</td></tr>
+            <tr><td style="padding:7px 10px;border:1px solid #cbd5e1;">इस रसीद से पूर्व जमा (Prior Paid)</td><td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(priorPaid).toLocaleString("en-IN")}</td></tr>
+            <tr><td style="padding:7px 10px;border:1px solid #cbd5e1;">रसीद पूर्व देय (Due Before This Receipt)</td><td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(dueBefore).toLocaleString("en-IN")}</td></tr>
+          ` : ""}
+          <tr style="background:#dcfce7;font-weight:800;font-size:15px;color:#14532d;">
+            <td style="padding:10px;border:1px solid #86efac;">वर्तमान जमा राशि (Amount Paid Now)</td>
+            <td style="padding:10px;border:1px solid #86efac;text-align:right;">₹ ${amt.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          </tr>
+          ${breakdown ? `
+            <tr style="background:${balanceAfter > 0 ? "#fef2f2" : "#f0fdf4"};font-weight:800;color:${balanceAfter > 0 ? "#b91c1c" : "#15803d"};">
+              <td style="padding:8px 10px;border:1px solid #cbd5e1;">भुगतान के बाद शेष बकाया (Balance After Payment)</td>
+              <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${Math.round(balanceAfter).toLocaleString("en-IN")}</td>
+            </tr>
+          ` : ""}
+        </tbody>
+      </table>
+
+      ${payment.remarks ? `<div style="padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;margin-bottom:14px;"><strong>टिप्पणी (Remarks):</strong> ${escapeHtml(payment.remarks)}</div>` : ""}
+
+      <div style="display:flex;justify-content:space-between;margin-top:26px;padding-top:10px;font-size:12px;">
+        <div>अभिभावक हस्ताक्षर</div>
+        <div style="text-align:right;"><strong>प्राधिकृत हस्ताक्षर / मोहर</strong><br/>${escapeHtml(session?.schoolName || "")}</div>
+      </div>
+    </div>
+  `;
+
+  openBrandedPrintDocument({
+    session,
+    title: `फीस रसीद #${receiptNo}`,
+    subtitle: `${student?.fullName || ""} ${clsName ? `(${clsName})` : ""}`.trim(),
+    metaItems: [`रसीद नं.: #${receiptNo}`, `दिनांक: ${payment.paymentDate || "-"}`],
+    bodyHtml,
+    orientation: "portrait",
+    activityLabel: `फीस रसीद PDF #${receiptNo}`
+  });
+}
+
+export async function shareFeeReceiptSummaryWeb({ session, student, schoolClass, payment, breakdown = null }) {
+  const receiptNo = String(payment.receiptNo || payment.receiptNumber || payment.id || "-");
+  const amt = Math.round(Number(payment.amountPaid ?? payment.amount ?? payment.paidAmount ?? 0));
+  const clsName = schoolClass ? (schoolClass.className || schoolClass.name || "") : "";
+  const modeStr = formatPaymentModeHi(payment.paymentMode, payment.upiProvider);
+  const lines = [
+    `🏫 *${session?.schoolName || "VidyaTrack School"}*`,
+    `🧾 *फीस रसीद (Fee Receipt) #${receiptNo}*`,
+    `🎓 विद्यार्थी: ${student?.fullName || "-"}${clsName ? ` (${clsName})` : ""}`,
+    student?.fatherName ? `👨 पिता: ${student.fatherName}` : "",
+    `📅 दिनांक: ${payment.paymentDate || "-"}`,
+    `💰 जमा राशि: ₹${amt.toLocaleString("en-IN")}`,
+    `💳 माध्यम: ${modeStr}${payment.transactionId ? ` (${payment.transactionId})` : ""}`,
+    breakdown ? `📌 भुगतान के बाद शेष बकाया: ₹${Math.round(Number(breakdown.balanceAfterThis || 0)).toLocaleString("en-IN")}` : "",
+    payment.remarks ? `📝 विवरण: ${payment.remarks}` : "",
+    `सत्र: ${session?.activeSessionName || ""}`
+  ].filter(Boolean);
+  const text = lines.join("\n");
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: `फीस रसीद #${receiptNo}`, text });
+      return;
+    }
+  } catch (_) {}
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      showToast("रसीद विवरण कॉपी हो गया! WhatsApp खोल रहे हैं...");
+    }
+  } catch (_) {}
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(waUrl, "_blank", "noopener");
+}
+
+export function openSalarySlipPdfWeb({ session, teacher, payment, ledger = null }) {
+  const slipNo = String(payment.slipNo || payment.id || "-");
+  const net = Number(payment.netPaid ?? payment.amountPaid ?? payment.amount ?? 0);
+  const basic = Number(payment.basicSalary || net);
+  const bonus = Number(payment.bonus || 0);
+  const allowance = Number(payment.extraAllowance || 0) + Number(payment.increment || 0);
+  const deduction = Number(payment.deduction || 0);
+  const leaveCut = Number(payment.leaveDeduction || 0);
+  const loanCut = Number(payment.loanDeduction || 0);
+  const modeStr = formatPaymentModeHi(payment.paymentMode, payment.upiProvider);
+
+  const bodyHtml = `
+    <div style="border:2px solid #166534;border-radius:12px;padding:16px;background:#ffffff;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #bbf7d0;padding-bottom:10px;margin-bottom:12px;">
+        <div>
+          <div style="font-size:16px;font-weight:800;color:#14532d;">वेतन पर्ची / SALARY SLIP</div>
+          <div style="font-size:12px;color:#475569;">स्लिप संख्या (Slip No.): <strong>#${escapeHtml(slipNo)}</strong></div>
+        </div>
+        <div style="text-align:right;font-size:12px;">
+          <div><strong>माह (Month):</strong> ${escapeHtml(payment.monthYear || "-")}</div>
+          <div><strong>भुगतान दिनांक:</strong> ${escapeHtml(payment.paymentDate || "-")}</div>
+          <div><strong>माध्यम:</strong> ${escapeHtml(modeStr)}</div>
+          ${payment.transactionId ? `<div><strong>UTR / Txn ID:</strong> ${escapeHtml(payment.transactionId)}</div>` : ""}
+        </div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:12.5px;">
+        <tbody>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;width:24%;font-weight:700;">अध्यापक / कर्मचारी</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;font-weight:800;">${escapeHtml(teacher?.fullName || teacher?.name || `Teacher #${payment.teacherId}`)}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;width:20%;font-weight:700;">कर्मचारी कोड</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;font-weight:700;">${escapeHtml(teacher?.employeeCode || "-")}</td>
+          </tr>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">मासिक मूल वेतन</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">₹ ${Math.round(Number(teacher?.baseSalary || 0)).toLocaleString("en-IN")}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">मोबाइल नंबर</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">${escapeHtml(teacher?.mobileNumber || "-")}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:13px;">
+        <thead>
+          <tr style="background:#166534;color:#ffffff;">
+            <th style="padding:8px 10px;text-align:left;border:1px solid #166534;">आय / भुगतान विवरण (Earnings)</th>
+            <th style="padding:8px 10px;text-align:right;border:1px solid #166534;width:130px;">राशि (₹)</th>
+            <th style="padding:8px 10px;text-align:left;border:1px solid #166534;">कटौती विवरण (Deductions)</th>
+            <th style="padding:8px 10px;text-align:right;border:1px solid #166534;width:130px;">राशि (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">मूल भुगतान (Basic Paid)</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${basic.toLocaleString("en-IN")}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">सामान्य कटौती (Deduction)</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${deduction.toLocaleString("en-IN")}</td>
+          </tr>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">बोनस (Bonus)</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${bonus.toLocaleString("en-IN")}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">अवकाश कटौती (Leave Cut)</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${leaveCut.toLocaleString("en-IN")}</td>
+          </tr>
+          <tr>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">अतिरिक्त भत्ता / इंक्रीमेंट</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${allowance.toLocaleString("en-IN")}</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;">लोन कटौती (Loan Cut)</td>
+            <td style="padding:7px 10px;border:1px solid #cbd5e1;text-align:right;">₹ ${loanCut.toLocaleString("en-IN")}</td>
+          </tr>
+          <tr style="background:#dcfce7;font-weight:800;font-size:15px;color:#14532d;">
+            <td colspan="3" style="padding:10px;border:1px solid #86efac;">शुद्ध भुगतान राशि (Net Paid Amount)</td>
+            <td style="padding:10px;border:1px solid #86efac;text-align:right;">₹ ${net.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          </tr>
+          ${ledger ? `
+            <tr style="background:#f8fafc;font-weight:700;">
+              <td colspan="3" style="padding:8px 10px;border:1px solid #cbd5e1;">शेष वेतन स्थिति (Balance After Payment)</td>
+              <td style="padding:8px 10px;border:1px solid #cbd5e1;text-align:right;color:${Number(ledger.balanceSalary || 0) > 0 ? "#b91c1c" : "#15803d"};">
+                ${Number(ledger.balanceSalary || 0) > 0 ? `बकाया ₹ ${Math.round(Number(ledger.balanceSalary)).toLocaleString("en-IN")}` : "चुकता / Advance ✓"}
+              </td>
+            </tr>
+          ` : ""}
+        </tbody>
+      </table>
+
+      ${payment.remarks ? `<div style="padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;margin-bottom:14px;"><strong>टिप्पणी (Remarks):</strong> ${escapeHtml(payment.remarks)}</div>` : ""}
+
+      <div style="display:flex;justify-content:space-between;margin-top:26px;padding-top:10px;font-size:12px;">
+        <div>कर्मचारी हस्ताक्षर</div>
+        <div style="text-align:right;"><strong>प्रधानाचार्य / लेखाधिकारी हस्ताक्षर</strong><br/>${escapeHtml(session?.schoolName || "")}</div>
+      </div>
+    </div>
+  `;
+
+  openBrandedPrintDocument({
+    session,
+    title: `सैलरी स्लिप #${slipNo}`,
+    subtitle: `${teacher?.fullName || ""} (${payment.monthYear || ""})`,
+    metaItems: [`स्लिप नं.: #${slipNo}`, `माह: ${payment.monthYear || "-"}`, `दिनांक: ${payment.paymentDate || "-"}`],
+    bodyHtml,
+    orientation: "portrait",
+    activityLabel: `सैलरी स्लिप PDF #${slipNo}`
+  });
+}
+
+export async function shareSalarySlipSummaryWeb({ session, teacher, payment, ledger = null }) {
+  const slipNo = String(payment.slipNo || payment.id || "-");
+  const net = Math.round(Number(payment.netPaid ?? payment.amountPaid ?? payment.amount ?? 0));
+  const modeStr = formatPaymentModeHi(payment.paymentMode, payment.upiProvider);
+  const lines = [
+    `🏫 *${session?.schoolName || "VidyaTrack School"}*`,
+    `💰 *सैलरी स्लिप (Salary Slip) #${slipNo}*`,
+    `👩‍🏫 अध्यापक: ${teacher?.fullName || "-"}${teacher?.employeeCode ? ` (${teacher.employeeCode})` : ""}`,
+    `🗓️ माह: ${payment.monthYear || "-"}`,
+    `📅 भुगतान दिनांक: ${payment.paymentDate || "-"}`,
+    `✅ शुद्ध भुगतान राशि: ₹${net.toLocaleString("en-IN")}`,
+    `💳 माध्यम: ${modeStr}${payment.transactionId ? ` (${payment.transactionId})` : ""}`,
+    ledger && Number(ledger.balanceSalary || 0) > 0 ? `📌 शेष बकाया: ₹${Math.round(Number(ledger.balanceSalary)).toLocaleString("en-IN")}` : "",
+    payment.remarks ? `📝 विवरण: ${payment.remarks}` : "",
+    `सत्र: ${session?.activeSessionName || ""}`
+  ].filter(Boolean);
+  const text = lines.join("\n");
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: `सैलरी स्लिप #${slipNo}`, text });
+      return;
+    }
+  } catch (_) {}
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      showToast("सैलरी स्लिप विवरण कॉपी हो गया! WhatsApp खोल रहे हैं...");
+    }
+  } catch (_) {}
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(waUrl, "_blank", "noopener");
 }
 
 // Global Modal / Drawer Background Scroll Lock
@@ -5321,6 +6029,9 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   }
   if (session.role === "TEACHER") {
     startTeacherLiveNotificationWatcher(session);
+  }
+  if (session.role === "PARENTS") {
+    startParentLiveNotificationWatcher(session);
   }
   if (Number(session.teacherId || 0) > 0) {
     startWebTeacherPresence(session);
