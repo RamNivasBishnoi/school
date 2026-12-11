@@ -1288,10 +1288,13 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         const distSchools = getSchoolsForDistrict(selectedDistCode);
         const parts = [];
         const labels = [];
+        const schoolPins = [];
         const subOpacity = satelliteEnabled ? "0.18" : "0.88";
         const subStroke = satelliteEnabled ? "#f8fafc" : "#1e293b";
         const subLblFill = satelliteEnabled ? "#ffffff" : "#0f172a";
         const subLblHalo = satelliteEnabled ? "#0f172a" : "#ffffff";
+        const subCentroidByKey = new Map();
+
         allSubs.forEach((s) => {
           const dStr = (s.r || []).map((ring) =>
             "M" + ring.map(([x, y]) => {
@@ -1304,14 +1307,54 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.8" : "1.5"}" data-sub="${escapeHtml(s.n)}" d="${dStr}" fill="${fill}" fill-opacity="${subOpacity}" stroke="${subStroke}" stroke-width="${satelliteEnabled ? "1.8" : "1.5"}" style="cursor:pointer;" />`);
           if (Array.isArray(s.lbl) && s.lbl.length >= 2) {
             const [lx, ly] = pxy(s.lbl[0], s.lbl[1]);
+            subCentroidByKey.set(normKey(s.n), [lx, ly]);
             labels.push(`<text class="vt-map-label" data-base-font="15.5" data-base-sw="${satelliteEnabled ? "3.6" : "3.2"}" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="15.5" font-weight="800" fill="${subLblFill}" style="pointer-events:none;paint-order:stroke;stroke:${subLblHalo};stroke-width:${satelliteEnabled ? "3.6px" : "3.2px"};">${escapeHtml(s.n)}${subSchCount > 0 ? ` (${subSchCount})` : ""}</text>`);
           }
         });
-        g.innerHTML = `<g id="vtSatelliteLayer"></g>` + parts.join("") + labels.join("");
+
+        // Plot linked schools directly on District map even when Village GeoJSON is NOT downloaded
+        const linkedDistSchools = distSchools.filter((sch) => String(sch.villageName || "").trim().length > 0);
+        const placedCountBySub = new Map();
+        linkedDistSchools.forEach((sch) => {
+          const lat = Number(sch.latitude);
+          const lon = Number(sch.longitude);
+          let sx = null;
+          let sy = null;
+          if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= 22 && lat <= 31 && lon >= 68 && lon <= 79) {
+            const [mx, my] = lonLatToRajMap(lon, lat);
+            [sx, sy] = pxy(mx, my);
+          } else {
+            const subK = normKey(sch.tahasilName || sch.subdistrictName || sch.tehsilName || "");
+            const basePt = subCentroidByKey.get(subK);
+            if (basePt) {
+              const idx = placedCountBySub.get(subK) || 0;
+              placedCountBySub.set(subK, idx + 1);
+              const angle = (idx * 2.39996);
+              const rad = 16 + Math.min(44, Math.floor(idx / 5) * 14);
+              sx = basePt[0] + Math.cos(angle) * rad;
+              sy = basePt[1] + 18 + Math.sin(angle) * (rad * 0.72);
+            }
+          }
+          if (sx !== null && sy !== null && Number.isFinite(sx) && Number.isFinite(sy)) {
+            const sName = String(sch.schoolName || sch.name || sch.schoolCode || "School").trim();
+            const vName = String(sch.villageName || "").trim();
+            const shortName = sName.length > 26 ? `${sName.slice(0, 25)}…` : sName;
+            const pinLabel = vName ? `${shortName} (${vName})` : shortName;
+            schoolPins.push(
+              `<g class="vt-dist-school-pin" style="pointer-events:none;">` +
+              `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="5.5" fill="#15803d" stroke="#ffffff" stroke-width="2" />` +
+              `<text class="vt-map-label" data-base-font="10.5" data-base-sw="2.8" x="${sx.toFixed(1)}" y="${(sy - 9).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#14532d" style="paint-order:stroke;stroke:#ffffff;stroke-width:2.8px;">${escapeHtml(pinLabel)}</text>` +
+              `</g>`
+            );
+          }
+        });
+
+        g.innerHTML = `<g id="vtSatelliteLayer"></g>` + parts.join("") + labels.join("") + schoolPins.join("");
         clampMapTransform();
         applySvgViewportTransform();
         if (satelliteEnabled) renderSatelliteTilesNow();
-        legendEl.textContent = `जिला: ${distName} • ${allSubs.length} उपखंड • किसी भी उपखंड पर क्लिक कर गाँव नक्शा खोलें`;
+        const pinSummary = schoolPins.length > 0 ? ` • 🏫 ${schoolPins.length} विद्यालय पिन` : "";
+        legendEl.textContent = `जिला: ${distName} • ${allSubs.length} उपखंड${pinSummary} • किसी भी उपखंड पर क्लिक कर गाँव नक्शा खोलें`;
         g.querySelectorAll(".vt-geo-poly[data-sub]").forEach((el) => {
           el.addEventListener("click", () => {
             if (suppressNextPolyClick) { suppressNextPolyClick = false; return; }
