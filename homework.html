@@ -93,8 +93,17 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      rtdbGet,
       allocateNextEntityId,
       saveHomeworkCheckItem,
+      deleteHomeworkCheckToRecycleBin,
+      restoreHomeworkCheckFromRecycleBin,
+      saveTeacherAttendanceItem,
+      evaluateWebTeacherDayStatus,
+      evaluateWebTeacherDateHomeworkPolicy,
+      understoodOkLabel,
+      TEACHER_ATT_REMARKS,
+      refreshVidyaTrackBellEngine,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
       logWebActivity,
@@ -132,7 +141,144 @@
       let subjectsList = [];
       let studentsList = [];
       let hwRecords = [];
+      let attendanceList = [];
+      let holidaysList = [];
+      let schoolTimingNode = null;
+      let myTeacherId = 0;
+      let myTeacherGender = "";
+      let recycleBinList = [];
       let teacherScope = { isTeacher: false, classTeacherClassIds: new Set(), assignedClassIds: new Set(), assignedSubjectIdsByClass: new Map() };
+
+      const showHwPolicyModal = ({ title, message, confirmLabel = "", onConfirm = null }) => {
+        document.getElementById("vtHwPolicyModal")?.remove();
+        const okLabel = understoodOkLabel(myTeacherGender);
+        const modal = document.createElement("div");
+        modal.id = "vtHwPolicyModal";
+        modal.className = "modal-overlay open";
+        // Non-outside-dismissible modal
+        modal.innerHTML = `
+          <div class="modal-box" style="max-width:440px;">
+            <div class="modal-header">
+              <h3>${escapeHtml(title)}</h3>
+              <button type="button" class="btn btn-sm btn-soft" id="vtHwModalCloseX">✕</button>
+            </div>
+            <div class="modal-body">
+              <div class="alert-box ${confirmLabel ? "alert-info" : "alert-danger"}" style="margin:0;font-size:13.5px;line-height:1.55;">
+                ${escapeHtml(message)}
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;">
+              <button type="button" class="btn btn-outline btn-sm" id="vtHwModalCancelBtn" style="min-height:42px;">${confirmLabel ? "रद्द करें" : escapeHtml(okLabel)}</button>
+              ${confirmLabel ? `<button type="button" class="btn btn-accent btn-sm" id="vtHwModalConfirmBtn" style="min-height:42px;">${escapeHtml(confirmLabel)}</button>` : ""}
+            </div>
+          </div>
+        `;
+        modal.querySelector("#vtHwModalCloseX")?.addEventListener("click", () => modal.remove());
+        modal.querySelector("#vtHwModalCancelBtn")?.addEventListener("click", () => modal.remove());
+        if (confirmLabel && typeof onConfirm === "function") {
+          modal.querySelector("#vtHwModalConfirmBtn")?.addEventListener("click", async (e) => {
+            e.currentTarget.disabled = true;
+            e.currentTarget.textContent = "सहेजा जा रहा है...";
+            try {
+              await onConfirm();
+              modal.remove();
+            } catch (err) {
+              showToast(`त्रुटि: ${err?.message || "प्रक्रिया विफल"}`);
+              e.currentTarget.disabled = false;
+              e.currentTarget.textContent = confirmLabel;
+            }
+          });
+        }
+        document.body.appendChild(modal);
+      };
+
+      const isDateHolidayOrSundayForHw = (isoDateStr) => {
+        const clean = toIsoDate(isoDateStr) || getLocalIsoDate();
+        const dt = new Date(`${clean}T12:00:00`);
+        if (!Number.isNaN(dt.getTime()) && dt.getDay() === 0) return true;
+        return (holidaysList || []).some((h) => {
+          const s = toIsoDate(h.startDate || h.date);
+          const e = toIsoDate(h.endDate || h.startDate || h.date);
+          return Boolean(s) && clean >= s && clean <= (e || s);
+        });
+      };
+
+      const isTodayHolidayOrSundayForHw = () => isDateHolidayOrSundayForHw(getLocalIsoDate());
+
+      const getMyTeacherAttRecordForDate = (targetIso) => {
+        if (!myTeacherId) return null;
+        const clean = toIsoDate(targetIso) || getLocalIsoDate();
+        return (attendanceList || [])
+          .filter((a) =>
+            String(a.targetType || "").toUpperCase() === "TEACHER" &&
+            Number(a.targetId) === myTeacherId &&
+            toIsoDate(a.date) === clean
+          )
+          .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0] || null;
+      };
+
+      const getMyTodayTeacherAttRecord = () => getMyTeacherAttRecordForDate(getLocalIsoDate());
+
+      const validateTeacherForSelectedHwDate = (targetIso, onProceedAfterTodayAtt = null) => {
+        if (session.role !== "TEACHER" || myTeacherId <= 0) return true;
+        const cleanTarget = toIsoDate(targetIso) || getLocalIsoDate();
+        const todayIso = getLocalIsoDate();
+        if (cleanTarget === todayIso) {
+          const tEval = evaluateWebTeacherDayStatus(
+            getMyTodayTeacherAttRecord(),
+            schoolTimingNode,
+            isTodayHolidayOrSundayForHw(),
+            new Date()
+          );
+          if (tEval.homeworkBlockMessage) {
+            showHwPolicyModal({
+              title: "🔒 गृहकार्य सेव करने की अनुमति नहीं",
+              message: tEval.homeworkBlockMessage
+            });
+            return false;
+          }
+          if (tEval.needsQuickAttendancePopup && typeof onProceedAfterTodayAtt === "function") {
+            showHwPolicyModal({
+              title: "📋 आज की शिक्षक हाजिरी दर्ज करें",
+              message: "आज आपकी उपस्थिति अभी सेव नहीं हुई है। क्या आप अभी अपनी आज की Present उपस्थिति सेव करके गृहकार्य सहेजना चाहते हैं?",
+              confirmLabel: "✓ Present दर्ज कर गृहकार्य सहेजें",
+              onConfirm: async () => {
+                const targetRecId = await allocateNextEntityId(session, "maxAttendanceId", attendanceList);
+                const payload = {
+                  id: targetRecId,
+                  date: todayIso,
+                  sessionId: Number(session.activeSessionId || 1),
+                  currentSessionId: Number(session.activeSessionId || 1),
+                  targetType: "TEACHER",
+                  targetId: myTeacherId,
+                  classId: -1,
+                  meeting1Status: "PRESENT",
+                  meeting2Status: "PRESENT",
+                  remarks: TEACHER_ATT_REMARKS.HW_SELF,
+                  updatedAt: Date.now()
+                };
+                await saveTeacherAttendanceItem(session, payload);
+                attendanceList.push(payload);
+                refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true }).catch(() => {});
+                showToast("आपकी Present उपस्थिति दर्ज की गई ✓");
+                await onProceedAfterTodayAtt();
+              }
+            });
+            return false;
+          }
+          return true;
+        }
+        const dateRec = getMyTeacherAttRecordForDate(cleanTarget);
+        const dateEval = evaluateWebTeacherDateHomeworkPolicy(cleanTarget, dateRec, isDateHolidayOrSundayForHw(cleanTarget));
+        if (!dateEval.isAllowed) {
+          showHwPolicyModal({
+            title: "🔒 चुनी गई दिनांक पर गृहकार्य बंद",
+            message: dateEval.message
+          });
+          return false;
+        }
+        return true;
+      };
 
       // Draft map keyed by studentId for currently selected (classId, subjectId, hwDate)
       const draftMap = new Map();
@@ -412,9 +558,12 @@
                       </div>
                     </td>
                     <td>
-                      <button type="button" class="btn btn-sm hw-toggle-btn ${draft.isChecked ? "btn-accent" : "btn-outline"}" data-sid="${sid}" ${isHwBlocked ? "disabled" : ""}>
-                        ${draft.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण"}
-                      </button>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                        <button type="button" class="btn btn-sm hw-toggle-btn ${draft.isChecked ? "btn-accent" : "btn-outline"}" data-sid="${sid}" ${isHwBlocked ? "disabled" : ""}>
+                          ${draft.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण"}
+                        </button>
+                        ${!isHwBlocked ? `<button type="button" class="btn btn-sm btn-soft hw-20slots-btn" data-sid="${sid}" title="20 स्लॉट देखें, जोड़ें, डिलीट व रिस्टोर करें">📋 20 स्लॉट</button>` : ""}
+                      </div>
                     </td>
                     <td>
                       <input type="text" class="hw-rem-inp" data-sid="${sid}" value="${escapeHtml(draft.remarks)}" placeholder="${isHwBlocked ? "बंद (केवल 6+)" : "वैकल्पिक टिप्पणी"}" ${isHwBlocked ? "disabled" : ""} style="min-height:36px;padding:6px 8px;min-width:130px;" />
@@ -429,6 +578,22 @@
         if (!isHwBlocked) {
           mount.querySelectorAll(".hw-toggle-btn").forEach((btn) => {
             btn.addEventListener("click", () => {
+              // Immediate check for both checked/unchecked button taps when teacher is Absent/Leave/Half-Day blocked
+              if (session.role === "TEACHER" && myTeacherId > 0) {
+                const tEval = evaluateWebTeacherDayStatus(
+                  getMyTodayTeacherAttRecord(),
+                  schoolTimingNode,
+                  isTodayHolidayOrSundayForHw(),
+                  new Date()
+                );
+                if (tEval.homeworkBlockMessage) {
+                  showHwPolicyModal({
+                    title: "🔒 गृहकार्य सेव करने की अनुमति नहीं",
+                    message: tEval.homeworkBlockMessage
+                  });
+                  return;
+                }
+              }
               const sid = Number(btn.getAttribute("data-sid"));
               const entry = draftMap.get(sid);
               if (!entry) return;
@@ -436,6 +601,18 @@
               btn.className = "btn btn-sm hw-toggle-btn " + (entry.isChecked ? "btn-accent" : "btn-outline");
               btn.textContent = entry.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण";
               updateSummary();
+            });
+          });
+
+          mount.querySelectorAll(".hw-20slots-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const sid = Number(btn.getAttribute("data-sid"));
+              const stu = studentsList.find((s) => Number(s.id) === sid);
+              const cidNow = Number(document.getElementById("classSelect").value || 0);
+              const subSel = document.getElementById("subjectSelect");
+              const subIdNow = Number(subSel.value || 0);
+              const subNameNow = subSel.options[subSel.selectedIndex]?.text || "General";
+              if (stu && cidNow) openStudent20SlotsModal(stu, cidNow, subIdNow, subNameNow);
             });
           });
 
@@ -463,11 +640,7 @@
       document.getElementById("hwTimeFilter").addEventListener("change", () => renderHomeworkTable(true));
       document.getElementById("hwSortSelect").addEventListener("change", () => renderHomeworkTable(true));
 
-      document.getElementById("saveHwBtn").addEventListener("click", async () => {
-        if (isSelectedClassHwBlocked()) {
-          showToast("कक्षा 1 से 5 के विद्यार्थियों का होमवर्क चेक सेव या अपडेट करना बंद (डिसेबल) है।");
-          return;
-        }
+      const executeSaveHomeworkNow = async () => {
         const btn = document.getElementById("saveHwBtn");
         const cid = Number(document.getElementById("classSelect").value || 0);
         const subSel = document.getElementById("subjectSelect");
@@ -535,6 +708,292 @@
           btn.disabled = false;
           btn.textContent = "💾 गृहकार्य सहेजें";
         }
+      };
+
+      // 20-Slot Student Homework Modal (Delete Confirm -> Recycle Bin, + Restore Choice & Selected-Date Attendance Validation)
+      const openStudent20SlotsModal = (stu, cid, subId, subName) => {
+        document.getElementById("vtHw20SlotsModal")?.remove();
+        const overlay = document.createElement("div");
+        overlay.id = "vtHw20SlotsModal";
+        overlay.className = "modal-overlay open";
+
+        const getMatchingRecycled = () => {
+          return (recycleBinList || []).filter((item) => {
+            if (String(item.itemType || "").toUpperCase() !== "HOMEWORK_CHECK") return false;
+            try {
+              const rawData = item.itemDataJson || item.jsonData;
+              const parsed = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
+              return parsed && Number(parsed.classId) === cid && Number(parsed.studentId) === Number(stu.id) && Number(parsed.subjectId) === subId;
+            } catch (_) {
+              return false;
+            }
+          });
+        };
+
+        const openNewSlotDateDialog = (slotIdx) => {
+          document.getElementById("vtHwSlotDateModal")?.remove();
+          const dMod = document.createElement("div");
+          dMod.id = "vtHwSlotDateModal";
+          dMod.className = "modal-overlay open";
+          dMod.innerHTML = `
+            <div class="modal-box" style="max-width:420px;">
+              <div class="modal-header">
+                <h3>➕ स्लॉट #${slotIdx} — होमवर्क चेक सेव करें</h3>
+                <button type="button" class="btn btn-sm btn-soft" id="vtSlotDateCloseX">✕</button>
+              </div>
+              <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+                <div class="form-group">
+                  <label for="vtSlotDateInput">दिनांक चुनें *</label>
+                  <input type="date" id="vtSlotDateInput" value="${escapeHtml(getLocalIsoDate())}" max="${escapeHtml(getLocalIsoDate())}" />
+                </div>
+                <div class="form-group">
+                  <label for="vtSlotRemInput">टिप्पणी (वैकल्पिक)</label>
+                  <input type="text" id="vtSlotRemInput" placeholder="गृहकार्य टिप्पणी लिखें..." />
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-outline btn-sm" id="vtSlotDateCancel">रद्द करें</button>
+                <button type="button" class="btn btn-primary btn-sm" id="vtSlotDateSave">💾 सेव करें</button>
+              </div>
+            </div>
+          `;
+          dMod.querySelector("#vtSlotDateCloseX")?.addEventListener("click", () => dMod.remove());
+          dMod.querySelector("#vtSlotDateCancel")?.addEventListener("click", () => dMod.remove());
+          dMod.querySelector("#vtSlotDateSave")?.addEventListener("click", async (e) => {
+            const chosenDate = dMod.querySelector("#vtSlotDateInput")?.value || "";
+            const chosenRem = (dMod.querySelector("#vtSlotRemInput")?.value || "").trim();
+            if (!chosenDate) return;
+            const doSaveSlot = async () => {
+              const btn = e.currentTarget;
+              btn.disabled = true;
+              btn.textContent = "सहेजा जा रहा है...";
+              try {
+                const now = new Date();
+                const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+                const nextId = await allocateNextEntityId(session, "maxHomeworkCheckId", hwRecords);
+                const payload = {
+                  id: nextId,
+                  sessionId: Number(session.activeSessionId || 1),
+                  currentSessionId: Number(session.activeSessionId || 1),
+                  classId: cid,
+                  studentId: Number(stu.id),
+                  subjectId: subId,
+                  subjectName: subName,
+                  checkSlotIndex: slotIdx,
+                  checkDate: chosenDate,
+                  checkTime: timeStr,
+                  checkTimestamp: Date.now(),
+                  checkedByTeacherId: Number(session.teacherId || -1),
+                  checkedByTeacherName: session.displayName || session.username || "Web User",
+                  isChecked: true,
+                  isDoubleChecked: false,
+                  doubleCheckSlotIndex: 0,
+                  doubleCheckedBy: "",
+                  doubleCheckedDate: "",
+                  doubleCheckedTime: "",
+                  doubleCheckedTimestamp: -1,
+                  remarks: chosenRem,
+                  updatedAt: Date.now()
+                };
+                await saveHomeworkCheckItem(session, payload);
+                hwRecords.push(payload);
+                dMod.remove();
+                showToast(`स्लॉट #${slotIdx} (${chosenDate}) का गृहकार्य सेव किया गया ✓`);
+                render20Slots();
+                renderHomeworkTable(true);
+              } catch (err) {
+                showToast(`त्रुटि: ${err?.message || err}`, true);
+                btn.disabled = false;
+                btn.textContent = "💾 सेव करें";
+              }
+            };
+            if (!validateTeacherForSelectedHwDate(chosenDate, doSaveSlot)) return;
+            await doSaveSlot();
+          });
+          document.body.appendChild(dMod);
+        };
+
+        const openRestoreOrNewChoice = (slotIdx, recycledItems) => {
+          document.getElementById("vtHwChoiceModal")?.remove();
+          const cMod = document.createElement("div");
+          cMod.id = "vtHwChoiceModal";
+          cMod.className = "modal-overlay open";
+          cMod.innerHTML = `
+            <div class="modal-box" style="max-width:460px;">
+              <div class="modal-header">
+                <h3>स्लॉट #${slotIdx} — विकल्प चुनें</h3>
+                <button type="button" class="btn btn-sm btn-soft" id="vtChoiceCloseX">✕</button>
+              </div>
+              <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+                <div class="alert-box alert-info" style="margin:0;font-size:12.5px;">
+                  इस विद्यार्थी व विषय के <strong>${recycledItems.length}</strong> डिलीट किए गए होमवर्क चेक रिसाइकल बिन में उपलब्ध हैं।
+                </div>
+                <button type="button" class="btn btn-accent btn-sm" id="vtChoiceRestoreBtn" style="min-height:44px;">♻️ डिलीट होमवर्क रिस्टोर करें (${recycledItems.length})</button>
+                <button type="button" class="btn btn-primary btn-sm" id="vtChoiceNewBtn" style="min-height:44px;">➕ नया होमवर्क चेक सेव करें</button>
+                <div id="vtChoiceRestoreList" style="display:none;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;">
+                  ${recycledItems.map((b) => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);">
+                      <div style="font-size:12px;">
+                        <strong>${escapeHtml(b.title || "होमवर्क")}</strong>
+                        <div style="color:var(--text-muted);">${escapeHtml(b.subtitle || "")}</div>
+                      </div>
+                      <button type="button" class="btn btn-sm btn-accent vt-restore-bin-btn" data-binid="${b.id}">रिस्टोर</button>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-outline btn-sm" id="vtChoiceCancel">रद्द करें</button>
+              </div>
+            </div>
+          `;
+          cMod.querySelector("#vtChoiceCloseX")?.addEventListener("click", () => cMod.remove());
+          cMod.querySelector("#vtChoiceCancel")?.addEventListener("click", () => cMod.remove());
+          cMod.querySelector("#vtChoiceNewBtn")?.addEventListener("click", () => {
+            cMod.remove();
+            openNewSlotDateDialog(slotIdx);
+          });
+          cMod.querySelector("#vtChoiceRestoreBtn")?.addEventListener("click", () => {
+            const listEl = cMod.querySelector("#vtChoiceRestoreList");
+            if (listEl) listEl.style.display = "flex";
+          });
+          cMod.querySelectorAll(".vt-restore-bin-btn").forEach((rBtn) => {
+            rBtn.addEventListener("click", async () => {
+              const bid = Number(rBtn.getAttribute("data-binid"));
+              const binObj = recycledItems.find((x) => Number(x.id) === bid);
+              if (!binObj) return;
+              rBtn.disabled = true;
+              rBtn.textContent = "रिस्टोर...";
+              try {
+                const restored = await restoreHomeworkCheckFromRecycleBin(session, binObj, slotIdx);
+                hwRecords.push(restored);
+                recycleBinList = recycleBinList.filter((x) => Number(x.id) !== bid);
+                cMod.remove();
+                showToast(`होमवर्क स्लॉट #${slotIdx} में रिस्टोर किया गया ✓`);
+                render20Slots();
+                renderHomeworkTable(true);
+              } catch (err) {
+                showToast(`रिस्टोर त्रुटि: ${err?.message || err}`, true);
+                rBtn.disabled = false;
+                rBtn.textContent = "रिस्टोर";
+              }
+            });
+          });
+          document.body.appendChild(cMod);
+        };
+
+        const render20Slots = () => {
+          const studentRecs = hwRecords
+            .filter((r) => Number(r.classId) === cid && Number(r.studentId) === Number(stu.id) && Number(r.subjectId) === subId && r.isChecked)
+            .sort((a, b) => Number(a.checkSlotIndex || 0) - Number(b.checkSlotIndex || 0));
+          const slotMap = new Map();
+          studentRecs.forEach((r) => {
+            const sIdx = Number(r.checkSlotIndex || 0);
+            if (sIdx >= 1 && sIdx <= 20 && !slotMap.has(sIdx)) slotMap.set(sIdx, r);
+          });
+          studentRecs.forEach((r) => {
+            if (!Array.from(slotMap.values()).includes(r)) {
+              for (let i = 1; i <= 20; i++) {
+                if (!slotMap.has(i)) { slotMap.set(i, r); break; }
+              }
+            }
+          });
+          const recycledCnt = getMatchingRecycled().length;
+
+          overlay.innerHTML = `
+            <div class="modal-box" style="max-width:680px;">
+              <div class="modal-header">
+                <div>
+                  <h3 style="margin:0;">📋 20 होमवर्क स्लॉट — ${escapeHtml(stu.fullName || "")}</h3>
+                  <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">विषय: ${escapeHtml(subName)} • रोल: ${escapeHtml(stu.rollNo || "-")} ${recycledCnt > 0 ? `• ♻️ रिस्टोर योग्य: ${recycledCnt}` : ""}</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-soft" id="vt20CloseX">✕</button>
+              </div>
+              <div class="modal-body" style="max-height:65vh;overflow-y:auto;">
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;">
+                  ${Array.from({ length: 20 }, (_, i) => i + 1).map((slotIdx) => {
+                    const rec = slotMap.get(slotIdx);
+                    if (rec) {
+                      return `
+                        <div style="border:1.5px solid #16a34a;background:#f0fdf4;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:4px;">
+                          <div style="display:flex;justify-content:space-between;align-items:center;">
+                            <span style="font-size:11px;font-weight:800;color:#166534;">स्लॉट #${slotIdx}</span>
+                            <button type="button" class="btn btn-sm vt-del-slot-btn" data-recid="${rec.id}" title="डिलीट करें" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;padding:2px 6px;min-height:28px;font-size:11px;">🗑️</button>
+                          </div>
+                          <div style="font-size:12px;font-weight:700;color:#14532d;">📅 ${escapeHtml(rec.checkDate || "-")}</div>
+                          ${rec.remarks ? `<div style="font-size:11px;color:#334155;">📝 ${escapeHtml(rec.remarks)}</div>` : ""}
+                        </div>
+                      `;
+                    }
+                    return `
+                      <button type="button" class="vt-add-slot-btn" data-slot="${slotIdx}" style="border:1.5px dashed #94a3b8;background:#f8fafc;color:#1e293b;border-radius:10px;padding:12px 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:76px;font-family:inherit;">
+                        <span style="font-size:11px;font-weight:700;color:#64748b;">स्लॉट #${slotIdx}</span>
+                        <span style="font-size:16px;font-weight:800;color:var(--primary);">＋</span>
+                      </button>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-primary btn-sm" id="vt20CloseBtn">बंद करें</button>
+              </div>
+            </div>
+          `;
+
+          overlay.querySelector("#vt20CloseX")?.addEventListener("click", () => overlay.remove());
+          overlay.querySelector("#vt20CloseBtn")?.addEventListener("click", () => overlay.remove());
+
+          overlay.querySelectorAll(".vt-add-slot-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const sIdx = Number(btn.getAttribute("data-slot"));
+              const recItems = getMatchingRecycled();
+              if (recItems.length > 0) {
+                openRestoreOrNewChoice(sIdx, recItems);
+              } else {
+                openNewSlotDateDialog(sIdx);
+              }
+            });
+          });
+
+          overlay.querySelectorAll(".vt-del-slot-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const recId = Number(btn.getAttribute("data-recid"));
+              const recObj = hwRecords.find((r) => Number(r.id) === recId);
+              if (!recObj) return;
+              showHwPolicyModal({
+                title: "🗑️ होमवर्क चेक डिलीट पुष्टि",
+                message: `क्या आप वाकई दिनांक ${recObj.checkDate || "-"} (स्लॉट #${recObj.checkSlotIndex || 1}) का यह होमवर्क चेक डिलीट करना चाहते हैं? इसे बाद में रिस्टोर किया जा सकेगा।`,
+                confirmLabel: "हाँ, डिलीट करें",
+                onConfirm: async () => {
+                  const binItem = await deleteHomeworkCheckToRecycleBin(session, recObj, stu.fullName || "");
+                  hwRecords = hwRecords.filter((r) => Number(r.id) !== recId);
+                  recycleBinList.unshift(binItem);
+                  showToast("होमवर्क चेक डिलीट होकर रिसाइकल बिन में सुरक्षित किया गया ✓");
+                  render20Slots();
+                  renderHomeworkTable(true);
+                }
+              });
+            });
+          });
+        };
+
+        render20Slots();
+        document.body.appendChild(overlay);
+      };
+
+      document.getElementById("saveHwBtn").addEventListener("click", async () => {
+        if (isSelectedClassHwBlocked()) {
+          showHwPolicyModal({
+            title: "⚠️ गृहकार्य जांच बंद (कक्षा 1–5)",
+            message: "कक्षा 1 से 5 के विद्यार्थियों का होमवर्क चेक सेव या अपडेट करना बंद (डिसेबल) है।"
+          });
+          return;
+        }
+        const chosenIso = dateInput.value || getLocalIsoDate();
+        if (!validateTeacherForSelectedHwDate(chosenIso, executeSaveHomeworkNow)) {
+          return;
+        }
+        await executeSaveHomeworkNow();
       });
 
       document.getElementById("classSelect").addEventListener("change", () => {
@@ -546,16 +1005,39 @@
 
       const loadAll = async (force = false) => {
         try {
-          const [classes, subjects, students, homework, teachers, periods, assignments] = await Promise.all([
+          const isTch = session.role === "TEACHER";
+          const [classes, subjects, students, homework, teachers, periods, assignments, attendance, holidays, timingNode, recycleItems] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
+            isTch ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
+            isTch ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
+            isTch ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
+            isTch ? fetchSchoolEntity(session, "attendance", true).catch(() => []) : Promise.resolve([]),
+            isTch ? fetchSchoolEntity(session, "holidays", force).catch(() => []) : Promise.resolve([]),
+            isTch
+              ? fetchSchoolEntity(session, "School_Timing", force).catch(async () =>
+                  rtdbGet(session.dataUrl, `${session.nodeName}/School_Timing`, session.webApiKey).catch(() => null)
+                )
+              : Promise.resolve(null),
+            fetchSchoolEntity(session, "recycle_bin", force).catch(() => [])
           ]);
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+          attendanceList = attendance || [];
+          holidaysList = holidays || [];
+          schoolTimingNode = timingNode;
+          recycleBinList = Array.isArray(recycleItems) ? recycleItems : [];
+          if (isTch) {
+            const cleanMob = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+            const myTch =
+              teachers.find((t) => Number(session.teacherId) > 0 && Number(t.id) === Number(session.teacherId)) ||
+              teachers.find((t) => cleanMob(t.mobileNumber || t.phone) && cleanMob(t.mobileNumber || t.phone) === cleanMob(session.mobileNumber || session.username)) ||
+              teachers.find((t) => String(t.fullName || t.name || "").trim().toLowerCase() === String(session.displayName || "").trim().toLowerCase()) ||
+              null;
+            myTeacherId = Number(myTch?.id || session.teacherId || 0);
+            myTeacherGender = String(myTch?.gender || "").trim();
+          }
           const sortedAll = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
           classesList = teacherScope.isTeacher
             ? sortedAll.filter((c) => {
