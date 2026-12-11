@@ -17,7 +17,7 @@
       <div class="brand-crest">🏫</div>
       <h1 style="text-align:center;margin:0;font-size:21px;color:#123666;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;">
         <span>VidyaTrack Web Portal</span>
-        <span id="webPortalVersionBadge" style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:0.25px;background:#e0ecff;color:#123666;border:1px solid #93c5fd;line-height:1.25;">v2.0</span>
+        <span id="webPortalVersionBadge" style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:0.25px;background:#e0ecff;color:#123666;border:1px solid #93c5fd;line-height:1.25;">v2.1</span>
       </h1>
       <p style="text-align:center;margin:4px 0 0 0;font-size:13px;color:#475569;">
         iPhone, iPad व ब्राउज़र के लिए ऑनलाइन स्कूल पोर्टल
@@ -93,6 +93,7 @@
             <span>लॉगिन सेव रखें (अगली बार सीधे पोर्टल खुलेगा)</span>
           </label>
           <button type="submit" class="btn btn-primary btn-block" id="schoolLoginBtn">पोर्टल में प्रवेश करें →</button>
+          <button type="button" class="btn btn-soft btn-block btn-sm" id="openSchoolRecoveryBtn" style="min-height:40px;">🔑 स्कूल पासवर्ड भूल गए? (Password Recovery)</button>
         </form>
 
         <div class="alert-box alert-info" style="margin-top:12px;margin-bottom:0;font-size:12.5px;">
@@ -113,6 +114,72 @@
     </div>
   </main>
 
+  <!-- Multi-Step School Password Recovery Modal (Exact Android SchoolViewModel Parity) -->
+  <div class="modal-overlay" id="recoveryModal" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:520px;">
+      <div class="modal-header">
+        <h3>🔑 स्कूल पासवर्ड रिकवरी (Password Recovery)</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeRecoveryX">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:11px;">
+        <div id="recErrBox" class="alert-box alert-danger" style="display:none;margin:0;font-size:12.5px;"></div>
+        <div id="recOkBox" class="alert-box alert-success" style="display:none;margin:0;font-size:12.5px;"></div>
+
+        <!-- Step A: Find Account -->
+        <div id="recStepFind">
+          <div class="alert-box alert-info" style="margin:0 0 10px 0;font-size:12.5px;">
+            अपना <strong>यूज़रनेम</strong> या <strong>10 अंकों का मोबाइल नंबर</strong> दर्ज करें। सुरक्षा प्रश्न व विद्यालय विवरण सत्यापित कर आप तुरंत नया पासवर्ड सेट कर सकते हैं।
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="form-group">
+              <label for="recUserInput">यूज़रनेम या मोबाइल नंबर *</label>
+              <input type="text" id="recUserInput" placeholder="जैसे: userone, TCH101 या मोबाइल नंबर" />
+            </div>
+            <div class="form-group">
+              <label for="recSchoolCodeOpt">विद्यालय कोड (वैकल्पिक — यदि एकाधिक विद्यालय हों)</label>
+              <input type="text" id="recSchoolCodeOpt" placeholder="उदा. 101" />
+            </div>
+            <button type="button" class="btn btn-primary btn-block" id="recFindBtn" style="min-height:42px;">🔍 खाता खोजें</button>
+          </div>
+          <div id="recCandidatesMount" style="margin-top:12px;display:none;"></div>
+        </div>
+
+        <!-- Step B: Multi-Layer Verify & Reset -->
+        <form id="recVerifyForm" style="display:none;flex-direction:column;gap:10px;">
+          <div id="recAccountSummary" class="alert-box alert-info" style="margin:0;font-size:12.5px;"></div>
+
+          <div class="form-group">
+            <label id="recSecQuestionLabel" for="recSecAnswer">सुरक्षा प्रश्न *</label>
+            <input type="text" id="recSecAnswer" required placeholder="सुरक्षा प्रश्न का सही उत्तर लिखें" />
+          </div>
+
+          <!-- Dynamic Role-Specific Fields -->
+          <div id="recRoleFieldsMount" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+          <div class="vt-policy-box" id="recPolicyHint" style="font-size:11.5px;"></div>
+          <div class="form-group">
+            <label for="recNewPass">नया पासवर्ड *</label>
+            <div class="vt-pw-wrap">
+              <input type="password" id="recNewPass" required autocomplete="new-password" placeholder="नया मजबूत पासवर्ड लिखें" />
+              <button type="button" class="vt-pw-eye" data-pw-target="recNewPass" aria-label="नया पासवर्ड दिखाएं/छुपाएं">👁️</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="recConfirmPass">नया पासवर्ड पुनः दर्ज करें *</label>
+            <div class="vt-pw-wrap">
+              <input type="password" id="recConfirmPass" required autocomplete="new-password" placeholder="नया पासवर्ड दोबारा लिखें" />
+              <button type="button" class="vt-pw-eye" data-pw-target="recConfirmPass" aria-label="पुष्टि पासवर्ड दिखाएं/छुपाएं">👁️</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px;">
+            <button type="button" class="btn btn-outline btn-sm" id="recBackToFindBtn" style="min-height:40px;">← खाता बदलें</button>
+            <button type="submit" class="btn btn-accent btn-sm" id="recResetSubmitBtn" style="min-height:40px;">✅ सत्यापित करें व पासवर्ड रीसेट करें</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       auth,
@@ -123,6 +190,10 @@
       firebaseGoogleSignIn,
       checkGoogleRedirectResult,
       authenticateSchoolUser,
+      findPasswordRecoveryCandidates,
+      loadPasswordRecoveryContext,
+      verifyAndResetWebPassword,
+      PASSWORD_RULES_HINT_HI,
       getWebSession,
       getHomeUrlForRole,
       loadRememberedLogin,
@@ -236,6 +307,13 @@
       }
       if (fbUser) {
         switchToStep(2, fbUser);
+        try {
+          const pendingRecUser = localStorage.getItem("vt_open_recovery_on_login");
+          if (pendingRecUser !== null) {
+            localStorage.removeItem("vt_open_recovery_on_login");
+            openRecoveryModal(pendingRecUser || document.getElementById("vtUsername").value.trim());
+          }
+        } catch (_) {}
       } else {
         switchToStep(1);
       }
@@ -364,6 +442,225 @@
         showStatus(escapeHtml(err?.message || "लॉगिन विफल रहा।"), "danger");
       } finally {
         btn.disabled = false;
+      }
+    });
+
+    // ==================== MULTI-STEP SCHOOL PASSWORD RECOVERY MODAL ====================
+    const recModal = document.getElementById("recoveryModal");
+    const recErrBox = document.getElementById("recErrBox");
+    const recOkBox = document.getElementById("recOkBox");
+    const recStepFind = document.getElementById("recStepFind");
+    const recVerifyForm = document.getElementById("recVerifyForm");
+    const recCandidatesMount = document.getElementById("recCandidatesMount");
+    const recRoleFieldsMount = document.getElementById("recRoleFieldsMount");
+    document.getElementById("recPolicyHint").textContent = PASSWORD_RULES_HINT_HI;
+
+    let activeRecCandidate = null;
+    let activeRecContext = null;
+
+    const showRecErr = (msg) => {
+      recOkBox.style.display = "none";
+      recErrBox.textContent = msg;
+      recErrBox.style.display = "block";
+    };
+    const clearRecAlerts = () => {
+      recErrBox.style.display = "none";
+      recOkBox.style.display = "none";
+    };
+
+    function openRecoveryModal(prefillUser = "") {
+      clearRecAlerts();
+      activeRecCandidate = null;
+      activeRecContext = null;
+      recStepFind.style.display = "block";
+      recVerifyForm.style.display = "none";
+      recCandidatesMount.style.display = "none";
+      recCandidatesMount.innerHTML = "";
+      recVerifyForm.reset();
+      document.getElementById("recUserInput").value = prefillUser || document.getElementById("vtUsername").value.trim() || "";
+      recModal.classList.add("open");
+    }
+
+    const closeRecoveryModal = () => recModal.classList.remove("open");
+    document.getElementById("closeRecoveryX").addEventListener("click", closeRecoveryModal);
+    document.getElementById("openSchoolRecoveryBtn").addEventListener("click", () => openRecoveryModal());
+    document.getElementById("recBackToFindBtn").addEventListener("click", () => {
+      clearRecAlerts();
+      recVerifyForm.style.display = "none";
+      recStepFind.style.display = "block";
+    });
+
+    async function selectRecoveryCandidate(cand) {
+      clearRecAlerts();
+      activeRecCandidate = cand;
+      activeRecContext = null;
+      recStepFind.style.display = "none";
+      recVerifyForm.style.display = "flex";
+      document.getElementById("recAccountSummary").innerHTML = `
+        <strong>👤 ${escapeHtml(cand.displayName)}</strong> (${escapeHtml(cand.roleLabel)})<br>
+        यूज़रनेम: <code>${escapeHtml(cand.username)}</code> • विद्यालय: <strong>${escapeHtml(cand.schoolName)}</strong>
+      `;
+      document.getElementById("recSecQuestionLabel").textContent = `सुरक्षा प्रश्न: ${cand.securityQuestion} *`;
+      recRoleFieldsMount.innerHTML = `<div style="font-size:12.5px;color:#475569;">सत्यापन प्रश्न लोड हो रहे हैं...</div>`;
+
+      try {
+        const ctx = await loadPasswordRecoveryContext(cand);
+        activeRecContext = ctx;
+        const clsOpts = (ctx.classes || []).map((c) => `<option value="${c.id}">${escapeHtml(`${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`)}</option>`).join("");
+
+        if (cand.role === "STANDARD_USER") {
+          recRoleFieldsMount.innerHTML = `
+            <div class="form-group">
+              <label for="recSchoolCodeIn">विद्यालय कोड (School Code) *</label>
+              <input type="text" id="recSchoolCodeIn" required placeholder="अपना विद्यालय कोड दर्ज करें" />
+            </div>
+            <div class="form-group">
+              <label for="recSchoolDetailIn">प्रधानाचार्य का नाम / विद्यालय फ़ोन / रजिस्टर्ड मोबाइल / मान्यता संख्या *</label>
+              <input type="text" id="recSchoolDetailIn" required placeholder="इनमें से कोई एक सही विवरण दर्ज करें" />
+            </div>
+          `;
+        } else if (cand.role === "TEACHER") {
+          const stuBlock = (ctx.isClassTeacher && ctx.classHasStudents) ? `
+            <div class="form-group">
+              <label for="recStuNameIn">अपनी कक्षा के किसी एक विद्यार्थी का नाम *</label>
+              <input type="text" id="recStuNameIn" required placeholder="विद्यार्थी का नाम" />
+            </div>
+            <div class="form-group">
+              <label for="recStuRollIn">उस विद्यार्थी का रोल नंबर *</label>
+              <input type="text" id="recStuRollIn" required placeholder="रोल नंबर" />
+            </div>
+          ` : "";
+          const ttBlock = ctx.hasTimetablePeriods ? `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div class="form-group">
+                <label for="recPeriodNoIn">आपके टाइम-टेबल का कालांश क्रमांक *</label>
+                <select id="recPeriodNoIn" required>
+                  <option value="">चुनें</option>
+                  ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}">कालांश ${n}</option>`).join("")}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="recPeriodClsIn">उस कालांश की कक्षा *</label>
+                <select id="recPeriodClsIn" required>
+                  <option value="">कक्षा चुनें</option>
+                  ${clsOpts}
+                </select>
+              </div>
+            </div>
+          ` : `
+            <div class="form-group">
+              <label for="recSubjIn">आपका मुख्य शिक्षण विषय *</label>
+              <input type="text" id="recSubjIn" required placeholder="उदा. Maths / Hindi / English" />
+            </div>
+          `;
+          recRoleFieldsMount.innerHTML = `
+            <div class="form-group">
+              <label for="recCtClsIn">आप किस कक्षा के कक्षाध्यापक (Class Teacher) हैं? *</label>
+              <select id="recCtClsIn" required>
+                <option value="-1">कोई नहीं (Not a Class Teacher)</option>
+                ${clsOpts}
+              </select>
+            </div>
+            ${stuBlock}
+            ${ttBlock}
+          `;
+        } else if (cand.role === "PARENTS") {
+          recRoleFieldsMount.innerHTML = `
+            <div class="form-group">
+              <label for="recChildNameIn">अपने बच्चे (विद्यार्थी) का नाम *</label>
+              <input type="text" id="recChildNameIn" required placeholder="विद्यार्थी का नाम लिखें" />
+            </div>
+            <div class="form-group">
+              <label for="recChildClsIn">बच्चे की कक्षा चुनें *</label>
+              <select id="recChildClsIn" required>
+                <option value="">कक्षा चुनें</option>
+                ${clsOpts}
+              </select>
+            </div>
+          `;
+        } else {
+          recRoleFieldsMount.innerHTML = "";
+        }
+      } catch (err) {
+        recRoleFieldsMount.innerHTML = "";
+        showRecErr(err?.message || "सत्यापन डेटा लोड नहीं हो सका।");
+      }
+    }
+
+    document.getElementById("recFindBtn").addEventListener("click", async () => {
+      clearRecAlerts();
+      const uIn = document.getElementById("recUserInput").value.trim();
+      const scOpt = document.getElementById("recSchoolCodeOpt").value.trim();
+      const btn = document.getElementById("recFindBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ खोजा जा रहा है...";
+      try {
+        const list = await findPasswordRecoveryCandidates(uIn, scOpt);
+        if (list.length === 1) {
+          await selectRecoveryCandidate(list[0]);
+        } else {
+          recCandidatesMount.style.display = "block";
+          recCandidatesMount.innerHTML = `
+            <div style="font-size:12.5px;font-weight:800;color:#123666;margin-bottom:6px;">कृपया अपना खाता चुनें (${list.length} मिले):</div>
+            <div style="display:flex;flex-direction:column;gap:7px;">
+              ${list.map((c, idx) => `
+                <button type="button" class="btn btn-outline btn-sm rec-pick-cand" data-idx="${idx}" style="justify-content:flex-start;text-align:left;min-height:46px;">
+                  👤 <strong>${escapeHtml(c.displayName)}</strong> (${escapeHtml(c.roleLabel)}) • ${escapeHtml(c.schoolName)} [${escapeHtml(c.username)}]
+                </button>
+              `).join("")}
+            </div>
+          `;
+          recCandidatesMount.querySelectorAll(".rec-pick-cand").forEach((b) => {
+            b.addEventListener("click", () => {
+              const cand = list[Number(b.getAttribute("data-idx"))];
+              if (cand) selectRecoveryCandidate(cand);
+            });
+          });
+        }
+      } catch (err) {
+        showRecErr(err?.message || "खाता खोजने में त्रुटि आई।");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔍 खाता खोजें";
+      }
+    });
+
+    recVerifyForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearRecAlerts();
+      if (!activeRecCandidate || !activeRecContext) {
+        showRecErr("कृपया पहले अपना खाता खोजें।");
+        return;
+      }
+      const btn = document.getElementById("recResetSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ सत्यापन हो रहा है...";
+      try {
+        const payload = {
+          securityAnswer: document.getElementById("recSecAnswer").value.trim(),
+          newPassword: document.getElementById("recNewPass").value.trim(),
+          confirmPassword: document.getElementById("recConfirmPass").value.trim(),
+          schoolCodeInput: document.getElementById("recSchoolCodeIn")?.value?.trim() || "",
+          schoolDetailInput: document.getElementById("recSchoolDetailIn")?.value?.trim() || "",
+          classTeacherClassId: document.getElementById("recCtClsIn")?.value ?? -1,
+          studentNameInput: document.getElementById("recStuNameIn")?.value?.trim() || "",
+          studentRollInput: document.getElementById("recStuRollIn")?.value?.trim() || "",
+          periodNumberInput: document.getElementById("recPeriodNoIn")?.value || 0,
+          periodClassIdInput: document.getElementById("recPeriodClsIn")?.value || 0,
+          subjectInput: document.getElementById("recSubjIn")?.value?.trim() || "",
+          childNameInput: document.getElementById("recChildNameIn")?.value?.trim() || "",
+          childClassIdInput: document.getElementById("recChildClsIn")?.value || 0
+        };
+        const res = await verifyAndResetWebPassword(activeRecCandidate, activeRecContext, payload);
+        document.getElementById("vtUsername").value = res.username || activeRecCandidate.username;
+        document.getElementById("vtPassword").value = "";
+        closeRecoveryModal();
+        showStatus(`✅ <strong>${escapeHtml(res.displayName)}</strong> का पासवर्ड सफलतापूर्वक रीसेट हो गया! अब अपने नए पासवर्ड से लॉगिन करें।`, "success");
+      } catch (err) {
+        showRecErr(err?.message || "पासवर्ड रीसेट करने में त्रुटि आई।");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✅ सत्यापित करें व पासवर्ड रीसेट करें";
       }
     });
   </script>
