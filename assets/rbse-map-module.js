@@ -13,6 +13,7 @@ import {
   showToast,
   escapeHtml,
   logWebActivity,
+  openBrandedPrintDocument,
   RESULT_VERIFICATION_RTDB_URL,
   RESULT_VERIFICATION_ROOT,
   RAJASTHAN_2011_GEOJSON_BASE,
@@ -255,6 +256,7 @@ let mapSqlJsPromise = null;
 let mapArchiveConfigCache = null;
 const mapDbBytesCache = new Map();
 const mapSubjectsCache = new Map();
+const mapMasterTotalsCache = new Map();
 
 async function getMapSqlJs() {
   if (mapSqlJsPromise) return mapSqlJsPromise;
@@ -347,16 +349,56 @@ function equivalentSchoolCodeVariants(rawCode, distCode = "") {
 }
 
 function decodeRbseResultLabel(codeRaw) {
-  const s = String(codeRaw ?? "").trim().toUpperCase();
-  if (s === "1") return { label: "I Div", cls: "badge-success", isPass: true, isFirst: true };
-  if (s === "2") return { label: "II Div", cls: "badge-primary", isPass: true, isFirst: false };
-  if (s === "3") return { label: "III Div", cls: "badge-warn", isPass: true, isFirst: false };
-  if (s === "5" || s === "PASS" || s === "P") return { label: "PASS", cls: "badge-success", isPass: true, isFirst: false };
-  if (s === "6" || s.includes("SUPP")) return { label: "SUPP", cls: "badge-warn", isPass: false, isFirst: false };
-  if (s === "7" || s.includes("ABS")) return { label: "ABS", cls: "badge-danger", isPass: false, isFirst: false };
-  if (s === "0" || s.includes("FAIL")) return { label: "FAIL", cls: "badge-danger", isPass: false, isFirst: false };
-  const isPassText = s.includes("I DIV") || s.includes("FIRST") || s.includes("SECOND") || s.includes("THIRD") || s.includes("PASS");
-  return { label: s || "-", cls: isPassText ? "badge-success" : "badge-warn", isPass: isPassText, isFirst: s === "I DIV" || s.includes("FIRST") };
+  const s = String(codeRaw ?? "").trim().replace(/\.0+$/, "").toUpperCase();
+  if (s === "1") {
+    return { code: "1", label: "Ist Division", shortLabel: "Ist Div", cls: "badge-success", isPass: true, isFirst: true, isSecond: false, isThird: false, isGrace: false, isSupp: false, isFail: false, isAbs: false };
+  }
+  if (s === "14") {
+    return { code: "14", label: "Ist Division with Grace", shortLabel: "Ist Div + Grace", cls: "badge-success", isPass: true, isFirst: true, isSecond: false, isThird: false, isGrace: true, isSupp: false, isFail: false, isAbs: false };
+  }
+  if (s === "2") {
+    return { code: "2", label: "IInd Division", shortLabel: "IInd Div", cls: "badge-primary", isPass: true, isFirst: false, isSecond: true, isThird: false, isGrace: false, isSupp: false, isFail: false, isAbs: false };
+  }
+  if (s === "24") {
+    return { code: "24", label: "IInd Division with Grace", shortLabel: "IInd Div + Grace", cls: "badge-primary", isPass: true, isFirst: false, isSecond: true, isThird: false, isGrace: true, isSupp: false, isFail: false, isAbs: false };
+  }
+  if (s === "3") {
+    return { code: "3", label: "IIIrd Division", shortLabel: "IIIrd Div", cls: "badge-warn", isPass: true, isFirst: false, isSecond: false, isThird: true, isGrace: false, isSupp: false, isFail: false, isAbs: false };
+  }
+  if (s === "34") {
+    return { code: "34", label: "IIIrd Division with Grace", shortLabel: "IIIrd Div + Grace", cls: "badge-warn", isPass: true, isFirst: false, isSecond: false, isThird: true, isGrace: true, isSupp: false, isFail: false, isAbs: false };
+  }
+  if (s === "5" || s === "PASS" || s === "P") {
+    return { code: "5", label: "PASS", shortLabel: "PASS", cls: "badge-success", isPass: true, isFirst: false, isSecond: false, isThird: false, isGrace: false, isSupp: false, isFail: false, isAbs: false };
+  }
+  if (s === "6" || s.includes("SUPP")) {
+    return { code: "6", label: "SUPP.", shortLabel: "SUPP.", cls: "badge-warn", isPass: false, isFirst: false, isSecond: false, isThird: false, isGrace: false, isSupp: true, isFail: false, isAbs: false };
+  }
+  if (s === "7" || s.includes("ABS")) {
+    return { code: "7", label: "ABSENT", shortLabel: "ABSENT", cls: "badge-danger", isPass: false, isFirst: false, isSecond: false, isThird: false, isGrace: false, isSupp: false, isFail: false, isAbs: true };
+  }
+  if (s === "0" || s.includes("FAIL")) {
+    return { code: "0", label: "FAILED", shortLabel: "FAILED", cls: "badge-danger", isPass: false, isFirst: false, isSecond: false, isThird: false, isGrace: false, isSupp: false, isFail: true, isAbs: false };
+  }
+  const hasGrace = s.includes("GRACE");
+  const isFirst = s.includes("FIRST") || /\bIST\b/.test(s) || s.startsWith("I DIV");
+  const isSecond = s.includes("SECOND") || /\bIIND\b/.test(s) || s.includes("II DIV");
+  const isThird = s.includes("THIRD") || /\bIIIRD\b/.test(s) || s.includes("III DIV");
+  const isPassText = isFirst || isSecond || isThird || s.includes("PASS");
+  return {
+    code: s,
+    label: s || "-",
+    shortLabel: s || "-",
+    cls: isPassText ? (isThird ? "badge-warn" : (isSecond ? "badge-primary" : "badge-success")) : "badge-danger",
+    isPass: isPassText,
+    isFirst,
+    isSecond,
+    isThird,
+    isGrace: hasGrace,
+    isSupp: false,
+    isFail: !isPassText && Boolean(s && s !== "-"),
+    isAbs: false
+  };
 }
 
 async function fetchMapSubjectsLookup(SQL, cfg, baseUrl, clsNum) {
@@ -501,7 +543,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     </div>
 
     <!-- Non-Outside-Dismissible School Village & Tehsil Change Request Modal (All Users) -->
-    <div class="modal-overlay" id="vtSchoolChangeReqModal" role="dialog" aria-modal="true">
+    <div class="modal-overlay" id="vtSchoolChangeReqModal" role="dialog" aria-modal="true" style="z-index:220;">
       <div class="modal-box" style="max-width:560px;">
         <div class="modal-header">
           <h3>📍 विद्यालय का गाँव व तहसील बदलने का अनुरोध</h3>
@@ -544,34 +586,38 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     </div>
 
     <!-- Live School Board Result Viewer Modal -->
-    <div class="modal-overlay" id="vtSchoolResultModal" role="dialog" aria-modal="true">
-      <div class="modal-box" style="max-width:860px;">
+    <div class="modal-overlay" id="vtSchoolResultModal" role="dialog" aria-modal="true" style="z-index:220;">
+      <div class="modal-box" style="max-width:920px;max-height:min(92vh, 92dvh);">
         <div class="modal-header">
           <h3 id="vtResModalTitle">🏫 विद्यालय बोर्ड परिणाम</h3>
           <button type="button" class="btn btn-sm btn-soft" id="vtCloseResModalX">✕</button>
         </div>
-        <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
-          <div id="vtResSchoolBanner" class="alert-box alert-info" style="margin:0;font-size:12.5px;"></div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-            <select id="vtResYearSel" style="flex:0 1 130px;">
-              ${Array.from({ length: 26 }, (_, i) => 2026 - i).map((y) => `<option value="${y}">वर्ष ${y}</option>`).join("")}
-            </select>
-            <select id="vtResClassSel" style="flex:0 1 128px;">
-              <option value="10">कक्षा 10वीं</option>
-              <option value="12">कक्षा 12वीं</option>
-            </select>
-            <button type="button" class="btn btn-primary btn-sm" id="vtResReloadBtn">🔍 परिणाम देखें</button>
-            <input type="text" id="vtResSearchInput" placeholder="नाम या रोल नं. खोजें..." style="flex:1 1 170px;" />
-            <select id="vtResSortSel" style="flex:0 1 150px;">
-              <option value="MARKS_DESC">अंक: उच्च → निम्न</option>
-              <option value="ROLL_ASC">रोल नंबर क्रम</option>
-              <option value="NAME_ASC">नाम क्रम (A–Z)</option>
-            </select>
+        <div class="modal-body" id="vtResModalBody" style="display:block;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;flex:1 1 auto;min-height:0;">
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div id="vtResSchoolBanner" class="alert-box alert-info" style="margin:0;font-size:12.5px;"></div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <select id="vtResYearSel" style="flex:0 1 124px;">
+                ${Array.from({ length: 26 }, (_, i) => 2026 - i).map((y) => `<option value="${y}">वर्ष ${y}</option>`).join("")}
+              </select>
+              <select id="vtResClassSel" style="flex:0 1 122px;">
+                <option value="10">कक्षा 10वीं</option>
+                <option value="12">कक्षा 12वीं</option>
+              </select>
+              <button type="button" class="btn btn-primary btn-sm" id="vtResReloadBtn">🔍 परिणाम देखें</button>
+              <button type="button" class="btn btn-accent btn-sm" id="vtResPdfBtn" disabled>🖨️ पूरा विद्यालय रिजल्ट PDF</button>
+              <input type="text" id="vtResSearchInput" placeholder="नाम या रोल नं. खोजें..." style="flex:1 1 160px;" />
+              <select id="vtResSortSel" style="flex:0 1 150px;">
+                <option value="MARKS_DESC">अंक: उच्च → निम्न</option>
+                <option value="ROLL_ASC">रोल नंबर क्रम</option>
+                <option value="NAME_ASC">नाम क्रम (A–Z)</option>
+              </select>
+            </div>
+            <div id="vtResKpiRow" class="kpi-grid" style="margin-bottom:2px;display:none;"></div>
+            <div id="vtResBodyMount" class="loader-wrap">डेटा लोड करने के लिए तैयार...</div>
           </div>
-          <div id="vtResKpiRow" class="kpi-grid" style="margin-bottom:2px;display:none;"></div>
-          <div id="vtResBodyMount" class="loader-wrap">डेटा लोड करने के लिए तैयार...</div>
         </div>
-        <div class="modal-footer">
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button type="button" class="btn btn-accent btn-sm" id="vtResFooterPdfBtn" disabled>🖨️ पूरा विद्यालय रिजल्ट PDF</button>
           <button type="button" class="btn btn-outline btn-sm" id="vtCloseResModalBtn">बंद करें</button>
         </div>
       </div>
@@ -579,13 +625,14 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
 
     <!-- Subject-Wise Marksheet Sub-Modal -->
     <div class="modal-overlay" id="vtStudentMarksheetModal" role="dialog" aria-modal="true" style="z-index:260;">
-      <div class="modal-box" style="max-width:620px;">
+      <div class="modal-box" style="max-width:680px;max-height:min(92vh, 92dvh);">
         <div class="modal-header">
           <h3 id="vtMsTitle">📄 विद्यार्थी अंकतालिका</h3>
           <button type="button" class="btn btn-sm btn-soft" id="vtCloseMsX">✕</button>
         </div>
-        <div class="modal-body" id="vtMsBody" style="display:flex;flex-direction:column;gap:10px;"></div>
-        <div class="modal-footer">
+        <div class="modal-body" id="vtMsBody" style="display:block;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;flex:1 1 auto;min-height:0;"></div>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button type="button" class="btn btn-primary btn-sm" id="vtMsPrintBtn">🖨️ अंकतालिका PDF</button>
           <button type="button" class="btn btn-outline btn-sm" id="vtCloseMsBtn">बंद करें</button>
         </div>
       </div>
@@ -1900,6 +1947,23 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
   let activeResultRows = [];
   let activeResultCols = [];
   let activeSubjectsLookup = new Map();
+  let activeStudentRowForMs = null;
+  let activeFallbackSchoolRanks = new Map();
+  let activeRankStats = {
+    year: 2026,
+    clsNum: 10,
+    distName: "",
+    centreCode: "",
+    resultDate: "-",
+    globalTotal: 0,
+    globalStreamTotals: {},
+    districtTotal: 0,
+    districtStreamTotals: {},
+    centreTotal: 0,
+    centreStreamTotals: {},
+    schoolTotal: 0,
+    schoolStreamTotals: {}
+  };
 
   $("vtCloseResModalX").addEventListener("click", () => resModalEl.classList.remove("open"));
   $("vtCloseResModalBtn").addEventListener("click", () => resModalEl.classList.remove("open"));
@@ -1917,21 +1981,212 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     return "";
   }
 
-  function openStudentMarksheetDialog(rowObj) {
-    if (!rowObj) return;
+  function decodeStreamCode(raw) {
+    const s = String(raw ?? "").trim().replace(/\.0+$/, "").toUpperCase();
+    if (s === "1" || s === "ARTS") return { code: "1", name: "ARTS", short: "ARTS", prefix: "ART" };
+    if (s === "2" || s === "COMMERCE" || s === "COMM") return { code: "2", name: "COMMERCE", short: "COMM", prefix: "COM" };
+    if (s === "3" || s === "SCIENCE" || s === "SCI") return { code: "3", name: "SCIENCE", short: "SCI", prefix: "SCI" };
+    return { code: "", name: s && s !== "0" && s !== "NONE" ? s : "", short: s && s !== "0" && s !== "NONE" ? s : "", prefix: "" };
+  }
+
+  function decodeRegTypeCode(raw) {
+    const s = String(raw ?? "").trim().replace(/\.0+$/, "").toUpperCase();
+    if (s === "1") return "Regular";
+    if (s === "2") return "Private";
+    return s && s !== "NONE" ? s : "";
+  }
+
+  function decodeGenderCode(raw) {
+    const s = String(raw ?? "").trim().replace(/\.0+$/, "").toUpperCase();
+    if (s === "1" || s === "GIRL" || s === "FEMALE" || s === "F") return "Girl";
+    if (s === "2" || s === "BOY" || s === "MALE" || s === "M") return "Boy";
+    return "";
+  }
+
+  function cleanRankToken(raw) {
+    const s = String(raw ?? "").trim();
+    if (!s || s === "0" || s === "-" || s.toLowerCase() === "none") return "";
+    return s.replace(/^#/, "");
+  }
+
+  function formatOutOfNum(n) {
+    const num = Number(n || 0);
+    if (!Number.isFinite(num) || num <= 0) return "";
+    try {
+      return num.toLocaleString("en-IN");
+    } catch (_) {
+      return String(num);
+    }
+  }
+
+  function computeSchoolFallbackRanks(rows, cols) {
+    const out = new Map();
+    if (!Array.isArray(rows) || rows.length === 0) return out;
+    const items = rows.map((r, idx) => {
+      const roll = pickRowVal(r, cols, "Roll", "RollNo", "Roll_No") || `__idx_${idx}`;
+      const grand = Number(pickRowVal(r, cols, "GrandTotal", "Total", "Marks") || 0);
+      const pct = Number(pickRowVal(r, cols, "PassPercent", "Percent", "Percentage").replace(/%/g, "").trim() || 0);
+      const dec = decodeRbseResultLabel(pickRowVal(r, cols, "Result", "Division", "Status"));
+      const stInfo = decodeStreamCode(pickRowVal(r, cols, "Stream", "Faculty"));
+      const scoreKey = grand > 0 ? Math.round(grand) : Math.round(pct * 100);
+      return { roll, scoreKey, pct, isPass: dec.isPass, streamCode: stInfo.code, streamPrefix: stInfo.prefix };
+    });
+
+    const assignDense = (list) => {
+      const sorted = [...list].sort((a, b) => (b.scoreKey - a.scoreKey) || (b.pct - a.pct));
+      const resMap = new Map();
+      let rank = 0;
+      let prevKey = null;
+      sorted.forEach((it) => {
+        if (prevKey === null || it.scoreKey < prevKey) {
+          rank += 1;
+          prevKey = it.scoreKey;
+        }
+        resMap.set(it.roll, String(rank));
+      });
+      return resMap;
+    };
+
+    const schMap = assignDense(items);
+    const streamGroups = new Map();
+    items.forEach((it) => {
+      if (it.isPass && it.streamCode) {
+        if (!streamGroups.has(it.streamCode)) streamGroups.set(it.streamCode, []);
+        streamGroups.get(it.streamCode).push(it);
+      }
+    });
+    const schStreamMaps = new Map();
+    streamGroups.forEach((grp, code) => schStreamMaps.set(code, assignDense(grp)));
+
+    items.forEach((it) => {
+      let schStreamRank = "";
+      if (it.streamCode && schStreamMaps.has(it.streamCode)) {
+        const sr = schStreamMaps.get(it.streamCode).get(it.roll);
+        if (sr) schStreamRank = it.streamPrefix ? `${it.streamPrefix}-${sr}` : sr;
+      }
+      out.set(it.roll, {
+        schoolRank: schMap.get(it.roll) || "",
+        schStreamRank
+      });
+    });
+    return out;
+  }
+
+  function buildStudentRankEntries(rowObj) {
     const cols = activeResultCols;
     const get = (...n) => pickRowVal(rowObj, cols, ...n);
-    const name = get("Name", "StudentName", "CandidateName", "CNAME") || "-";
-    const roll = get("Roll", "RollNo", "Roll_No") || "-";
-    const father = get("Father", "FatherName", "FNAME") || "-";
-    const mother = get("Mother", "MotherName", "MNAME") || "-";
-    const dob = get("DOB", "DateOfBirth") || "-";
-    const stream = get("Stream", "Faculty") || "";
-    const grand = get("GrandTotal", "Total", "Marks") || "-";
-    const pct = get("PassPercent", "Percent", "Percentage");
-    const resDecoded = decodeRbseResultLabel(get("Result", "Division", "Status"));
-    const grace = get("GrMarks", "Grace") || "";
+    const rollKey = get("Roll", "RollNo", "Roll_No");
+    const fallback = activeFallbackSchoolRanks.get(rollKey) || {};
+    const stInfo = decodeStreamCode(get("Stream", "Faculty"));
+    const sName = stInfo.name || "";
+    const sShort = stInfo.short || "";
+    const dName = activeRankStats.distName || RBSE_DISTRICTS[selectedDistCode] || activeResultSchool?.districtName || "District";
 
+    const rawSchool = cleanRankToken(get("School_Rank", "SchoolRank")) || cleanRankToken(fallback.schoolRank);
+    const rawSchStream = cleanRankToken(get("Sch_Stream_Rank", "SchStreamRank", "Stream_School_Rank")) || cleanRankToken(fallback.schStreamRank);
+    const rawCentre = cleanRankToken(get("Centre_Rank", "CentreRank"));
+    const rawCenStream = cleanRankToken(get("Cen_Stream_Rank", "CenStreamRank", "Stream_Centre_Rank"));
+    const rawDistrict = cleanRankToken(get("District_Rank", "DistrictRank", "Dist_Rank"));
+    const rawDistStream = cleanRankToken(get("Dist_Stream_Rank", "DistStreamRank", "Stream_District_Rank"));
+    const rawGlobal = cleanRankToken(get("Global_Rank", "GlobalRank", "State_Rank", "StateRank"));
+    const rawStreamGlobal = cleanRankToken(get("Stream_Rank", "StreamRank", "Stream_Global_Rank"));
+
+    const candidates = [
+      {
+        key: "SCHOOL_RANK",
+        label: "School Rank",
+        shortLabel: "School",
+        rank: rawSchool,
+        outOf: activeRankStats.schoolTotal || activeResultRows.length || 0
+      },
+      {
+        key: "SCH_STREAM_RANK",
+        label: sShort ? `School ${sShort} Rank` : "School Stream Rank",
+        shortLabel: sShort ? `Sch-${sShort}` : "Sch-Stream",
+        rank: rawSchStream,
+        outOf: (stInfo.code && activeRankStats.schoolStreamTotals[stInfo.code]) || 0
+      },
+      {
+        key: "CENTRE_RANK",
+        label: activeRankStats.centreCode ? `Centre Rank (${activeRankStats.centreCode})` : "Centre Rank",
+        shortLabel: "Centre",
+        rank: rawCentre,
+        outOf: activeRankStats.centreTotal || 0
+      },
+      {
+        key: "CEN_STREAM_RANK",
+        label: sShort ? `Centre ${sShort} Rank` : "Centre Stream Rank",
+        shortLabel: sShort ? `Cen-${sShort}` : "Cen-Stream",
+        rank: rawCenStream,
+        outOf: (stInfo.code && activeRankStats.centreStreamTotals[stInfo.code]) || 0
+      },
+      {
+        key: "DISTRICT_RANK",
+        label: `${dName} District Rank`,
+        shortLabel: "District",
+        rank: rawDistrict,
+        outOf: activeRankStats.districtTotal || 0
+      },
+      {
+        key: "DIST_STREAM_RANK",
+        label: sShort ? `${dName} ${sShort} Rank` : `${dName} Stream Rank`,
+        shortLabel: sShort ? `Dist-${sShort}` : "Dist-Stream",
+        rank: rawDistStream,
+        outOf: (stInfo.code && activeRankStats.districtStreamTotals[stInfo.code]) || 0
+      },
+      {
+        key: "GLOBAL_RANK",
+        label: "Rajasthan Rank",
+        shortLabel: "Rajasthan",
+        rank: rawGlobal,
+        outOf: activeRankStats.globalTotal || 0
+      },
+      {
+        key: "STREAM_RANK",
+        label: sName ? `Rajasthan ${sName} Rank` : "Rajasthan Stream Rank",
+        shortLabel: sShort ? `Raj-${sShort}` : "Raj-Stream",
+        rank: rawStreamGlobal,
+        outOf: (stInfo.code && activeRankStats.globalStreamTotals[stInfo.code]) || 0
+      }
+    ];
+
+    return candidates
+      .filter((c) => Boolean(c.rank))
+      .map((c) => {
+        const outStr = formatOutOfNum(c.outOf);
+        const fullText = outStr ? `#${c.rank} out of ${outStr}` : `#${c.rank}`;
+        const compactText = outStr ? `#${c.rank}/${outStr}` : `#${c.rank}`;
+        return { ...c, outOfText: outStr ? `out of ${outStr}` : "", fullText, compactText };
+      });
+  }
+
+  function renderMarksheetRanksHtml(rowObj) {
+    const entries = buildStudentRankEntries(rowObj);
+    if (!entries.length) {
+      return `<div style="font-size:12px;color:#64748b;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">इस विद्यार्थी के लिए रैंक डेटा उपलब्ध नहीं है।</div>`;
+    }
+    return `
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div style="font-size:12.5px;font-weight:800;color:#0f2f5c;">🏆 सभी रैंक विवरण (All Ranks)</div>
+          <div style="font-size:11px;color:#475569;font-weight:600;">सत्र ${activeRankStats.year} • कक्षा ${activeRankStats.clsNum}वीं</div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px;">
+          ${entries.map((rk) => `
+            <div style="background:#ffffff;border:1px solid #bfdbfe;border-radius:10px;padding:8px 10px;text-align:center;box-shadow:0 1px 2px rgba(15,23,42,0.04);">
+              <div style="font-size:10.5px;font-weight:800;color:#1e40af;text-transform:uppercase;letter-spacing:0.2px;">${escapeHtml(rk.label)}</div>
+              <div style="font-size:17px;font-weight:900;color:#0f172a;margin:3px 0 1px 0;">#${escapeHtml(rk.rank)}</div>
+              <div style="font-size:11px;font-weight:700;color:#475569;">${rk.outOfText ? escapeHtml(rk.outOfText) : "RANK"}</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function collectSubjectRowsForStudent(rowObj) {
+    const cols = activeResultCols;
+    const get = (...n) => pickRowVal(rowObj, cols, ...n);
     const subjRows = [];
     for (let i = 1; i <= 7; i++) {
       const sid = Number(get(`S${i}_ID`, `S${i}ID`) || 0);
@@ -1960,82 +2215,588 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         });
       }
     }
+    return subjRows;
+  }
+
+  function openStudentMarksheetDialog(rowObj) {
+    if (!rowObj) return;
+    activeStudentRowForMs = rowObj;
+    const cols = activeResultCols;
+    const get = (...n) => pickRowVal(rowObj, cols, ...n);
+    const name = get("Name", "StudentName", "CandidateName", "CNAME") || "-";
+    const roll = get("Roll", "RollNo", "Roll_No") || "-";
+    const father = get("Father", "FatherName", "FNAME") || "-";
+    const mother = get("Mother", "MotherName", "MNAME") || "-";
+    const dob = get("DOB", "DateOfBirth") || "-";
+    const stInfo = decodeStreamCode(get("Stream", "Faculty"));
+    const stream = stInfo.name;
+    const regType = decodeRegTypeCode(get("RegType"));
+    const genderTxt = decodeGenderCode(get("Gender"));
+    const grand = get("GrandTotal", "Total", "Marks") || "-";
+    const pct = get("PassPercent", "Percent", "Percentage");
+    const resDecoded = decodeRbseResultLabel(get("Result", "Division", "Status"));
+    const grace = get("GrMarks", "GRMarks", "Grace") || "";
+    const subjRows = collectSubjectRowsForStudent(rowObj);
 
     $("vtMsTitle").textContent = `📄 अंकतालिका — ${name}`;
-    $("vtMsBody").innerHTML = `
-      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:11px 12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <div>
-            <div style="font-size:15.5px;font-weight:800;color:#0f172a;">${escapeHtml(name)}</div>
-            <div style="font-size:12.5px;color:#334155;margin-top:2px;">
-              रोल नंबर: <strong>${escapeHtml(roll)}</strong>${stream ? ` • संकाय: <strong>${escapeHtml(stream)}</strong>` : ""}${dob !== "-" ? ` • जन्म तिथि: ${escapeHtml(dob)}` : ""}
+    const msBody = $("vtMsBody");
+    msBody.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:11px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+            <div style="flex:1 1 240px;">
+              <div style="font-size:15.5px;font-weight:800;color:#0f172a;">${escapeHtml(name)}</div>
+              <div style="font-size:12.5px;color:#334155;margin-top:2px;">
+                रोल नंबर: <strong>${escapeHtml(roll)}</strong>${stream ? ` • संकाय: <strong>${escapeHtml(stream)}</strong>` : ""}${regType ? ` • श्रेणी: ${escapeHtml(regType)}` : ""}${genderTxt ? ` • ${escapeHtml(genderTxt)}` : ""}${dob && dob !== "-" && dob !== "0" ? ` • जन्म तिथि: ${escapeHtml(dob)}` : ""}
+              </div>
+              <div style="font-size:12px;color:#475569;margin-top:2px;">पिता: ${escapeHtml(father)} • माता: ${escapeHtml(mother)}</div>
             </div>
-            <div style="font-size:12px;color:#475569;margin-top:2px;">पिता: ${escapeHtml(father)} • माता: ${escapeHtml(mother)}</div>
+            <span class="badge ${resDecoded.cls}" style="font-size:12.5px;padding:5px 11px;">${escapeHtml(resDecoded.label)}</span>
           </div>
-          <span class="badge ${resDecoded.cls}" style="font-size:13px;padding:5px 11px;">${escapeHtml(resDecoded.label)}</span>
         </div>
-      </div>
-      ${subjRows.length > 0 ? `
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>विषय (Subject)</th>
-                <th>लिखित</th>
-                <th>सत्रांक</th>
-                <th>प्रायोगिक</th>
-                <th>योग</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${subjRows.map((sr) => `
-                <tr style="${sr.extra ? "background:#f8fafc;" : ""}">
-                  <td><strong>${escapeHtml(sr.name)}</strong></td>
-                  <td>${escapeHtml(sr.th)}</td>
-                  <td>${escapeHtml(sr.ss)}</td>
-                  <td>${escapeHtml(sr.pr)}</td>
-                  <td><strong>${escapeHtml(sr.tt)}</strong></td>
+        ${subjRows.length > 0 ? `
+          <div class="table-wrap" style="overflow-x:auto;overflow-y:visible;touch-action:pan-x pan-y;">
+            <table>
+              <thead>
+                <tr>
+                  <th>विषय (Subject)</th>
+                  <th>लिखित</th>
+                  <th>सत्रांक</th>
+                  <th>प्रायोगिक</th>
+                  <th>योग</th>
                 </tr>
-              `).join("")}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                ${subjRows.map((sr) => `
+                  <tr style="${sr.extra ? "background:#f8fafc;" : ""}">
+                    <td><strong>${escapeHtml(sr.name)}</strong></td>
+                    <td>${escapeHtml(sr.th)}</td>
+                    <td>${escapeHtml(sr.ss)}</td>
+                    <td>${escapeHtml(sr.pr)}</td>
+                    <td><strong>${escapeHtml(sr.tt)}</strong></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="empty-state">विषयवार अंक उपलब्ध नहीं हैं।</div>`}
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:13.5px;font-weight:800;color:#14532d;">कुल प्राप्तांक: ${escapeHtml(grand)}${grace && grace !== "0" ? ` (Grace: ${escapeHtml(grace)})` : ""}</div>
+          <div style="font-size:14px;font-weight:800;color:#123666;">${pct ? `प्रतिशत: ${escapeHtml(pct.replace(/%/g, ""))}%` : ""}</div>
         </div>
-      ` : `<div class="empty-state">विषयवार अंक उपलब्ध नहीं हैं।</div>`}
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:10px 12px;">
-        <div style="font-size:13.5px;font-weight:800;color:#14532d;">कुल प्राप्तांक: ${escapeHtml(grand)}${grace ? ` (Grace: ${escapeHtml(grace)})` : ""}</div>
-        <div style="font-size:14px;font-weight:800;color:#123666;">${pct ? `प्रतिशत: ${escapeHtml(pct.replace(/%/g, ""))}%` : ""}</div>
+        <div id="vtMsRanksMount">${renderMarksheetRanksHtml(rowObj)}</div>
       </div>
     `;
     msModalEl.classList.add("open");
+    msBody.scrollTop = 0;
+  }
+
+  function exportSingleStudentMarksheetPdf(rowObj) {
+    if (!rowObj || !activeResultSchool) return;
+    const cols = activeResultCols;
+    const get = (...n) => pickRowVal(rowObj, cols, ...n);
+    const name = get("Name", "StudentName", "CandidateName", "CNAME") || "-";
+    const roll = get("Roll", "RollNo", "Roll_No") || "-";
+    const father = get("Father", "FatherName", "FNAME") || "-";
+    const mother = get("Mother", "MotherName", "MNAME") || "-";
+    const dob = get("DOB", "DateOfBirth") || "-";
+    const stInfo = decodeStreamCode(get("Stream", "Faculty"));
+    const regType = decodeRegTypeCode(get("RegType"));
+    const grand = get("GrandTotal", "Total", "Marks") || "-";
+    const pct = get("PassPercent", "Percent", "Percentage").replace(/%/g, "").trim();
+    const resDecoded = decodeRbseResultLabel(get("Result", "Division", "Status"));
+    const grace = get("GrMarks", "GRMarks", "Grace") || "";
+    const subjRows = collectSubjectRowsForStudent(rowObj);
+    const ranks = buildStudentRankEntries(rowObj);
+
+    const bodyHtml = `
+      <div style="border:1.5px solid #1e3a8a;border-radius:8px;padding:10px 12px;background:#eff6ff;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;">
+          <div><strong>रोल नंबर:</strong> ${escapeHtml(roll)} &nbsp;|&nbsp; <strong>नाम:</strong> ${escapeHtml(name)}</div>
+          <div><strong>परिणाम:</strong> <span style="font-weight:900;color:${resDecoded.isPass ? "#15803d" : "#b91c1c"};">${escapeHtml(resDecoded.label)}</span></div>
+        </div>
+        <div style="margin-top:5px;font-size:11.5px;color:#1e293b;">
+          <strong>पिता:</strong> ${escapeHtml(father)} &nbsp;|&nbsp; <strong>माता:</strong> ${escapeHtml(mother)}
+          ${dob && dob !== "-" && dob !== "0" ? ` &nbsp;|&nbsp; <strong>जन्म तिथि:</strong> ${escapeHtml(dob)}` : ""}
+          ${stInfo.name ? ` &nbsp;|&nbsp; <strong>संकाय:</strong> ${escapeHtml(stInfo.name)}` : ""}
+          ${regType ? ` &nbsp;|&nbsp; <strong>प्रकार:</strong> ${escapeHtml(regType)}` : ""}
+        </div>
+        <div style="margin-top:4px;font-size:11.5px;color:#1e3a8a;font-weight:700;">
+          विद्यालय: (${escapeHtml(activeResultSchool.schoolCode)}) ${escapeHtml(activeResultSchool.schoolName)}
+          ${activeRankStats.centreCode ? ` • केंद्र: ${escapeHtml(activeRankStats.centreCode)}` : ""}
+          • जिला: ${escapeHtml(activeRankStats.distName || "-")}
+        </div>
+      </div>
+
+      ${subjRows.length > 0 ? `
+        <table>
+          <thead>
+            <tr>
+              <th>विषय (Subject)</th>
+              <th class="center">लिखित (TH)</th>
+              <th class="center">सत्रांक (SS)</th>
+              <th class="center">प्रायोगिक (PR)</th>
+              <th class="center">कुल योग (Total)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${subjRows.map((sr) => `
+              <tr>
+                <td><strong>${escapeHtml(sr.name)}</strong></td>
+                <td class="center">${escapeHtml(sr.th)}</td>
+                <td class="center">${escapeHtml(sr.ss)}</td>
+                <td class="center">${escapeHtml(sr.pr)}</td>
+                <td class="center"><strong>${escapeHtml(sr.tt)}</strong></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      ` : `<p>विषयवार अंक उपलब्ध नहीं हैं।</p>`}
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:9px 12px;border:1.5px solid #16a34a;background:#f0fdf4;border-radius:8px;font-weight:800;font-size:12.5px;">
+        <span>कुल प्राप्तांक: ${escapeHtml(grand)}${grace && grace !== "0" ? ` (Grace Marks: ${escapeHtml(grace)})` : ""}</span>
+        <span>परिणाम: ${escapeHtml(resDecoded.label)}</span>
+        <span>${pct ? `प्रतिशत: ${escapeHtml(pct)}%` : ""}</span>
+      </div>
+
+      ${ranks.length > 0 ? `
+        <div style="margin-top:12px;">
+          <div style="font-size:12px;font-weight:800;color:#0f2f5c;margin-bottom:6px;">🏆 सभी रैंक विवरण (All Ranks)</div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
+            ${ranks.map((rk) => `
+              <div style="border:1px solid #93c5fd;border-radius:8px;padding:7px 8px;text-align:center;background:#f8fafc;">
+                <div style="font-size:9.5px;font-weight:800;color:#1e40af;">${escapeHtml(rk.label)}</div>
+                <div style="font-size:14px;font-weight:900;color:#0f172a;margin:2px 0;">#${escapeHtml(rk.rank)}</div>
+                <div style="font-size:9.5px;font-weight:700;color:#475569;">${rk.outOfText ? escapeHtml(rk.outOfText) : "RANK"}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    `;
+
+    openBrandedPrintDocument({
+      session: {
+        ...(session || {}),
+        schoolName: activeResultSchool.schoolName,
+        schoolCodeNumber: activeResultSchool.schoolCode,
+        activeSessionName: String(activeRankStats.year)
+      },
+      title: `RBSE बोर्ड अंकतालिका — कक्षा ${activeRankStats.clsNum}वीं (${activeRankStats.year})`,
+      subtitle: `${name} • रोल नंबर: ${roll}`,
+      metaItems: [
+        `बोर्ड: RBSE अजमेर`,
+        activeRankStats.resultDate && activeRankStats.resultDate !== "-" ? `परिणाम दिनांक: ${activeRankStats.resultDate}` : ""
+      ],
+      bodyHtml,
+      orientation: "portrait",
+      activityLabel: `Board Marksheet ${roll}`
+    });
+  }
+
+  $("vtMsPrintBtn").addEventListener("click", () => {
+    if (activeStudentRowForMs) exportSingleStudentMarksheetPdf(activeStudentRowForMs);
+  });
+
+  function buildSchoolMappedStudents() {
+    const cols = activeResultCols;
+    return activeResultRows.map((r) => {
+      const roll = pickRowVal(r, cols, "Roll", "RollNo", "Roll_No");
+      const name = pickRowVal(r, cols, "Name", "StudentName", "CandidateName", "CNAME") || "-";
+      const father = pickRowVal(r, cols, "Father", "FatherName", "FNAME") || "-";
+      const mother = pickRowVal(r, cols, "Mother", "MotherName", "MNAME") || "-";
+      const grand = Number(pickRowVal(r, cols, "GrandTotal", "Total", "Marks") || 0);
+      const pctStr = pickRowVal(r, cols, "PassPercent", "Percent", "Percentage").replace(/%/g, "").trim();
+      const pctNum = pctStr ? Number(pctStr) : 0;
+      const dec = decodeRbseResultLabel(pickRowVal(r, cols, "Result", "Division", "Status"));
+      const stInfo = decodeStreamCode(pickRowVal(r, cols, "Stream", "Faculty"));
+      const regType = decodeRegTypeCode(pickRowVal(r, cols, "RegType"));
+      const genderTxt = decodeGenderCode(pickRowVal(r, cols, "Gender"));
+      const grace = pickRowVal(r, cols, "GrMarks", "GRMarks", "Grace");
+      const ranks = buildStudentRankEntries(r);
+      return {
+        raw: r,
+        roll,
+        name,
+        father,
+        mother,
+        grand,
+        pctStr,
+        pctNum,
+        dec,
+        stream: stInfo.name,
+        streamShort: stInfo.short,
+        regType,
+        genderTxt,
+        grace,
+        ranks
+      };
+    });
+  }
+
+  function buildSchoolDivisionChartSvg(mapped) {
+    const counts = {
+      d1: mapped.filter((x) => x.dec.code === "1").length,
+      d1g: mapped.filter((x) => x.dec.code === "14").length,
+      d2: mapped.filter((x) => x.dec.code === "2").length,
+      d2g: mapped.filter((x) => x.dec.code === "24").length,
+      d3: mapped.filter((x) => x.dec.code === "3").length,
+      d3g: mapped.filter((x) => x.dec.code === "34").length,
+      passOth: mapped.filter((x) => x.dec.isPass && !["1", "14", "2", "24", "3", "34"].includes(x.dec.code)).length,
+      supp: mapped.filter((x) => x.dec.isSupp).length,
+      fail: mapped.filter((x) => x.dec.isFail).length,
+      abs: mapped.filter((x) => x.dec.isAbs).length
+    };
+    const items = [
+      { label: "Ist Div", count: counts.d1, color: "#16a34a" },
+      { label: "Ist+Grace", count: counts.d1g, color: "#22c55e" },
+      { label: "IInd Div", count: counts.d2, color: "#2563eb" },
+      { label: "IInd+Grace", count: counts.d2g, color: "#60a5fa" },
+      { label: "IIIrd Div", count: counts.d3, color: "#0284c7" },
+      { label: "IIIrd+Grace", count: counts.d3g, color: "#eab308" },
+      { label: "Pass", count: counts.passOth, color: "#14b8a6" },
+      { label: "Supp.", count: counts.supp, color: "#f97316" },
+      { label: "Failed", count: counts.fail, color: "#dc2626" },
+      { label: "Absent", count: counts.abs, color: "#64748b" }
+    ].filter((it) => it.count > 0 || ["Ist Div", "IInd Div", "IIIrd Div", "Supp.", "Failed"].includes(it.label));
+
+    const W = 540;
+    const H = 205;
+    const padL = 24;
+    const padR = 12;
+    const baseY = 166;
+    const maxH = 126;
+    const maxVal = Math.max(1, ...items.map((x) => x.count));
+    const slotW = (W - padL - padR) / Math.max(1, items.length);
+    const barW = Math.min(36, slotW * 0.62);
+
+    const barsSvg = items.map((it, idx) => {
+      const cx = padL + slotW * idx + slotW / 2;
+      const bx = cx - barW / 2;
+      const bh = it.count > 0 ? Math.max(4, (it.count / maxVal) * maxH) : 0;
+      const by = baseY - bh;
+      return `
+        <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${it.color}" />
+        <text x="${cx.toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0f172a">${it.count}</text>
+        <text x="${cx.toFixed(1)}" y="${baseY + 14}" text-anchor="middle" font-size="9" font-weight="700" fill="#334155">${escapeHtml(it.label)}</text>
+      `;
+    }).join("");
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="155" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+        <line x1="${padL}" y1="${baseY - maxH}" x2="${W - padR}" y2="${baseY - maxH}" stroke="#e2e8f0" stroke-dasharray="3,3" />
+        <line x1="${padL}" y1="${baseY - maxH / 2}" x2="${W - padR}" y2="${baseY - maxH / 2}" stroke="#e2e8f0" stroke-dasharray="3,3" />
+        <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="#475569" stroke-width="1.2" />
+        ${barsSvg}
+      </svg>
+    `;
+  }
+
+  function buildSchoolPercentageChartSvg(mapped) {
+    const buckets = [
+      { label: "90%+", count: 0, color: "#059669" },
+      { label: "75–89%", count: 0, color: "#16a34a" },
+      { label: "60–74%", count: 0, color: "#2563eb" },
+      { label: "45–59%", count: 0, color: "#0284c7" },
+      { label: "33–44%", count: 0, color: "#eab308" },
+      { label: "<33%/अन्य", count: 0, color: "#dc2626" }
+    ];
+    mapped.forEach((m) => {
+      if (!m.dec.isPass) buckets[5].count++;
+      else if (m.pctNum >= 90) buckets[0].count++;
+      else if (m.pctNum >= 75) buckets[1].count++;
+      else if (m.pctNum >= 60) buckets[2].count++;
+      else if (m.pctNum >= 45) buckets[3].count++;
+      else if (m.pctNum >= 33 || m.pctNum > 0) buckets[4].count++;
+      else buckets[4].count++;
+    });
+
+    const W = 420;
+    const H = 205;
+    const padL = 20;
+    const padR = 12;
+    const baseY = 166;
+    const maxH = 126;
+    const maxVal = Math.max(1, ...buckets.map((x) => x.count));
+    const slotW = (W - padL - padR) / buckets.length;
+    const barW = Math.min(40, slotW * 0.62);
+
+    const barsSvg = buckets.map((it, idx) => {
+      const cx = padL + slotW * idx + slotW / 2;
+      const bx = cx - barW / 2;
+      const bh = it.count > 0 ? Math.max(4, (it.count / maxVal) * maxH) : 0;
+      const by = baseY - bh;
+      return `
+        <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${it.color}" />
+        <text x="${cx.toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0f172a">${it.count}</text>
+        <text x="${cx.toFixed(1)}" y="${baseY + 14}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#334155">${escapeHtml(it.label)}</text>
+      `;
+    }).join("");
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="155" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+        <line x1="${padL}" y1="${baseY - maxH}" x2="${W - padR}" y2="${baseY - maxH}" stroke="#e2e8f0" stroke-dasharray="3,3" />
+        <line x1="${padL}" y1="${baseY - maxH / 2}" x2="${W - padR}" y2="${baseY - maxH / 2}" stroke="#e2e8f0" stroke-dasharray="3,3" />
+        <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="#475569" stroke-width="1.2" />
+        ${barsSvg}
+      </svg>
+    `;
+  }
+
+  function exportSchoolResultPdf() {
+    if (!activeResultSchool || !activeResultRows.length) {
+      showToast("PDF तैयार करने के लिए पहले विद्यालय का परिणाम लोड करें।");
+      return;
+    }
+    const mapped = buildSchoolMappedStudents();
+    const total = mapped.length;
+    const passed = mapped.filter((x) => x.dec.isPass).length;
+    const firstDivAll = mapped.filter((x) => x.dec.isFirst).length;
+    const secondDivAll = mapped.filter((x) => x.dec.isSecond).length;
+    const thirdDivAll = mapped.filter((x) => x.dec.isThird).length;
+    const graceAll = mapped.filter((x) => x.dec.isGrace).length;
+    const suppAll = mapped.filter((x) => x.dec.isSupp).length;
+    const failAll = mapped.filter((x) => x.dec.isFail).length;
+    const absAll = mapped.filter((x) => x.dec.isAbs).length;
+    const passPct = total ? ((passed * 100) / total).toFixed(2) : "0.00";
+    const bestPct = mapped.reduce((mx, x) => Math.max(mx, x.pctNum), 0);
+    const bestMarks = mapped.reduce((mx, x) => Math.max(mx, x.grand), 0);
+
+    const boys = mapped.filter((x) => x.genderTxt === "Boy");
+    const girls = mapped.filter((x) => x.genderTxt === "Girl");
+    const boysPass = boys.filter((x) => x.dec.isPass).length;
+    const girlsPass = girls.filter((x) => x.dec.isPass).length;
+
+    const sortBy = $("vtResSortSel")?.value || "MARKS_DESC";
+    const sortedStudents = [...mapped];
+    if (sortBy === "MARKS_DESC") sortedStudents.sort((a, b) => (b.grand - a.grand) || (b.pctNum - a.pctNum) || a.roll.localeCompare(b.roll));
+    else if (sortBy === "ROLL_ASC") sortedStudents.sort((a, b) => Number(a.roll || 0) - Number(b.roll || 0));
+    else sortedStudents.sort((a, b) => a.name.localeCompare(b.name));
+
+    const toppers = [...mapped]
+      .filter((x) => x.dec.isPass || x.grand > 0)
+      .sort((a, b) => (b.grand - a.grand) || (b.pctNum - a.pctNum))
+      .slice(0, Math.min(5, total));
+
+    // Subject Toppers across school
+    const subjectTopMap = new Map();
+    mapped.forEach((m) => {
+      const sRows = collectSubjectRowsForStudent(m.raw);
+      sRows.forEach((sr) => {
+        if (sr.extra) return;
+        const num = Number(String(sr.tt || "").replace(/[^0-9]/g, "") || 0);
+        if (num > 0) {
+          const cleanName = sr.name.replace(/T\.\s*L/gi, "").trim();
+          const prev = subjectTopMap.get(cleanName);
+          if (!prev || num > prev.marks) {
+            subjectTopMap.set(cleanName, { subject: cleanName, marks: num, student: m });
+          }
+        }
+      });
+    });
+    const subjectTopList = Array.from(subjectTopMap.values()).slice(0, 8);
+
+    const renderRankLinesHtml = (ranks) => {
+      if (!ranks || !ranks.length) return "-";
+      return ranks.map((rk) =>
+        `<span style="display:inline-block;margin:1px 2px 1px 0;padding:1px 4px;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;font-size:8.8px;white-space:nowrap;"><strong>${escapeHtml(rk.shortLabel)}:</strong> #${escapeHtml(rk.rank)}${rk.outOfText ? ` ${escapeHtml(rk.outOfText)}` : ""}</span>`
+      ).join(" ");
+    };
+
+    const genderHtml = (boys.length || girls.length)
+      ? `<div style="margin:4px 0 6px 0;padding:4px 10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:6px;font-size:10px;font-weight:700;color:#1e3a8a;display:flex;justify-content:center;gap:18px;flex-wrap:wrap;">
+          <span>👦 छात्र (Boys): ${boys.length} • उत्तीर्ण: ${boysPass} (${boys.length ? ((boysPass * 100) / boys.length).toFixed(1) : "0"}%)</span>
+          <span>👧 छात्राएँ (Girls): ${girls.length} • उत्तीर्ण: ${girlsPass} (${girls.length ? ((girlsPass * 100) / girls.length).toFixed(1) : "0"}%)</span>
+          <span>श्रेणीवार: Ist: ${firstDivAll} • IInd: ${secondDivAll} • IIIrd: ${thirdDivAll} • Grace: ${graceAll}</span>
+        </div>`
+      : `<div style="margin:4px 0 6px 0;padding:4px 10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:6px;font-size:10px;font-weight:700;color:#1e3a8a;text-align:center;">
+          श्रेणीवार विवरण: Ist Div: ${firstDivAll} • IInd Div: ${secondDivAll} • IIIrd Div: ${thirdDivAll} • With Grace: ${graceAll} • Supp: ${suppAll} • Failed: ${failAll} • Absent: ${absAll}
+        </div>`;
+
+    const extraCss = `
+      .pdf-header { padding: 7px 12px !important; margin-bottom: 7px !important; }
+      .pdf-school-name { font-size: 16.5px !important; }
+      .pdf-doc-title { margin: 4px 0 1px 0 !important; font-size: 12px !important; }
+      .pdf-meta-bar { margin-top: 4px !important; padding-top: 4px !important; font-size: 10px !important; }
+      .vt-pdf-compact-tbl th, .vt-pdf-compact-tbl td { padding: 3px 5px !important; font-size: 9.2px !important; line-height: 1.24 !important; }
+      .vt-pdf-reg-tbl th, .vt-pdf-reg-tbl td { padding: 4px 5px !important; font-size: 9.8px !important; line-height: 1.28 !important; }
+    `;
+
+    const bodyHtml = `
+      <!-- PAGE 1: KPI Summary, Vector Charts, Top Performers & Subject Toppers -->
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin-bottom:6px;">
+        <div style="border:1.5px solid #cbd5e1;border-radius:7px;padding:5px 7px;background:#f8fafc;text-align:center;">
+          <div style="font-size:9.5px;font-weight:700;color:#475569;">कुल परीक्षार्थी</div>
+          <div style="font-size:16px;font-weight:900;color:#0f172a;">${total}</div>
+        </div>
+        <div style="border:1.5px solid #86efac;border-radius:7px;padding:5px 7px;background:#f0fdf4;text-align:center;">
+          <div style="font-size:9.5px;font-weight:700;color:#166534;">कुल उत्तीर्ण (Pass %)</div>
+          <div style="font-size:16px;font-weight:900;color:#15803d;">${passPct}% <span style="font-size:10px;">(${passed}/${total})</span></div>
+        </div>
+        <div style="border:1.5px solid #93c5fd;border-radius:7px;padding:5px 7px;background:#eff6ff;text-align:center;">
+          <div style="font-size:9.5px;font-weight:700;color:#1e40af;">प्रथम श्रेणी (Ist Div)</div>
+          <div style="font-size:16px;font-weight:900;color:#1d4ed8;">${firstDivAll} <span style="font-size:10px;">(${total ? ((firstDivAll * 100) / total).toFixed(1) : "0"}%)</span></div>
+        </div>
+        <div style="border:1.5px solid #fde68a;border-radius:7px;padding:5px 7px;background:#fffbeb;text-align:center;">
+          <div style="font-size:9.5px;font-weight:700;color:#92400e;">Grace / Supp / Fail / AB</div>
+          <div style="font-size:12px;font-weight:900;color:#b45309;margin-top:2px;">G:${graceAll} • S:${suppAll} • F:${failAll} • AB:${absAll}</div>
+        </div>
+        <div style="border:1.5px solid #5eead4;border-radius:7px;padding:5px 7px;background:#f0fdfa;text-align:center;">
+          <div style="font-size:9.5px;font-weight:700;color:#0f766e;">सर्वोच्च अंक / %</div>
+          <div style="font-size:16px;font-weight:900;color:#0f766e;">${bestPct > 0 ? `${bestPct.toFixed(1)}%` : bestMarks} <span style="font-size:10px;">(${bestMarks})</span></div>
+        </div>
+      </div>
+
+      ${genderHtml}
+
+      <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:8px;margin-bottom:7px;break-inside:avoid;">
+        <div style="border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px;background:#ffffff;">
+          <div style="font-size:10.5px;font-weight:800;color:#0f2f5c;margin-bottom:2px;">📊 परिणाम श्रेणीवार ग्राफ़ (Division & Grace Breakdown)</div>
+          ${buildSchoolDivisionChartSvg(mapped)}
+        </div>
+        <div style="border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px;background:#ffffff;">
+          <div style="font-size:10.5px;font-weight:800;color:#0f2f5c;margin-bottom:2px;">📈 प्रतिशत स्लैब वितरण (Percentage Distribution)</div>
+          ${buildSchoolPercentageChartSvg(mapped)}
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:${subjectTopList.length > 0 ? "1.38fr 1fr" : "1fr"};gap:8px;align-items:start;break-inside:avoid;">
+        ${toppers.length > 0 ? `
+          <div>
+            <div style="font-size:10.5px;font-weight:800;color:#0f2f5c;margin-bottom:3px;">🏆 शीर्ष विद्यार्थी (Top ${toppers.length} — सभी रैंक सहित)</div>
+            <table class="vt-pdf-compact-tbl">
+              <thead>
+                <tr>
+                  <th class="center" style="width:22px;">#</th>
+                  <th style="width:62px;">Roll</th>
+                  <th>नाम</th>
+                  <th class="center" style="width:42px;">अंक / %</th>
+                  <th style="width:104px;">परिणाम</th>
+                  <th>रैंक (out of कुल)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${toppers.map((t, i) => `
+                  <tr>
+                    <td class="center"><strong>${i + 1}</strong></td>
+                    <td><strong>${escapeHtml(t.roll)}</strong></td>
+                    <td><strong>${escapeHtml(t.name)}</strong>${t.stream ? ` <span style="font-size:8.5px;color:#475569;">(${escapeHtml(t.stream)})</span>` : ""}</td>
+                    <td class="center"><strong>${t.grand || "-"}</strong>${t.pctStr ? `<br><span style="font-size:8.5px;">${escapeHtml(t.pctStr)}%</span>` : ""}</td>
+                    <td><strong style="color:${t.dec.isPass ? (t.dec.isGrace ? "#b45309" : "#166534") : "#b91c1c"};">${escapeHtml(t.dec.label)}</strong></td>
+                    <td>${renderRankLinesHtml(t.ranks)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : ""}
+
+        ${subjectTopList.length > 0 ? `
+          <div>
+            <div style="font-size:10.5px;font-weight:800;color:#166534;margin-bottom:3px;">📚 विषयवार सर्वोच्च अंक (Subject Toppers)</div>
+            <table class="vt-pdf-compact-tbl">
+              <thead>
+                <tr>
+                  <th>विषय</th>
+                  <th>सर्वोच्च अंक प्राप्तकर्ता</th>
+                  <th class="center" style="width:40px;">अंक</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${subjectTopList.map((st) => `
+                  <tr>
+                    <td><strong>${escapeHtml(st.subject)}</strong></td>
+                    <td><strong>${escapeHtml(st.student.name)}</strong> <span style="font-size:8.5px;color:#475569;">(${escapeHtml(st.student.roll)})</span></td>
+                    <td class="center"><strong>${st.marks}</strong></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : ""}
+      </div>
+
+      <!-- PAGE 2+: FULL SCHOOL STUDENT-WISE REGISTER WITH ALL RANKS -->
+      <div style="page-break-before:always;break-before:page;">
+        <div style="font-size:12.5px;font-weight:900;color:#0f2f5c;margin:0 0 5px 0;padding-bottom:4px;border-bottom:2px solid #1a4d8f;">
+          📋 पूर्ण विद्यालय परिणाम व रैंक पंजिका — कुल ${total} विद्यार्थी (RBSE ${activeRankStats.year} • कक्षा ${activeRankStats.clsNum}वीं)
+        </div>
+        <table class="vt-pdf-reg-tbl">
+          <thead>
+            <tr>
+              <th class="center" style="width:26px;">#</th>
+              <th style="width:70px;">Roll No.</th>
+              <th style="width:175px;">विद्यार्थी व अभिभावक</th>
+              <th class="center" style="width:44px;">अंक</th>
+              <th class="center" style="width:46px;">%</th>
+              <th style="width:128px;">परिणाम (Result)</th>
+              <th>सभी रैंक (School / Centre / District / Rajasthan • out of कुल)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sortedStudents.map((it, idx) => `
+              <tr>
+                <td class="center">${idx + 1}</td>
+                <td><strong>${escapeHtml(it.roll)}</strong></td>
+                <td>
+                  <strong>${escapeHtml(it.name)}</strong>
+                  <div style="font-size:8.8px;color:#475569;">पिता: ${escapeHtml(it.father)}${it.mother && it.mother !== "-" ? ` • माता: ${escapeHtml(it.mother)}` : ""}</div>
+                  ${it.stream || it.regType ? `<div style="font-size:8.5px;color:#1e40af;font-weight:700;">${[it.stream, it.regType, it.genderTxt].filter(Boolean).join(" • ")}</div>` : ""}
+                </td>
+                <td class="center"><strong>${it.grand || "-"}</strong></td>
+                <td class="center">${it.pctStr ? `${escapeHtml(it.pctStr)}%` : "-"}</td>
+                <td>
+                  <strong style="color:${it.dec.isPass ? (it.dec.isGrace ? "#b45309" : "#166534") : "#b91c1c"};">${escapeHtml(it.dec.label)}</strong>
+                  ${it.grace && it.grace !== "0" ? `<div style="font-size:8.5px;color:#92400e;">Grace Marks: ${escapeHtml(it.grace)}</div>` : ""}
+                </td>
+                <td>${renderRankLinesHtml(it.ranks)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+          <tfoot><tr class="pdf-spacer-foot"><td colspan="7"></td></tr></tfoot>
+        </table>
+      </div>
+    `;
+
+    openBrandedPrintDocument({
+      session: {
+        ...(session || {}),
+        schoolName: activeResultSchool.schoolName,
+        schoolCodeNumber: activeResultSchool.schoolCode,
+        activeSessionName: String(activeRankStats.year)
+      },
+      title: `विद्यालय बोर्ड परीक्षा परिणाम रिपोर्ट — कक्षा ${activeRankStats.clsNum}वीं (${activeRankStats.year})`,
+      subtitle: `${activeResultSchool.schoolName} (कोड: ${activeResultSchool.schoolCode})`,
+      metaItems: [
+        `जिला: ${activeRankStats.distName || "-"}`,
+        activeResultSchool.tahasilName ? `तहसील: ${activeResultSchool.tahasilName}` : "",
+        activeResultSchool.villageName ? `गाँव: ${activeResultSchool.villageName}` : "",
+        activeRankStats.centreCode ? `केंद्र कोड: ${activeRankStats.centreCode}` : "",
+        activeRankStats.resultDate && activeRankStats.resultDate !== "-" ? `परिणाम दिनांक: ${activeRankStats.resultDate}` : ""
+      ],
+      bodyHtml,
+      orientation: "landscape",
+      extraCss,
+      activityLabel: `School Board Result PDF (${activeResultSchool.schoolCode})`
+    });
   }
 
   function renderSchoolResultRows() {
     const mount = $("vtResBodyMount");
     const kpiRow = $("vtResKpiRow");
-    if (!activeResultRows || activeResultRows.length === 0) return;
+    const pdfBtns = [$("vtResPdfBtn"), $("vtResFooterPdfBtn")].filter(Boolean);
+    if (!activeResultRows || activeResultRows.length === 0) {
+      pdfBtns.forEach((b) => { b.disabled = true; });
+      return;
+    }
+    pdfBtns.forEach((b) => { b.disabled = false; });
 
-    const cols = activeResultCols;
-    const total = activeResultRows.length;
-    let passedCount = 0;
-    let firstDivCount = 0;
-    let bestPct = 0;
-    let bestMarks = 0;
-
-    const mapped = activeResultRows.map((r) => {
-      const roll = pickRowVal(r, cols, "Roll", "RollNo", "Roll_No");
-      const name = pickRowVal(r, cols, "Name", "StudentName", "CandidateName", "CNAME") || "-";
-      const father = pickRowVal(r, cols, "Father", "FatherName", "FNAME") || "-";
-      const grand = Number(pickRowVal(r, cols, "GrandTotal", "Total", "Marks") || 0);
-      const pctStr = pickRowVal(r, cols, "PassPercent", "Percent", "Percentage").replace(/%/g, "").trim();
-      const pctNum = pctStr ? Number(pctStr) : 0;
-      const dec = decodeRbseResultLabel(pickRowVal(r, cols, "Result", "Division", "Status"));
-      const stream = pickRowVal(r, cols, "Stream", "Faculty") || "";
-      if (dec.isPass) passedCount++;
-      if (dec.isFirst) firstDivCount++;
-      if (pctNum > bestPct) bestPct = pctNum;
-      if (grand > bestMarks) bestMarks = grand;
-      return { raw: r, roll, name, father, grand, pctStr, pctNum, dec, stream };
-    });
+    const mapped = buildSchoolMappedStudents();
+    const total = mapped.length;
+    const passedCount = mapped.filter((x) => x.dec.isPass).length;
+    const firstDivCount = mapped.filter((x) => x.dec.isFirst).length;
+    const bestPct = mapped.reduce((mx, x) => Math.max(mx, x.pctNum), 0);
+    const bestMarks = mapped.reduce((mx, x) => Math.max(mx, x.grand), 0);
 
     kpiRow.style.display = "grid";
     kpiRow.innerHTML = `
@@ -2051,13 +2812,26 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       ? mapped.filter((x) => x.name.toLowerCase().includes(q) || x.roll.toLowerCase().includes(q) || x.father.toLowerCase().includes(q))
       : [...mapped];
 
-    if (sortBy === "MARKS_DESC") shown.sort((a, b) => (b.grand - a.grand) || a.roll.localeCompare(b.roll));
+    if (sortBy === "MARKS_DESC") shown.sort((a, b) => (b.grand - a.grand) || (b.pctNum - a.pctNum) || a.roll.localeCompare(b.roll));
     else if (sortBy === "ROLL_ASC") shown.sort((a, b) => Number(a.roll || 0) - Number(b.roll || 0));
     else shown.sort((a, b) => a.name.localeCompare(b.name));
 
     mount.innerHTML = `
-      <div style="font-size:12px;color:#475569;margin-bottom:6px;font-weight:700;">किसी भी विद्यार्थी की पंक्ति पर क्लिक कर विषयवार अंकतालिका देखें (${shown.length} विद्यार्थी)</div>
-      <div class="table-wrap" style="max-height:46vh;overflow-y:auto;">
+      <details style="margin-bottom:8px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;padding:7px 10px;">
+        <summary style="cursor:pointer;font-size:12.5px;font-weight:800;color:#0f2f5c;outline:none;">📊 परिणाम ग्राफ़ व श्रेणी विश्लेषण देखें (Division & % Graphs)</summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-top:8px;">
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:7px;">
+            <div style="font-size:11px;font-weight:800;color:#0f2f5c;margin-bottom:3px;">परिणाम श्रेणीवार ग्राफ़</div>
+            ${buildSchoolDivisionChartSvg(mapped)}
+          </div>
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:7px;">
+            <div style="font-size:11px;font-weight:800;color:#0f2f5c;margin-bottom:3px;">प्रतिशत स्लैब वितरण</div>
+            ${buildSchoolPercentageChartSvg(mapped)}
+          </div>
+        </div>
+      </details>
+      <div style="font-size:12px;color:#475569;margin-bottom:6px;font-weight:700;">किसी भी विद्यार्थी की पंक्ति पर क्लिक कर विषयवार अंकतालिका व सभी रैंक देखें (${shown.length} विद्यार्थी)</div>
+      <div class="table-wrap" style="overflow-x:auto;overflow-y:visible;touch-action:pan-x pan-y;">
         <table>
           <thead>
             <tr>
@@ -2067,10 +2841,15 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
               <th>अंक</th>
               <th>%</th>
               <th>परिणाम</th>
+              <th>रैंक (out of कुल)</th>
             </tr>
           </thead>
           <tbody>
-            ${shown.slice(0, 300).map((it, idx) => `
+            ${shown.slice(0, 1000).map((it, idx) => {
+              const rankPills = it.ranks.map((rk) =>
+                `<span style="display:inline-block;margin:1px 2px 1px 0;padding:1px 5px;border-radius:5px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:10.5px;color:#0f172a;white-space:nowrap;"><strong>${escapeHtml(rk.shortLabel)}:</strong> #${escapeHtml(rk.rank)}${rk.outOfText ? ` <span style="color:#475569;">(${escapeHtml(rk.outOfText)})</span>` : ""}</span>`
+              ).join(" ");
+              return `
               <tr class="vt-res-stu-row" data-roll="${escapeHtml(it.roll)}" style="cursor:pointer;">
                 <td>${idx + 1}</td>
                 <td><strong>${escapeHtml(it.roll)}</strong></td>
@@ -2081,8 +2860,9 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
                 <td><strong>${it.grand || "-"}</strong></td>
                 <td>${it.pctStr ? `${escapeHtml(it.pctStr)}%` : "-"}</td>
                 <td><span class="badge ${it.dec.cls}">${escapeHtml(it.dec.label)}</span></td>
-              </tr>
-            `).join("")}
+                <td>${rankPills || "-"}</td>
+              </tr>`;
+            }).join("")}
           </tbody>
         </table>
       </div>
@@ -2097,11 +2877,56 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     });
   }
 
+  async function loadBackgroundMasterStreamTotals(SQL, cfg, year, clsNum, expectedKey) {
+    const cacheKey = `${year}_${clsNum}`;
+    if (mapMasterTotalsCache.has(cacheKey)) return mapMasterTotalsCache.get(cacheKey);
+    const baseUrl = resolveMapArchiveBaseUrl(cfg, year, clsNum);
+    const masterUrl = `${baseUrl}AllResult${year}-${clsNum}-master.db`;
+    try {
+      const resp = await fetch(masterUrl);
+      if (!resp.ok) return null;
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      const mdb = new SQL.Database(bytes);
+      try {
+        let globalTotal = 0;
+        const cRes = mdb.exec("SELECT COUNT(*) FROM results");
+        globalTotal = Number(cRes?.[0]?.values?.[0]?.[0] || 0);
+        const globalStreamTotals = {};
+        if (clsNum === 12) {
+          const info = mdb.exec("PRAGMA table_info(results)");
+          const cols = (info?.[0]?.values || []).map((r) => String(r[1] || "").toLowerCase());
+          if (cols.includes("stream")) {
+            const sRes = mdb.exec("SELECT Stream, COUNT(*) FROM results GROUP BY Stream");
+            (sRes?.[0]?.values || []).forEach(([stRaw, cnt]) => {
+              const st = decodeStreamCode(stRaw);
+              if (st.code) globalStreamTotals[st.code] = (globalStreamTotals[st.code] || 0) + Number(cnt || 0);
+            });
+          }
+        }
+        const packed = { globalTotal, globalStreamTotals };
+        mapMasterTotalsCache.set(cacheKey, packed);
+        if (activeRankStats && `${activeRankStats.year}_${activeRankStats.clsNum}_${activeResultSchool?.schoolCode || ""}` === expectedKey) {
+          if (globalTotal > 0) activeRankStats.globalTotal = globalTotal;
+          if (Object.keys(globalStreamTotals).length > 0) activeRankStats.globalStreamTotals = globalStreamTotals;
+          if (resModalEl.classList.contains("open")) renderSchoolResultRows();
+          if (msModalEl.classList.contains("open") && activeStudentRowForMs) {
+            const rkMount = $("vtMsRanksMount");
+            if (rkMount) rkMount.innerHTML = renderMarksheetRanksHtml(activeStudentRowForMs);
+          }
+        }
+        return packed;
+      } finally {
+        mdb.close();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function fetchAndRenderSchoolBoardResult() {
     if (!activeResultSchool) return;
     const year = Number($("vtResYearSel").value || 2026);
     const clsNum = Number($("vtResClassSel").value || 10);
-    // Sync top map selectors cleanly
     const mapY = $("vtMapYearSel");
     const mapC = $("vtMapClassSel");
     if (mapY) mapY.value = String(year);
@@ -2109,8 +2934,11 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
 
     const mount = $("vtResBodyMount");
     const kpiRow = $("vtResKpiRow");
+    const pdfBtns = [$("vtResPdfBtn"), $("vtResFooterPdfBtn")].filter(Boolean);
+    pdfBtns.forEach((b) => { b.disabled = true; });
     kpiRow.style.display = "none";
     activeResultRows = [];
+    activeFallbackSchoolRanks = new Map();
     mount.innerHTML = `<div class="loader-wrap">RBSE ${year} कक्षा ${clsNum} परिणाम डेटाबेस लोड हो रहा है... (पहली बार कुछ सेकंड लग सकते हैं)</div>`;
 
     try {
@@ -2121,16 +2949,18 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       const legacyDist = (dNum >= 101 && dNum <= 199) ? String(dNum - 100) : "";
 
       const candidates = [];
-      if (dCode) candidates.push({ label: `District ${dCode}`, url: `${baseUrl}AllResult${year}-${clsNum}-${dCode}.db` });
-      if (legacyDist) candidates.push({ label: `District ${legacyDist}`, url: `${baseUrl}AllResult${year}-${clsNum}-${legacyDist}.db` });
-      candidates.push({ label: "Master DB", url: `${baseUrl}AllResult${year}-${clsNum}-master.db` });
+      if (dCode) candidates.push({ label: `District ${dCode}`, isMaster: false, url: `${baseUrl}AllResult${year}-${clsNum}-${dCode}.db` });
+      if (legacyDist) candidates.push({ label: `District ${legacyDist}`, isMaster: false, url: `${baseUrl}AllResult${year}-${clsNum}-${legacyDist}.db` });
+      candidates.push({ label: "Master DB", isMaster: true, url: `${baseUrl}AllResult${year}-${clsNum}-master.db` });
 
       let dbBytes = null;
       let loadedLabel = "";
+      let isMasterSource = false;
       for (const target of candidates) {
         if (mapDbBytesCache.has(target.url)) {
           dbBytes = mapDbBytesCache.get(target.url);
           loadedLabel = target.label;
+          isMasterSource = target.isMaster;
           break;
         }
         try {
@@ -2143,6 +2973,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
             }
             mapDbBytesCache.set(target.url, dbBytes);
             loadedLabel = target.label;
+            isMasterSource = target.isMaster;
             break;
           }
         } catch (_) {}
@@ -2166,13 +2997,16 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         const cols = (infoRes?.[0]?.values || []).map((r) => String(r[1] || ""));
         const colSchool = cols.find((c) => ["school", "schoolcode", "schcode", "school_code"].includes(c.toLowerCase())) || "";
         const colSchoolName = cols.find((c) => ["schoolname", "schname", "school_name"].includes(c.toLowerCase())) || "";
+        const colDistrict = cols.find((c) => c.toLowerCase() === "district") || "";
+        const colCentre = cols.find((c) => ["centre", "centrecode", "centre_code"].includes(c.toLowerCase())) || "";
+        const hasStreamCol = cols.some((c) => c.toLowerCase() === "stream");
 
         const variants = equivalentSchoolCodeVariants(activeResultSchool.schoolCode, dCode);
         const rows = [];
 
         if (colSchool && variants.length > 0) {
           const ph = variants.map(() => `CAST(${colSchool} AS TEXT) = ?`).join(" OR ");
-          const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE (${ph}) LIMIT 800`);
+          const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE (${ph}) LIMIT 1500`);
           stmt.bind(variants);
           while (stmt.step()) rows.push(stmt.getAsObject());
           stmt.free();
@@ -2181,15 +3015,154 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         if (rows.length === 0 && colSchoolName && activeResultSchool.schoolName) {
           const tok = activeResultSchool.schoolName.trim().split(/\s+/).slice(0, 3).join("%").toUpperCase();
           if (tok.length >= 4) {
-            const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE UPPER(${colSchoolName}) LIKE ? LIMIT 500`);
+            const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE UPPER(${colSchoolName}) LIKE ? LIMIT 800`);
             stmt.bind([`%${tok}%`]);
             while (stmt.step()) rows.push(stmt.getAsObject());
             stmt.free();
           }
         }
 
+        // Compute Rank Totals (out of xxx) from loaded SQLite DB
+        let resultDate = "-";
+        let examInfoTotal = 0;
+        try {
+          const exTbl = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='exam_info'");
+          if (exTbl?.[0]?.values?.length) {
+            const ei = db.exec("SELECT ResultDate, TotalStudents FROM exam_info LIMIT 1");
+            if (ei?.[0]?.values?.[0]) {
+              resultDate = String(ei[0].values[0][0] || "-").trim() || "-";
+              examInfoTotal = Number(ei[0].values[0][1] || 0);
+            }
+          }
+        } catch (_) {}
+
+        let districtTotal = 0;
+        const districtStreamTotals = {};
+        let globalTotal = examInfoTotal;
+        const globalStreamTotals = {};
+
+        try {
+          if (!isMasterSource) {
+            const dCnt = db.exec(`SELECT COUNT(*) FROM ${tableName}`);
+            districtTotal = Number(dCnt?.[0]?.values?.[0]?.[0] || 0);
+            if (clsNum === 12 && hasStreamCol) {
+              const dsRes = db.exec(`SELECT Stream, COUNT(*) FROM ${tableName} GROUP BY Stream`);
+              (dsRes?.[0]?.values || []).forEach(([stRaw, cnt]) => {
+                const st = decodeStreamCode(stRaw);
+                if (st.code) districtStreamTotals[st.code] = (districtStreamTotals[st.code] || 0) + Number(cnt || 0);
+              });
+            }
+          } else {
+            const gCnt = db.exec(`SELECT COUNT(*) FROM ${tableName}`);
+            globalTotal = Number(gCnt?.[0]?.values?.[0]?.[0] || examInfoTotal || 0);
+            if (clsNum === 12 && hasStreamCol) {
+              const gsRes = db.exec(`SELECT Stream, COUNT(*) FROM ${tableName} GROUP BY Stream`);
+              (gsRes?.[0]?.values || []).forEach(([stRaw, cnt]) => {
+                const st = decodeStreamCode(stRaw);
+                if (st.code) globalStreamTotals[st.code] = (globalStreamTotals[st.code] || 0) + Number(cnt || 0);
+              });
+            }
+            if (colDistrict && dCode) {
+              const dVariants = [dCode, legacyDist].filter(Boolean);
+              const dPh = dVariants.map(() => `CAST(${colDistrict} AS TEXT) = ?`).join(" OR ");
+              const dStmt = db.prepare(`SELECT COUNT(*) FROM ${tableName} WHERE ${dPh}`);
+              dStmt.bind(dVariants);
+              if (dStmt.step()) districtTotal = Number(dStmt.get()[0] || 0);
+              dStmt.free();
+              if (clsNum === 12 && hasStreamCol) {
+                const dsStmt = db.prepare(`SELECT Stream, COUNT(*) FROM ${tableName} WHERE ${dPh} GROUP BY Stream`);
+                dsStmt.bind(dVariants);
+                while (dsStmt.step()) {
+                  const [stRaw, cnt] = dsStmt.get();
+                  const st = decodeStreamCode(stRaw);
+                  if (st.code) districtStreamTotals[st.code] = (districtStreamTotals[st.code] || 0) + Number(cnt || 0);
+                }
+                dsStmt.free();
+              }
+            }
+          }
+        } catch (_) {}
+
+        let centreCode = "";
+        let centreTotal = 0;
+        const centreStreamTotals = {};
+        try {
+          const schTbl = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='schools'");
+          const hasSchoolsTbl = Boolean(schTbl?.[0]?.values?.length);
+          if (colCentre && rows.length > 0) {
+            centreCode = pickRowVal(rows[0], cols, colCentre);
+          }
+          if (!centreCode && hasSchoolsTbl && variants.length > 0) {
+            const ph = variants.map(() => "CAST(School AS TEXT) = ?").join(" OR ");
+            const cStmt = db.prepare(`SELECT CentreCode FROM schools WHERE (${ph}) AND CentreCode IS NOT NULL AND CAST(CentreCode AS TEXT) != '' LIMIT 1`);
+            cStmt.bind(variants);
+            if (cStmt.step()) centreCode = String(cStmt.get()[0] || "").trim();
+            cStmt.free();
+          }
+          if (centreCode && colCentre) {
+            const ctStmt = db.prepare(`SELECT COUNT(*) FROM ${tableName} WHERE CAST(${colCentre} AS TEXT) = ?`);
+            ctStmt.bind([centreCode]);
+            if (ctStmt.step()) centreTotal = Number(ctStmt.get()[0] || 0);
+            ctStmt.free();
+            if (clsNum === 12 && hasStreamCol) {
+              const csStmt = db.prepare(`SELECT Stream, COUNT(*) FROM ${tableName} WHERE CAST(${colCentre} AS TEXT) = ? GROUP BY Stream`);
+              csStmt.bind([centreCode]);
+              while (csStmt.step()) {
+                const [stRaw, cnt] = csStmt.get();
+                const st = decodeStreamCode(stRaw);
+                if (st.code) centreStreamTotals[st.code] = (centreStreamTotals[st.code] || 0) + Number(cnt || 0);
+              }
+              csStmt.free();
+            }
+          } else if (centreCode && hasSchoolsTbl && colSchool) {
+            const ctStmt = db.prepare(`SELECT COUNT(*) FROM ${tableName} r JOIN schools s ON CAST(r.${colSchool} AS TEXT) = CAST(s.School AS TEXT) WHERE CAST(s.CentreCode AS TEXT) = ?`);
+            ctStmt.bind([centreCode]);
+            if (ctStmt.step()) centreTotal = Number(ctStmt.get()[0] || 0);
+            ctStmt.free();
+            if (clsNum === 12 && hasStreamCol) {
+              const csStmt = db.prepare(`SELECT r.Stream, COUNT(*) FROM ${tableName} r JOIN schools s ON CAST(r.${colSchool} AS TEXT) = CAST(s.School AS TEXT) WHERE CAST(s.CentreCode AS TEXT) = ? GROUP BY r.Stream`);
+              csStmt.bind([centreCode]);
+              while (csStmt.step()) {
+                const [stRaw, cnt] = csStmt.get();
+                const st = decodeStreamCode(stRaw);
+                if (st.code) centreStreamTotals[st.code] = (centreStreamTotals[st.code] || 0) + Number(cnt || 0);
+              }
+              csStmt.free();
+            }
+          }
+        } catch (_) {}
+
+        const schoolStreamTotals = {};
+        rows.forEach((r) => {
+          const st = decodeStreamCode(pickRowVal(r, cols, "Stream", "Faculty"));
+          if (st.code) schoolStreamTotals[st.code] = (schoolStreamTotals[st.code] || 0) + 1;
+        });
+
+        const masterCached = mapMasterTotalsCache.get(`${year}_${clsNum}`);
+        if (masterCached) {
+          if (masterCached.globalTotal > 0) globalTotal = masterCached.globalTotal;
+          Object.assign(globalStreamTotals, masterCached.globalStreamTotals || {});
+        }
+
         activeResultCols = cols;
         activeResultRows = rows;
+        activeFallbackSchoolRanks = computeSchoolFallbackRanks(rows, cols);
+        activeRankStats = {
+          year,
+          clsNum,
+          distName: RBSE_DISTRICTS[dCode] || activeResultSchool.districtName || dCode || "-",
+          centreCode,
+          resultDate,
+          globalTotal: globalTotal >= districtTotal ? globalTotal : 0,
+          globalStreamTotals,
+          districtTotal,
+          districtStreamTotals,
+          centreTotal,
+          centreStreamTotals,
+          schoolTotal: rows.length,
+          schoolStreamTotals
+        };
+
         if (rows.length === 0) {
           mount.innerHTML = `
             <div class="alert-box alert-warn">
@@ -2197,7 +3170,16 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
             </div>`;
           return;
         }
+
         renderSchoolResultRows();
+
+        // If Class 12 has Stream_Rank and master stream totals aren't cached yet, fetch non-blocking in background
+        const needsGlobalStream = clsNum === 12 && Object.keys(activeRankStats.globalStreamTotals).length === 0 &&
+          rows.some((r) => cleanRankToken(pickRowVal(r, cols, "Stream_Rank", "StreamRank")));
+        if (needsGlobalStream && !isMasterSource) {
+          const expectedKey = `${year}_${clsNum}_${activeResultSchool.schoolCode}`;
+          loadBackgroundMasterStreamTotals(SQL, cfg, year, clsNum, expectedKey).catch(() => {});
+        }
       } finally {
         db.close();
       }
@@ -2220,10 +3202,14 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       <small>जिला: ${escapeHtml(RBSE_DISTRICTS[selectedDistCode] || school.districtName || "-")} • तहसील: ${escapeHtml(school.tahasilName || "-")} • गाँव: ${escapeHtml(school.villageName || "-")}</small>
     `;
     resModalEl.classList.add("open");
+    const rb = $("vtResModalBody");
+    if (rb) rb.scrollTop = 0;
     fetchAndRenderSchoolBoardResult();
   }
 
   $("vtResReloadBtn").addEventListener("click", fetchAndRenderSchoolBoardResult);
+  $("vtResPdfBtn")?.addEventListener("click", exportSchoolResultPdf);
+  $("vtResFooterPdfBtn")?.addEventListener("click", exportSchoolResultPdf);
   $("vtResYearSel").addEventListener("change", fetchAndRenderSchoolBoardResult);
   $("vtResClassSel").addEventListener("change", fetchAndRenderSchoolBoardResult);
   $("vtResSearchInput").addEventListener("input", renderSchoolResultRows);
