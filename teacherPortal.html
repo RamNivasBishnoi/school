@@ -450,6 +450,9 @@
       logWebActivity,
       showToast,
       escapeHtml,
+      formatPaymentModeHi,
+      openSalarySlipPdfWeb,
+      shareSalarySlipSummaryWeb,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
 
@@ -1238,15 +1241,21 @@
                 salBox.innerHTML = `
                   <div class="table-wrap">
                     <table>
-                      <thead><tr><th>दिनांक</th><th>माह</th><th>शुद्ध भुगतान</th><th>माध्यम</th><th>टिप्पणी</th></tr></thead>
+                      <thead><tr><th>दिनांक</th><th>माह</th><th>शुद्ध भुगतान</th><th>माध्यम</th><th>टिप्पणी</th><th>स्लिप PDF / शेयर</th></tr></thead>
                       <tbody>
-                        ${mySalaries.slice(0, 12).map((s) => `
+                        ${mySalaries.slice(0, 24).map((s, idx) => `
                           <tr>
-                            <td>${escapeHtml(s.paymentDate || "-")}</td>
-                            <td>${escapeHtml(s.monthYear || "-")}</td>
-                            <td>${makeMaskedSalaryHtml(s.netPaid ?? s.amount ?? 0, true)}</td>
-                            <td><span class="badge badge-success">${escapeHtml(s.paymentMode || "CASH")}</span></td>
+                            <td style="white-space:nowrap;">${escapeHtml(s.paymentDate || "-")}</td>
+                            <td style="white-space:nowrap;">${escapeHtml(s.monthYear || "-")}</td>
+                            <td style="white-space:nowrap;">${makeMaskedSalaryHtml(s.netPaid ?? s.amount ?? 0, true)}</td>
+                            <td><span class="badge badge-success">${escapeHtml(formatPaymentModeHi(s.paymentMode || "CASH", s.upiProvider || ""))}</span></td>
                             <td>${escapeHtml(s.remarks || "-")}</td>
+                            <td style="white-space:nowrap;">
+                              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                <button type="button" class="btn btn-soft btn-sm teacher-sal-pdf-btn" data-sidx="${idx}" style="min-height:36px;">🖨️ PDF</button>
+                                <button type="button" class="btn btn-outline btn-sm teacher-sal-share-btn" data-sidx="${idx}" style="min-height:36px;">📤 शेयर</button>
+                              </div>
+                            </td>
                           </tr>
                         `).join("")}
                       </tbody>
@@ -1254,6 +1263,18 @@
                   </div>
                 `;
                 bindSalaryMaskToggles(salBox);
+                salBox.querySelectorAll(".teacher-sal-pdf-btn").forEach((btn) => {
+                  btn.addEventListener("click", () => {
+                    const p = mySalaries[Number(btn.getAttribute("data-sidx") || 0)];
+                    if (p) openSalarySlipPdfWeb({ session, teacher: myTeacher || { fullName: session.displayName }, payment: p });
+                  });
+                });
+                salBox.querySelectorAll(".teacher-sal-share-btn").forEach((btn) => {
+                  btn.addEventListener("click", async () => {
+                    const p = mySalaries[Number(btn.getAttribute("data-sidx") || 0)];
+                    if (p) await shareSalarySlipSummaryWeb({ session, teacher: myTeacher || { fullName: session.displayName }, payment: p });
+                  });
+                });
                 toggleAllBtn.onclick = () => {
                   const showAll = toggleAllBtn.dataset.allShown !== "1";
                   toggleAllBtn.dataset.allShown = showAll ? "1" : "0";
