@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>विद्यार्थी प्रोफ़ाइल संपादन — VidyaTrack Web</title>
+  <style>
+    .edit-top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .photo-upload-card {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      padding: 14px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+      border: 1.5px solid #bfdbfe;
+    }
+    .photo-preview-box {
+      width: 104px;
+      height: 104px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2.5px solid #1a4d8f;
+      background: #ffffff;
+      color: #1e3a8a;
+      font-size: 32px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(26, 77, 143, 0.14);
+    }
+    .photo-preview-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .section-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1.5px solid var(--border);
+    }
+    .section-card-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #123666;
+    }
+    .check-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .check-row label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+      cursor: pointer;
+    }
+    .check-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: #1a4d8f;
+    }
+    .sticky-save-bar {
+      position: sticky;
+      bottom: 66px;
+      z-index: 25;
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.97);
+      border: 1.5px solid #93c5fd;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    @media (min-width: 900px) {
+      .sticky-save-bar { bottom: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-container">
+    <div class="edit-top-bar">
+      <a href="./students.html" id="backNavBtn" class="btn btn-outline btn-sm" style="min-height:42px;">← विद्यार्थी सूची पर वापस</a>
+      <span class="badge badge-primary" id="editModeBadge">लोड हो रहा है...</span>
+    </div>
+
+    <div id="pageLoader" class="card loader-wrap">विद्यार्थी विवरण लोड हो रहा है...</div>
+    <div id="pageErrorBox" class="alert-box alert-danger" style="display:none;"></div>
+
+    <form id="studentEditForm" style="display:none;">
+      <!-- SECTION 1: STUDENT PHOTO -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>📷 विद्यार्थी फ़ोटो (Cloud Synced)</h2>
+          <span class="badge badge-success">school_media/student_photos</span>
+        </div>
+        <div class="photo-upload-card">
+          <div class="photo-preview-box" id="photoPreviewBox">S</div>
+          <div style="flex:1 1 220px;min-width:0;">
+            <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:4px;">विद्यार्थी की प्रोफ़ाइल फ़ोटो</div>
+            <div style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.45;">
+              चयनित फ़ोटो ऑटोमैटिक रूप से संपीड़ित होकर क्लाउड पर सेव होगी और Android App व Web पोर्टल दोनों में दिखेगी।
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <label for="photoFileInput" class="btn btn-primary btn-sm" style="min-height:42px;cursor:pointer;display:inline-flex;align-items:center;">
+                📷 फ़ोटो चुनें / कैमरा
+              </label>
+              <input type="file" id="photoFileInput" accept="image/*" style="display:none;" />
+              <button type="button" class="btn btn-danger btn-sm" id="removePhotoBtn" style="min-height:42px;display:none;">🗑️ फ़ोटो हटाएं</button>
+              <span id="photoStatusMsg" style="font-size:12px;font-weight:700;color:#0f766e;"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: ADMISSION & CLASS -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>🎓 प्रवेश व कक्षा विवरण</h2>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="sFullName">विद्यार्थी का पूरा नाम *</label>
+            <input type="text" id="sFullName" required placeholder="उदा. राहुल शर्मा" />
+          </div>
+          <div class="form-group">
+            <label for="sClassId">कक्षा *</label>
+            <select id="sClassId" required></select>
+          </div>
+          <div class="form-group">
+            <label for="sAdmissionNo">SR / प्रवेश संख्या (Admission No)</label>
+            <input type="text" id="sAdmissionNo" placeholder="उदा. 1024" />
+          </div>
+          <div class="form-group">
+            <label for="sRollNo">रोल नंबर (Roll No)</label>
+            <input type="text" id="sRollNo" placeholder="उदा. 12" />
+          </div>
+          <div class="form-group">
+            <label for="sAdmissionDate">प्रवेश दिनांक (DD/MM/YYYY)</label>
+            <input type="text" id="sAdmissionDate" placeholder="DD/MM/YYYY" />
+          </div>
+          <div class="form-group">
+            <label for="sIsRte">RTE प्रवेश</label>
+            <select id="sIsRte">
+              <option value="false">नहीं (Regular)</option>
+              <option value="true">हाँ (RTE)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="sIsActive">स्थिति (Status)</label>
+            <select id="sIsActive">
+              <option value="true">सक्रिय (Active)</option>
+              <option value="false">निष्क्रिय (Inactive / TC)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="sPrevDues">पिछला बकाया (₹)</label>
+            <input type="number" id="sPrevDues" min="0" step="1" value="0" />
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3: PERSONAL & GOVT IDS -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>🪪 व्यक्तिगत व सरकारी आईडी विवरण</h2>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="sGender">लिंग (Gender)</label>
+            <select id="sGender">
+              <option value="Boy">Boy (छात्र)</option>
+              <option value="Girl">Girl (छात्रा)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="sDob">जन्म तिथि (DD/MM/YYYY)</label>
+            <input type="text" id="sDob" placeholder="उदा. 15/08/2012" />
+          </div>
+          <div class="form-group">
+            <label for="sBirthPlace">जन्म स्थान</label>
+            <input type="text" id="sBirthPlace" placeholder="गाँव / शहर" />
+          </div>
+          <div class="form-group">
+            <label for="sCategory">वर्ग (Category)</label>
+            <select id="sCategory">
+              <option value="General">General</option>
+              <option value="OBC">OBC</option>
+              <option value="SC">SC</option>
+              <option value="ST">ST</option>
+              <option value="EWS">EWS</option>
+              <option value="MBC">MBC</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="sCaste">जाति (Caste)</label>
+            <input type="text" id="sCaste" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sReligion">धर्म (Religion)</label>
+            <input type="text" id="sReligion" value="Hindu" />
+          </div>
+          <div class="form-group">
+            <label for="sSiblings">भाई-बहन संख्या</label>
+            <input type="number" id="sSiblings" min="0" max="15" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="sPenNo">PEN / National Student ID</label>
+            <input type="text" id="sPenNo" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sApaarId">APAAR ID</label>
+            <input type="text" id="sApaarId" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sStudentAadhaar">विद्यार्थी आधार नं.</label>
+            <input type="text" id="sStudentAadhaar" placeholder="12 अंक (वैकल्पिक)" />
+          </div>
+          <div class="form-group">
+            <label for="sJanAadhaar">जन आधार नं.</label>
+            <input type="text" id="sJanAadhaar" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sFatherAadhaar">पिता का आधार नं.</label>
+            <input type="text" id="sFatherAadhaar" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sMotherAadhaar">माता का आधार नं.</label>
+            <input type="text" id="sMotherAadhaar" placeholder="वैकल्पिक" />
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: PARENTS & GUARDIAN -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>👨‍👩‍👧 माता-पिता व अभिभावक विवरण</h2>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="sFatherName">पिता का नाम *</label>
+            <input type="text" id="sFatherName" required placeholder="पिता का नाम" />
+          </div>
+          <div class="form-group">
+            <label for="sFatherMobile">पिता का मोबाइल</label>
+            <input type="tel" id="sFatherMobile" placeholder="10 अंकों का मोबाइल नंबर" />
+          </div>
+          <div class="form-group">
+            <label for="sFatherBusiness">पिता का व्यवसाय</label>
+            <input type="text" id="sFatherBusiness" placeholder="कृषि / व्यापार / सेवा आदि" />
+          </div>
+          <div class="form-group">
+            <label for="sMotherName">माता का नाम</label>
+            <input type="text" id="sMotherName" placeholder="माता का नाम" />
+          </div>
+          <div class="form-group">
+            <label for="sMotherMobile">माता का मोबाइल</label>
+            <input type="tel" id="sMotherMobile" placeholder="वैकल्पिक मोबाइल नंबर" />
+          </div>
+          <div class="form-group">
+            <label for="sMotherBusiness">माता का व्यवसाय</label>
+            <input type="text" id="sMotherBusiness" placeholder="गृहिणी / सेवा आदि" />
+          </div>
+          <div class="form-group">
+            <label for="sGuardianName">अभिभावक का नाम (यदि अन्य)</label>
+            <input type="text" id="sGuardianName" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sGuardianRelation">अभिभावक से संबंध</label>
+            <input type="text" id="sGuardianRelation" placeholder="दादा / चाचा / मामा आदि" />
+          </div>
+          <div class="form-group">
+            <label for="sGuardianMobile">अभिभावक का मोबाइल</label>
+            <input type="tel" id="sGuardianMobile" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <div class="check-row">
+              <label><input type="checkbox" id="sIsFatherLate" /> पिता दिवंगत (Late)</label>
+              <label><input type="checkbox" id="sIsMotherLate" /> माता दिवंगत (Late)</label>
+              <label><input type="checkbox" id="sIsOrphan" /> अनाथ (Orphan)</label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5: ADDRESS, BUS & PREVIOUS SCHOOL -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>🏠 पता, बस परिवहन व पूर्व विद्यालय विवरण</h2>
+        </div>
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="sCurrentAddress">वर्तमान पता (Current Address)</label>
+            <input type="text" id="sCurrentAddress" placeholder="पूरा वर्तमान पता दर्ज करें" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="sPermanentAddress">स्थायी पता (Permanent Address)</label>
+            <input type="text" id="sPermanentAddress" placeholder="यदि वर्तमान पते से भिन्न हो" />
+          </div>
+          <div class="form-group">
+            <label for="sIsBusUser">स्कूल बस सुविधा</label>
+            <select id="sIsBusUser">
+              <option value="false">नहीं (No Bus)</option>
+              <option value="true">हाँ (Bus User)</option>
+            </select>
+          </div>
+          <div class="form-group" id="busRouteWrap" style="display:none;">
+            <label for="sBusRouteId">बस रूट चुनें</label>
+            <select id="sBusRouteId">
+              <option value="-1">रूट चुनें</option>
+            </select>
+          </div>
+          <div class="form-group" id="busStopWrap" style="display:none;">
+            <label for="sBusStopName">बस स्टॉप का नाम</label>
+            <input type="text" id="sBusStopName" placeholder="उदा. मुख्य चौराहा" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevSchoolName">पूर्व विद्यालय का नाम</label>
+            <input type="text" id="sPrevSchoolName" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevSchoolCode">पूर्व विद्यालय कोड / UDISE</label>
+            <input type="text" id="sPrevSchoolCode" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevClass">पूर्व उत्तीर्ण कक्षा</label>
+            <input type="text" id="sPrevClass" placeholder="उदा. Class 5" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevResult">पूर्व परिणाम (Pass/Grade)</label>
+            <input type="text" id="sPrevResult" placeholder="उदा. PASS" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevPercent">पूर्व प्रतिशत (%)</label>
+            <input type="text" id="sPrevPercent" placeholder="उदा. 82.5" />
+          </div>
+        </div>
+      </section>
+
+      <div id="formErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
+
+      <div class="sticky-save-bar">
+        <div style="font-size:12.5px;color:#334155;font-weight:700;">
+          विद्यार्थी डेटा व फ़ोटो सीधे क्लाउड व Android App में सिंक होंगे
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a href="./students.html" class="btn btn-outline btn-sm" style="min-height:44px;">रद्द करें</a>
+          <button type="submit" class="btn btn-primary btn-sm" id="saveStudentBtn" style="min-height:44px;min-width:150px;">💾 विद्यार्थी सहेजें</button>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      allocateNextEntityId,
+      saveSchoolEntityItem,
+      fetchStudentPhotosMap,
+      uploadStudentPhotoWeb,
+      deleteStudentPhotoWeb,
+      compressImageFileToJpegBase64,
+      resolveEntityPhotoSrc,
+      logWebActivity,
+      showToast,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER"]);
+    if (session) {
+      initAppShell(session, "students", "विद्यार्थी प्रोफ़ाइल संपादन");
+
+      const params = new URLSearchParams(window.location.search);
+      const paramMode = String(params.get("mode") || "").trim().toLowerCase();
+      const paramId = Number(params.get("id") || 0);
+      const paramClassId = params.get("classId") || "";
+
+      let studentsList = [];
+      let classesList = [];
+      let busRoutesList = [];
+      let existingStudent = null;
+      let isAddMode = paramMode === "add" || paramId <= 0;
+
+      let currentPhotoSrc = "";
+      let pendingPhotoBase64 = null;
+      let pendingPhotoDeleted = false;
+
+      const toggleBusFields = () => {
+        const isBus = document.getElementById("sIsBusUser").value === "true";
+        document.getElementById("busRouteWrap").style.display = isBus ? "" : "none";
+        document.getElementById("busStopWrap").style.display = isBus ? "" : "none";
+      };
+      document.getElementById("sIsBusUser").addEventListener("change", toggleBusFields);
+
+      const renderPhotoPreview = () => {
+        const box = document.getElementById("photoPreviewBox");
+        const rmBtn = document.getElementById("removePhotoBtn");
+        const nm = document.getElementById("sFullName").value.trim() || existingStudent?.fullName || "S";
+        const init = nm.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
+        if (currentPhotoSrc && !pendingPhotoDeleted) {
+          box.innerHTML = `<img src="${escapeHtml(currentPhotoSrc)}" alt="Student Photo" />`;
+          rmBtn.style.display = "";
+        } else {
+          box.textContent = init;
+          rmBtn.style.display = "none";
+        }
+      };
+
+      document.getElementById("photoFileInput").addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const statusEl = document.getElementById("photoStatusMsg");
+        statusEl.textContent = "फ़ोटो तैयार हो रही है...";
+        try {
+          const { base64, dataUrl } = await compressImageFileToJpegBase64(file, 480, 0.82);
+          pendingPhotoBase64 = base64;
+          pendingPhotoDeleted = false;
+          currentPhotoSrc = dataUrl;
+          renderPhotoPreview();
+          statusEl.textContent = "✓ नई फ़ोटो चयनित (सहेजने पर अपलोड होगी)";
+        } catch (err) {
+          statusEl.textContent = "";
+          showToast(err?.message || "फ़ोटो लोड करने में त्रुटि आई।", "error");
+        }
+        e.target.value = "";
+      });
+
+      document.getElementById("removePhotoBtn").addEventListener("click", () => {
+        pendingPhotoBase64 = null;
+        pendingPhotoDeleted = true;
+        currentPhotoSrc = "";
+        renderPhotoPreview();
+        document.getElementById("photoStatusMsg").textContent = "फ़ोटो हटाने के लिए चिह्नित (सहेजने पर हटेगी)";
+      });
+
+      const populateForm = (s) => {
+        const sortedClasses = [...classesList].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+        const clsSel = document.getElementById("sClassId");
+        clsSel.innerHTML = sortedClasses.map((c) => `<option value="${c.id}">${escapeHtml(`${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`)}</option>`).join("");
+
+        const busSel = document.getElementById("sBusRouteId");
+        busSel.innerHTML = `<option value="-1">रूट चुनें</option>` +
+          busRoutesList.map((r) => `<option value="${r.id}">${escapeHtml(r.routeName || r.busNumber || `Route #${r.id}`)}</option>`).join("");
+
+        if (s) {
+          document.getElementById("sFullName").value = s.fullName || "";
+          clsSel.value = String(s.classId || sortedClasses[0]?.id || 1);
+          document.getElementById("sAdmissionNo").value = s.admissionNo || "";
+          document.getElementById("sRollNo").value = s.rollNo || "";
+          document.getElementById("sAdmissionDate").value = s.admissionDate || "";
+          document.getElementById("sIsRte").value = s.isRte ? "true" : "false";
+          document.getElementById("sIsActive").value = s.isActive === false ? "false" : "true";
+          document.getElementById("sPrevDues").value = String(Number(s.previousDues || 0));
+
+          document.getElementById("sGender").value = s.gender === "Girl" ? "Girl" : "Boy";
+          document.getElementById("sDob").value = s.dob || "";
+          document.getElementById("sBirthPlace").value = s.birthPlace || "";
+          document.getElementById("sCategory").value = s.category || "General";
+          document.getElementById("sCaste").value = s.caste || "";
+          document.getElementById("sReligion").value = s.religion || "Hindu";
+          document.getElementById("sSiblings").value = String(Number(s.siblingCount || 0));
+          document.getElementById("sPenNo").value = s.nationalStudentId || s.penNo || "";
+          document.getElementById("sApaarId").value = s.apaarId || "";
+          document.getElementById("sStudentAadhaar").value = s.studentAadhaar || "";
+          document.getElementById("sJanAadhaar").value = s.fatherJanAadhaar || "";
+          document.getElementById("sFatherAadhaar").value = s.fatherAadhaar || "";
+          document.getElementById("sMotherAadhaar").value = s.motherAadhaar || "";
+
+          document.getElementById("sFatherName").value = s.fatherName || "";
+          document.getElementById("sFatherMobile").value = s.fatherMobile || "";
+          document.getElementById("sFatherBusiness").value = s.fatherBusiness || "";
+          document.getElementById("sMotherName").value = s.motherName || "";
+          document.getElementById("sMotherMobile").value = s.motherMobile || "";
+          document.getElementById("sMotherBusiness").value = s.motherBusiness || "";
+          document.getElementById("sGuardianName").value = s.guardianName || "";
+          document.getElementById("sGuardianRelation").value = s.guardianRelation || "";
+          document.getElementById("sGuardianMobile").value = s.guardianMobile || "";
+          document.getElementById("sIsFatherLate").checked = Boolean(s.isFatherLate);
+          document.getElementById("sIsMotherLate").checked = Boolean(s.isMotherLate);
+          document.getElementById("sIsOrphan").checked = Boolean(s.isOrphan);
+
+          document.getElementById("sCurrentAddress").value = s.currentAddress || s.permanentAddress || "";
+          document.getElementById("sPermanentAddress").value = s.permanentAddress || "";
+          document.getElementById("sIsBusUser").value = s.isBusUser ? "true" : "false";
+          busSel.value = String(Number(s.busRouteId || -1));
+          document.getElementById("sBusStopName").value = s.busStopName || "";
+          document.getElementById("sPrevSchoolName").value = s.previousSchoolName || "";
+          document.getElementById("sPrevSchoolCode").value = s.previousSchoolCode || "";
+          document.getElementById("sPrevClass").value = s.previousClass || "";
+          document.getElementById("sPrevResult").value = s.previousResult || "";
+          document.getElementById("sPrevPercent").value = s.previousPercentage || "";
+        } else {
+          if (paramClassId && sortedClasses.some((c) => String(c.id) === String(paramClassId))) {
+            clsSel.value = paramClassId;
+          }
+          const d = new Date();
+          document.getElementById("sAdmissionDate").value = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+        }
+        toggleBusFields();
+        renderPhotoPreview();
+      };
+
+      const loadPage = async () => {
+        const loader = document.getElementById("pageLoader");
+        const errBox = document.getElementById("pageErrorBox");
+        const formEl = document.getElementById("studentEditForm");
+        try {
+          const [students, classes, busRoutes, stuPhotos] = await Promise.all([
+            fetchSchoolEntity(session, "students", true).catch(() => []),
+            fetchSchoolEntity(session, "classes", false).catch(() => []),
+            fetchSchoolEntity(session, "bus_routes", false).catch(() => []),
+            fetchStudentPhotosMap(session, true).catch(() => new Map())
+          ]);
+          studentsList = students;
+          classesList = classes;
+          busRoutesList = busRoutes;
+
+          if (!isAddMode && paramId > 0) {
+            existingStudent = students.find((x) => Number(x.id) === paramId) || null;
+            if (!existingStudent) {
+              loader.style.display = "none";
+              errBox.textContent = `विद्यार्थी ID #${paramId} नहीं मिला।`;
+              errBox.style.display = "block";
+              return;
+            }
+            currentPhotoSrc = resolveEntityPhotoSrc(existingStudent, stuPhotos);
+            document.getElementById("editModeBadge").textContent = `✏️ विद्यार्थी एडिट (#${existingStudent.id})`;
+          } else {
+            isAddMode = true;
+            existingStudent = null;
+            document.getElementById("editModeBadge").textContent = "➕ नया विद्यार्थी जोड़ें";
+          }
+
+          populateForm(existingStudent);
+          loader.style.display = "none";
+          formEl.style.display = "block";
+        } catch (err) {
+          loader.style.display = "none";
+          errBox.textContent = err?.message || "विद्यार्थी डेटा लोड करने में त्रुटि आई।";
+          errBox.style.display = "block";
+        }
+      };
+
+      document.getElementById("studentEditForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById("formErrBox");
+        errBox.style.display = "none";
+
+        const fullName = document.getElementById("sFullName").value.trim();
+        const fatherName = document.getElementById("sFatherName").value.trim();
+        const classId = Number(document.getElementById("sClassId").value || 0);
+        if (!fullName || !fatherName || !classId) {
+          errBox.textContent = "कृपया विद्यार्थी का नाम, कक्षा और पिता का नाम अवश्य भरें।";
+          errBox.style.display = "block";
+          errBox.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+
+        const saveBtn = document.getElementById("saveStudentBtn");
+        saveBtn.disabled = true;
+        saveBtn.textContent = "⏳ सहेजा जा रहा है...";
+
+        try {
+          const existing = existingStudent || {};
+          const targetId = isAddMode
+            ? await allocateNextEntityId(session, "maxStudentId", studentsList)
+            : Number(existing.id);
+
+          const curAddr = document.getElementById("sCurrentAddress").value.trim();
+          const permAddr = document.getElementById("sPermanentAddress").value.trim() || curAddr;
+          const isBus = document.getElementById("sIsBusUser").value === "true";
+          const penVal = document.getElementById("sPenNo").value.trim();
+
+          const payload = {
+            ...existing,
+            id: targetId,
+            admissionNo: document.getElementById("sAdmissionNo").value.trim(),
+            rollNo: document.getElementById("sRollNo").value.trim(),
+            nationalStudentId: penVal,
+            studentAadhaar: document.getElementById("sStudentAadhaar").value.trim(),
+            fatherAadhaar: document.getElementById("sFatherAadhaar").value.trim(),
+            fatherJanAadhaar: document.getElementById("sJanAadhaar").value.trim(),
+            motherAadhaar: document.getElementById("sMotherAadhaar").value.trim(),
+            fullName,
+            fatherName,
+            motherName: document.getElementById("sMotherName").value.trim(),
+            dob: document.getElementById("sDob").value.trim(),
+            birthPlace: document.getElementById("sBirthPlace").value.trim(),
+            gender: document.getElementById("sGender").value || "Boy",
+            maritalStatus: existing.maritalStatus || "single",
+            siblingCount: Math.max(0, Number(document.getElementById("sSiblings").value || 0)),
+            caste: document.getElementById("sCaste").value.trim(),
+            religion: document.getElementById("sReligion").value.trim() || "Hindu",
+            category: document.getElementById("sCategory").value || "General",
+            isRte: document.getElementById("sIsRte").value === "true",
+            isOrphan: document.getElementById("sIsOrphan").checked,
+            isFatherLate: document.getElementById("sIsFatherLate").checked,
+            isMotherLate: document.getElementById("sIsMotherLate").checked,
+            fatherBusiness: document.getElementById("sFatherBusiness").value.trim(),
+            motherBusiness: document.getElementById("sMotherBusiness").value.trim(),
+            guardianBusiness: existing.guardianBusiness || "",
+            guardianName: document.getElementById("sGuardianName").value.trim(),
+            guardianRelation: document.getElementById("sGuardianRelation").value.trim(),
+            admissionDate: document.getElementById("sAdmissionDate").value.trim(),
+            classId,
+            permanentAddress: permAddr,
+            currentAddress: curAddr,
+            fatherMobile: document.getElementById("sFatherMobile").value.trim(),
+            motherMobile: document.getElementById("sMotherMobile").value.trim(),
+            guardianMobile: document.getElementById("sGuardianMobile").value.trim(),
+            previousSchoolName: document.getElementById("sPrevSchoolName").value.trim(),
+            previousSchoolCode: document.getElementById("sPrevSchoolCode").value.trim(),
+            previousClass: document.getElementById("sPrevClass").value.trim(),
+            previousResult: document.getElementById("sPrevResult").value.trim(),
+            previousRank: existing.previousRank || "",
+            previousPercentage: document.getElementById("sPrevPercent").value.trim(),
+            isBusUser: isBus,
+            busRouteId: isBus ? Number(document.getElementById("sBusRouteId").value || -1) : -1,
+            busStopName: isBus ? document.getElementById("sBusStopName").value.trim() : "",
+            currentSessionId: Number(existing.currentSessionId || session.activeSessionId || 1),
+            isActive: document.getElementById("sIsActive").value !== "false",
+            previousDues: Number(document.getElementById("sPrevDues").value || 0),
+            apaarId: document.getElementById("sApaarId").value.trim(),
+            penNo: "",
+            updatedAt: Date.now()
+          };
+          delete payload._fbKey;
+
+          await saveSchoolEntityItem(session, "students", targetId, payload);
+
+          if (pendingPhotoBase64) {
+            await uploadStudentPhotoWeb(session, targetId, pendingPhotoBase64);
+          } else if (pendingPhotoDeleted) {
+            await deleteStudentPhotoWeb(session, targetId);
+          }
+
+          logWebActivity(
+            session,
+            isAddMode ? "ADD_STUDENT" : "UPDATE_STUDENT",
+            isAddMode
+              ? `नया विद्यार्थी ${payload.fullName} (#${targetId}) जोड़ा गया`
+              : `विद्यार्थी ${payload.fullName} (#${targetId}) का विवरण अपडेट किया गया`,
+            `${payload.fullName} | Class #${classId}`
+          ).catch(() => {});
+
+          showToast(isAddMode ? "नया विद्यार्थी सफलतापूर्वक जुड़ गया ✓" : "विद्यार्थी विवरण अपडेट हो गया ✓");
+          setTimeout(() => { window.location.href = `./students.html?classId=${encodeURIComponent(classId)}`; }, 650);
+        } catch (err) {
+          errBox.textContent = err?.message || "सहेजने में त्रुटि आई।";
+          errBox.style.display = "block";
+          errBox.scrollIntoView({ behavior: "smooth", block: "center" });
+          saveBtn.disabled = false;
+          saveBtn.textContent = "💾 विद्यार्थी सहेजें";
+        }
+      });
+
+      await loadPage();
+    }
+  </script>
+</body>
+</html>
