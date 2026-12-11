@@ -115,6 +115,7 @@
       initAppShell,
       fetchSchoolEntity,
       resolveTeacherScope,
+      resolvePeriodTimingsFromSchoolTiming,
       renderAppOnlyNoticeBox,
       openBrandedPrintDocument,
       openBusRouteTimingModal,
@@ -174,38 +175,9 @@
       let currentTeacherScope = null;
 
       const parseSchoolTimingSlots = (timingNode) => {
-        const map = new Map();
-        activeTimingLabel = "";
-        if (!timingNode || typeof timingNode !== "object") return map;
-        const activeProf = String(timingNode.activeProfile || timingNode.active_profile || timingNode.profile || "SUMMER").trim().toUpperCase();
-        activeTimingLabel = activeProf === "WINTER" ? "शीतकालीन समय-सारणी (Winter)" : "ग्रीष्मकालीन समय-सारणी (Summer)";
-        const winterRaw = timingNode.winterTimings || timingNode.winter_timings || timingNode.winter;
-        const summerRaw = timingNode.summerTimings || timingNode.summer_timings || timingNode.summer;
-        const rawList = activeProf === "WINTER"
-          ? (winterRaw || timingNode.timings || timingNode.slots || summerRaw)
-          : (summerRaw || timingNode.timings || timingNode.slots || winterRaw);
-        const arr = Array.isArray(rawList)
-          ? rawList
-          : (rawList && typeof rawList === "object" ? Object.values(rawList) : []);
-        let periodSeq = 0;
-        arr.forEach((slot) => {
-          if (!slot || typeof slot !== "object") return;
-          const nm = String(slot.name || slot.label || slot.title || "").trim();
-          const lower = nm.toLowerCase();
-          if (lower.includes("prayer") || lower.includes("प्रार्थना") || lower.includes("interval") || lower.includes("recess") || lower.includes("मध्यांतर") || lower.includes("break") || lower.includes("assembly")) {
-            return;
-          }
-          const numMatch = nm.match(/(\d+)/);
-          const explicitNo = Number(slot.periodNumber ?? slot.period_number ?? 0);
-          const pNo = explicitNo > 0 ? explicitNo : (numMatch ? Number(numMatch[1]) : (periodSeq + 1));
-          periodSeq = Math.max(periodSeq + 1, pNo);
-          const sTime = String(slot.startTime || slot.start_time || slot.from || "").trim();
-          const eTime = String(slot.endTime || slot.end_time || slot.to || "").trim();
-          if (sTime || eTime) {
-            map.set(pNo, { startTime: sTime, endTime: eTime, name: nm });
-          }
-        });
-        return map;
+        const resolved = resolvePeriodTimingsFromSchoolTiming(timingNode);
+        activeTimingLabel = resolved.activeTimingLabel || "";
+        return resolved.periodMap;
       };
 
       const matchesDay = (rawDay, filterDay) => {
@@ -227,8 +199,9 @@
       const getPeriodTimingText = (p, pNoOverride = null) => {
         const pNo = pNoOverride ?? getPeriodNumber(p);
         const slotTiming = timingByPeriodNo.get(pNo);
-        const startT = String(p?.startTime || slotTiming?.startTime || "").trim();
-        const endT = String(p?.endTime || slotTiming?.endTime || "").trim();
+        // Strictly prioritize School_Timing database slots first; fall back to period record only if DB slot is absent
+        const startT = String(slotTiming?.startTime || p?.startTime || "").trim();
+        const endT = String(slotTiming?.endTime || p?.endTime || "").trim();
         if (!startT && !endT) return "-";
         return endT ? `${startT} - ${endT}` : startT;
       };
