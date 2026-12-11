@@ -1,0 +1,1692 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>अध्यापक प्रोफ़ाइल संपादन — VidyaTrack Web</title>
+  <style>
+    .edit-top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .photo-upload-card {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      padding: 14px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+      border: 1.5px solid #bfdbfe;
+    }
+    .photo-preview-box {
+      width: 104px;
+      height: 104px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2.5px solid #1a4d8f;
+      background: #ffffff;
+      color: #1e3a8a;
+      font-size: 32px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(26, 77, 143, 0.14);
+    }
+    .photo-preview-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .section-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1.5px solid var(--border);
+    }
+    .section-card-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #123666;
+    }
+    .qual-subcard {
+      border: 1.5px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 14px;
+      background: #ffffff;
+    }
+    .qual-subcard.verified {
+      border-color: #16a34a;
+      background: #f0fdf4;
+    }
+    .qual-subcard-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .qual-subcard-head h3 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .verify-box {
+      margin-top: 10px;
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      font-size: 12.5px;
+      color: #1e3a8a;
+    }
+    .verify-box.ok {
+      border-color: #86efac;
+      background: #dcfce7;
+      color: #14532d;
+    }
+    .verify-box.err {
+      border-color: #fca5a5;
+      background: #fef2f2;
+      color: #991b1b;
+    }
+    .verify-ranks-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .verify-rank-pill {
+      background: #ffffff;
+      border: 1px solid #86efac;
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #14532d;
+    }
+    .chip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .chip-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f172a;
+      cursor: pointer;
+      min-height: 36px;
+      user-select: none;
+    }
+    .chip-label.checked {
+      border-color: #1a4d8f;
+      background: #dbeafe;
+      color: #123666;
+    }
+    .chip-label.locked {
+      border-color: #1a4d8f;
+      background: #e0ecff;
+      color: #123666;
+      cursor: not-allowed;
+    }
+    .locked-note {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      color: #92400e;
+      background: #fef3c7;
+      border: 1px solid #fcd34d;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .sticky-save-bar {
+      position: sticky;
+      bottom: 66px;
+      z-index: 25;
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.97);
+      border: 1.5px solid #93c5fd;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    @media (min-width: 900px) {
+      .sticky-save-bar { bottom: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-container">
+    <div class="edit-top-bar">
+      <a href="./teachers.html" id="backNavBtn" class="btn btn-outline btn-sm" style="min-height:42px;">← वापस जाएं</a>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <span class="badge badge-primary" id="editModeBadge">लोड हो रहा है...</span>
+        <a href="./userProfile.html" class="btn btn-soft btn-sm" style="min-height:40px;">🔐 यूज़र पासवर्ड व खाता</a>
+      </div>
+    </div>
+
+    <div id="pageLoader" class="card loader-wrap">अध्यापक प्रोफ़ाइल लोड हो रही है...</div>
+    <div id="pageErrorBox" class="alert-box alert-danger" style="display:none;"></div>
+
+    <form id="teacherEditForm" style="display:none;">
+      <div id="roleNoticeBanner" class="alert-box alert-info" style="display:none;font-size:13px;margin-bottom:14px;"></div>
+
+      <!-- SECTION 1: PROFILE PHOTO -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>📷 प्रोफ़ाइल फ़ोटो (Cloud Synced)</h2>
+          <span class="badge badge-success" id="photoSyncBadge">school_media/teacher_photos</span>
+        </div>
+        <div class="photo-upload-card">
+          <div class="photo-preview-box" id="photoPreviewBox">T</div>
+          <div style="flex:1 1 220px;min-width:0;">
+            <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:4px;">अध्यापक की प्रोफ़ाइल फ़ोटो</div>
+            <div style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.45;">
+              चयनित फ़ोटो ऑटोमैटिक रूप से संपीड़ित (JPEG) होकर सीधे क्लाउड पर सेव होगी और Android App व Web दोनों में दिखेगी।
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <label for="photoFileInput" class="btn btn-primary btn-sm" style="min-height:42px;cursor:pointer;display:inline-flex;align-items:center;">
+                📷 फ़ोटो चुनें / कैमरा
+              </label>
+              <input type="file" id="photoFileInput" accept="image/*" style="display:none;" />
+              <button type="button" class="btn btn-danger btn-sm" id="removePhotoBtn" style="min-height:42px;display:none;">🗑️ फ़ोटो हटाएं</button>
+              <span id="photoStatusMsg" style="font-size:12px;font-weight:700;color:#0f766e;"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: PERSONAL & CONTACT DETAILS -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>👤 व्यक्तिगत व संपर्क विवरण</h2>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="tFullName">अध्यापक का पूरा नाम *</label>
+            <input type="text" id="tFullName" required placeholder="उदा. श्री महेश कुमार" />
+          </div>
+          <div class="form-group">
+            <label for="tFatherName">पिता का नाम</label>
+            <input type="text" id="tFatherName" placeholder="पिता का नाम दर्ज करें" />
+          </div>
+          <div class="form-group">
+            <label for="tDob">जन्म तिथि (DD/MM/YYYY)</label>
+            <input type="text" id="tDob" placeholder="उदा. 10/05/1990" />
+          </div>
+          <div class="form-group">
+            <label for="tGender">लिंग (Gender)</label>
+            <select id="tGender">
+              <option value="Male">Male (पुरुष)</option>
+              <option value="Female">Female (महिला)</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tMarital">वैवाहिक स्थिति</label>
+            <select id="tMarital">
+              <option value="Unmarried">अविवाहित (Unmarried)</option>
+              <option value="Married">विवाहित (Married)</option>
+            </select>
+          </div>
+          <div class="form-group" id="husbandWrap" style="display:none;">
+            <label for="tHusbandName">पति का नाम</label>
+            <input type="text" id="tHusbandName" placeholder="पति का नाम" />
+          </div>
+          <div class="form-group" id="wifeWrap" style="display:none;">
+            <label for="tWifeName">पत्नी का नाम</label>
+            <input type="text" id="tWifeName" placeholder="पत्नी का नाम" />
+          </div>
+          <div class="form-group" id="childrenWrap" style="display:none;">
+            <label for="tChildren">संतान संख्या</label>
+            <input type="number" id="tChildren" min="0" max="15" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="tCategory">वर्ग (Category)</label>
+            <select id="tCategory">
+              <option value="General">General</option>
+              <option value="OBC">OBC</option>
+              <option value="SC">SC</option>
+              <option value="ST">ST</option>
+              <option value="EWS">EWS</option>
+              <option value="MBC">MBC</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tCaste">जाति (Caste)</label>
+            <input type="text" id="tCaste" placeholder="जाति दर्ज करें" />
+          </div>
+          <div class="form-group">
+            <label for="tReligion">धर्म (Religion)</label>
+            <input type="text" id="tReligion" value="Hindu" />
+          </div>
+          <div class="form-group">
+            <label for="tMobile">मोबाइल नंबर * <span class="locked-note admin-only-badge" style="display:none;">🔒 कार्यालय नियंत्रित</span></label>
+            <input type="tel" id="tMobile" required placeholder="10 अंकों का मोबाइल नंबर" />
+          </div>
+          <div class="form-group">
+            <label for="tEmpCode">कर्मचारी कोड (Employee Code) <span class="locked-note admin-only-badge" style="display:none;">🔒 कार्यालय नियंत्रित</span></label>
+            <input type="text" id="tEmpCode" placeholder="उदा. EMP-01" />
+          </div>
+          <div class="form-group">
+            <label for="tNatCode">National Teacher Code</label>
+            <input type="text" id="tNatCode" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="tAddress">स्थायी पता (Address)</label>
+            <input type="text" id="tAddress" placeholder="पूरा पता दर्ज करें" />
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3: TEACHING ASSIGNMENT & SERVICE DETAILS -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>🏫 शिक्षण आवंटन व सेवा विवरण</h2>
+          <span class="locked-note admin-only-badge" style="display:none;">कुछ फ़ील्ड कार्यालय नियंत्रित हैं</span>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="tServiceJoin">सेवा में प्रथम कार्यग्रहण तिथि</label>
+            <input type="text" id="tServiceJoin" placeholder="DD/MM/YYYY" />
+          </div>
+          <div class="form-group">
+            <label for="tSchoolJoin">विद्यालय में कार्यग्रहण तिथि</label>
+            <input type="text" id="tSchoolJoin" placeholder="DD/MM/YYYY" />
+          </div>
+          <div class="form-group">
+            <label for="tExperience">शिक्षण अनुभव (वर्षों में)</label>
+            <input type="text" id="tExperience" placeholder="उदा. 5" />
+          </div>
+          <div class="form-group">
+            <label for="tClassTeacherOf">कक्षाध्यापक (Class Teacher) <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <select id="tClassTeacherOf">
+              <option value="-1">कोई नहीं</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tAppointment">नियुक्ति प्रकार <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <select id="tAppointment">
+              <option value="Regular">Regular (स्थायी / नियमित)</option>
+              <option value="Half Day">Half Day</option>
+              <option value="Contract Based">Contract Based</option>
+              <option value="Guest">Guest Faculty</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tBaseSalary">मासिक मूल वेतन (₹) <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <input type="number" id="tBaseSalary" min="0" step="100" value="15000" />
+          </div>
+          <div class="form-group">
+            <label for="tPrevDues">पिछला बकाया (₹) <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <input type="number" id="tPrevDues" min="0" step="1" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="tStatus">स्थिति (Status) <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <select id="tStatus">
+              <option value="ACTIVE">सक्रिय (ACTIVE)</option>
+              <option value="INACTIVE">निष्क्रिय (INACTIVE)</option>
+              <option value="LEFT">कार्यमुक्त (LEFT)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tLoginEnabled">पोर्टल लॉगिन अनुमति <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <select id="tLoginEnabled">
+              <option value="true">सक्षम (Enabled)</option>
+              <option value="false">बंद (Disabled)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="tRelievingDate">कार्यमुक्ति तिथि (Relieving Date) <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <input type="text" id="tRelievingDate" placeholder="DD/MM/YYYY (यदि लागू हो)" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="tSubjects">शिक्षण विषय (Teaching Subjects) <span class="locked-note admin-only-badge" style="display:none;">🔒</span></label>
+            <input type="text" id="tSubjects" placeholder="उदा. Maths, Science, English" />
+            <div id="subjectChipsMount" class="chip-grid" style="margin-top:8px;display:none;"></div>
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label id="teachingClassesLabel">शिक्षण कक्षाएं (Teaching Classes)</label>
+            <div id="classChipsMount" class="chip-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: EDUCATIONAL QUALIFICATIONS + 10TH & 12TH RBSE BOARD VERIFICATION -->
+      <section class="card">
+        <div class="section-card-head">
+          <h2>🎓 शैक्षणिक योग्यताएं व 10वीं / 12वीं बोर्ड वेरिफिकेशन</h2>
+          <a id="rbsePortalQuickLink" href="#" target="_blank" rel="noopener" class="btn btn-soft btn-sm">🌐 RBSE पोर्टल ↗</a>
+        </div>
+
+        <!-- 10th Board Qualification -->
+        <div class="qual-subcard" id="qual10Card">
+          <div class="qual-subcard-head">
+            <h3>📘 कक्षा 10 (Secondary / Matriculation)</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span class="badge badge-warn" id="q10VerifyBadge">सत्यापन लंबित</span>
+              <button type="button" class="btn btn-accent btn-sm" id="btnVerify10" style="min-height:38px;">✅ 10वीं बोर्ड से वेरिफाई करें</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnResetVerify10" style="display:none;min-height:38px;">🔄 रीसेट</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="q10Board">बोर्ड (Board)</label>
+              <select id="q10Board">
+                <option value="RBSE">RBSE (राजस्थान बोर्ड)</option>
+                <option value="CBSE">CBSE</option>
+                <option value="Other">अन्य (Other)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="q10Year">उत्तीर्ण वर्ष (Year)</label>
+              <input type="number" id="q10Year" min="1975" max="2026" placeholder="उदा. 2016" />
+            </div>
+            <div class="form-group">
+              <label for="q10Roll">रोल नंबर (Roll No.)</label>
+              <input type="text" id="q10Roll" placeholder="7 अंकों का रोल नंबर (या खाली छोड़ें नाम से खोजने हेतु)" />
+            </div>
+            <div class="form-group">
+              <label for="q10District">जिला (केवल नाम से खोज या वैकल्पिक)</label>
+              <select id="q10District"></select>
+            </div>
+            <div class="form-group">
+              <label for="q10Total">पूर्णांक (Total Marks)</label>
+              <input type="number" id="q10Total" min="1" placeholder="उदा. 600" />
+            </div>
+            <div class="form-group">
+              <label for="q10Obtained">प्राप्तांक (Obtained Marks)</label>
+              <input type="number" id="q10Obtained" min="0" placeholder="उदा. 480" />
+            </div>
+            <div class="form-group">
+              <label for="q10Percent">प्रतिशत (%)</label>
+              <input type="text" id="q10Percent" placeholder="स्वतः गणना" />
+            </div>
+          </div>
+          <div id="q10VerifyBox" class="verify-box" style="display:none;"></div>
+        </div>
+
+        <!-- 12th Board Qualification -->
+        <div class="qual-subcard" id="qual12Card">
+          <div class="qual-subcard-head">
+            <h3>📗 कक्षा 12 (Senior Secondary)</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span class="badge badge-warn" id="q12VerifyBadge">सत्यापन लंबित</span>
+              <button type="button" class="btn btn-accent btn-sm" id="btnVerify12" style="min-height:38px;">✅ 12वीं बोर्ड से वेरिफाई करें</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnResetVerify12" style="display:none;min-height:38px;">🔄 रीसेट</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="q12Board">बोर्ड (Board)</label>
+              <select id="q12Board">
+                <option value="RBSE">RBSE (राजस्थान बोर्ड)</option>
+                <option value="CBSE">CBSE</option>
+                <option value="Other">अन्य (Other)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="q12Stream">संकाय (Stream)</label>
+              <select id="q12Stream">
+                <option value="">चुनें</option>
+                <option value="Arts">कला (Arts)</option>
+                <option value="Science">विज्ञान (Science)</option>
+                <option value="Commerce">वाणिज्य (Commerce)</option>
+                <option value="Agriculture">कृषि (Agriculture)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="q12Year">उत्तीर्ण वर्ष (Year)</label>
+              <input type="number" id="q12Year" min="1975" max="2026" placeholder="उदा. 2018" />
+            </div>
+            <div class="form-group">
+              <label for="q12Roll">रोल नंबर (Roll No.)</label>
+              <input type="text" id="q12Roll" placeholder="7 अंकों का रोल नंबर (या खाली छोड़ें नाम से खोजने हेतु)" />
+            </div>
+            <div class="form-group">
+              <label for="q12District">जिला (केवल नाम से खोज या वैकल्पिक)</label>
+              <select id="q12District"></select>
+            </div>
+            <div class="form-group">
+              <label for="q12Subjects">वैकल्पिक विषय (Subjects)</label>
+              <input type="text" id="q12Subjects" placeholder="उदा. Physics, Chemistry, Maths" />
+            </div>
+            <div class="form-group">
+              <label for="q12Total">पूर्णांक (Total Marks)</label>
+              <input type="number" id="q12Total" min="1" placeholder="उदा. 500" />
+            </div>
+            <div class="form-group">
+              <label for="q12Obtained">प्राप्तांक (Obtained Marks)</label>
+              <input type="number" id="q12Obtained" min="0" placeholder="उदा. 410" />
+            </div>
+            <div class="form-group">
+              <label for="q12Percent">प्रतिशत (%)</label>
+              <input type="text" id="q12Percent" placeholder="स्वतः गणना" />
+            </div>
+          </div>
+          <div id="q12VerifyBox" class="verify-box" style="display:none;"></div>
+        </div>
+
+        <!-- Graduation & Post Graduation -->
+        <div class="qual-subcard">
+          <div class="qual-subcard-head">
+            <h3>🎓 स्नातक (Graduation)</h3>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="qGradDegree">डिग्री (B.A. / B.Sc. / B.Com. आदि)</label>
+              <input type="text" id="qGradDegree" placeholder="उदा. B.Sc." />
+            </div>
+            <div class="form-group">
+              <label for="qGradSubjects">विषय (Subjects)</label>
+              <input type="text" id="qGradSubjects" placeholder="उदा. PCM / Hindi, History, Pol. Sci." />
+            </div>
+            <div class="form-group">
+              <label for="qGradUniv">विश्वविद्यालय (University)</label>
+              <input type="text" id="qGradUniv" placeholder="उदा. MDSU / JNVU / UOR" />
+            </div>
+            <div class="form-group">
+              <label for="qGradYear">उत्तीर्ण वर्ष</label>
+              <input type="text" id="qGradYear" placeholder="उदा. 2021" />
+            </div>
+            <div class="form-group">
+              <label for="qGradPercent">प्रतिशत (%)</label>
+              <input type="text" id="qGradPercent" placeholder="उदा. 68.5" />
+            </div>
+          </div>
+        </div>
+
+        <div class="qual-subcard">
+          <div class="qual-subcard-head">
+            <h3>🎓 स्नातकोत्तर (Post Graduation)</h3>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="qPgDegree">डिग्री (M.A. / M.Sc. / M.Com. आदि)</label>
+              <input type="text" id="qPgDegree" placeholder="उदा. M.Sc." />
+            </div>
+            <div class="form-group">
+              <label for="qPgSubject">मुख्य विषय</label>
+              <input type="text" id="qPgSubject" placeholder="उदा. Mathematics" />
+            </div>
+            <div class="form-group">
+              <label for="qPgUniv">विश्वविद्यालय</label>
+              <input type="text" id="qPgUniv" placeholder="उदा. JNVU" />
+            </div>
+            <div class="form-group">
+              <label for="qPgYear">उत्तीर्ण वर्ष</label>
+              <input type="text" id="qPgYear" placeholder="उदा. 2023" />
+            </div>
+            <div class="form-group">
+              <label for="qPgPercent">प्रतिशत (%)</label>
+              <input type="text" id="qPgPercent" placeholder="उदा. 71.2" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Professional Training & REET -->
+        <div class="qual-subcard">
+          <div class="qual-subcard-head">
+            <h3>📜 प्रशिक्षण योग्यता (B.Ed. / BSTC / D.El.Ed.) व REET</h3>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="qTr1Course">प्रशिक्षण 1 (कोर्स)</label>
+              <input type="text" id="qTr1Course" placeholder="उदा. B.Ed. / BSTC / D.El.Ed." />
+            </div>
+            <div class="form-group">
+              <label for="qTr1Univ">संस्थान / विश्वविद्यालय</label>
+              <input type="text" id="qTr1Univ" placeholder="विश्वविद्यालय / बोर्ड" />
+            </div>
+            <div class="form-group">
+              <label for="qTr1Year">उत्तीर्ण वर्ष</label>
+              <input type="text" id="qTr1Year" placeholder="उदा. 2022" />
+            </div>
+            <div class="form-group">
+              <label for="qTr1Percent">प्रतिशत (%)</label>
+              <input type="text" id="qTr1Percent" placeholder="उदा. 78.4" />
+            </div>
+            <div class="form-group">
+              <label for="qTr2Course">प्रशिक्षण 2 (वैकल्पिक)</label>
+              <input type="text" id="qTr2Course" placeholder="उदा. RSCIT / M.Ed." />
+            </div>
+            <div class="form-group">
+              <label for="qTr2Univ">संस्थान / विश्वविद्यालय 2</label>
+              <input type="text" id="qTr2Univ" />
+            </div>
+            <div class="form-group">
+              <label for="qTr2Year">वर्ष 2</label>
+              <input type="text" id="qTr2Year" />
+            </div>
+            <div class="form-group">
+              <label for="qTr2Percent">प्रतिशत 2 (%)</label>
+              <input type="text" id="qTr2Percent" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL1Year">REET Level-1 वर्ष</label>
+              <input type="text" id="qReetL1Year" placeholder="उदा. 2022" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL1Score">REET Level-1 अंक</label>
+              <input type="text" id="qReetL1Score" placeholder="उदा. 118/150" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL2Year">REET Level-2 वर्ष</label>
+              <input type="text" id="qReetL2Year" placeholder="उदा. 2022" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL2Subject">REET Level-2 विषय</label>
+              <input type="text" id="qReetL2Subject" placeholder="उदा. Maths & Science" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL2Score">REET Level-2 अंक</label>
+              <input type="text" id="qReetL2Score" placeholder="उदा. 122/150" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="formErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
+
+      <div class="sticky-save-bar">
+        <div style="font-size:12.5px;color:#334155;font-weight:700;" id="saveBarHint">
+          सभी बदलाव सीधे क्लाउड व Android App में सिंक होंगे
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a href="./teachers.html" id="cancelFooterBtn" class="btn btn-outline btn-sm" style="min-height:44px;">रद्द करें</a>
+          <button type="submit" class="btn btn-primary btn-sm" id="saveTeacherBtn" style="min-height:44px;min-width:150px;">💾 प्रोफ़ाइल सहेजें</button>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      allocateNextEntityId,
+      saveSchoolEntityItem,
+      fetchTeacherPhotosMap,
+      uploadTeacherPhotoWeb,
+      deleteTeacherPhotoWeb,
+      compressImageFileToJpegBase64,
+      resolveEntityPhotoSrc,
+      logWebActivity,
+      showToast,
+      escapeHtml,
+      BOARD_RESULTS_URL
+    } from "./assets/vidyatrack-core.js";
+
+    const RBSE_ARCHIVE_CONFIG_URL = "https://ramnivasbishnoi.github.io/R29/archive_config.json";
+    const RBSE_DEFAULT_BASE_URL = "https://ramnivasbishnoi.github.io/R29/";
+    const RBSE_DISTRICTS = [
+      ["101", "AJMER"], ["102", "ALWAR"], ["103", "BANSWARA"], ["104", "BARMER"],
+      ["105", "BHARATPUR"], ["106", "BHILWARA"], ["107", "BIKANER"], ["108", "BUNDI"],
+      ["109", "CHITTORGARH"], ["110", "CHURU"], ["111", "DUNGARPUR"], ["112", "JAIPUR"],
+      ["113", "JAISALMER"], ["114", "JALORE"], ["115", "JHUNJHUNU"], ["116", "JHALAWAR"],
+      ["117", "JODHPUR"], ["118", "KOTA"], ["119", "NAGAUR"], ["120", "PALI"],
+      ["121", "SAWAI MADHOPUR"], ["122", "SIKAR"], ["123", "SIROHI"], ["124", "SRI GANGANAGAR"],
+      ["125", "TONK"], ["126", "UDAIPUR"], ["127", "DHOLPUR"], ["128", "BARAN"],
+      ["129", "DAUSA"], ["130", "RAJSAMAND"], ["131", "HANUMANGARH"], ["132", "KARAULI"],
+      ["133", "PRATAPGARH"], ["134", "BALOTRA"], ["135", "BEAWAR"], ["136", "DEEG"],
+      ["137", "DIDWANA-KUCHAMAN"], ["138", "KHAIRTHAL-TIJARA"], ["139", "KOTPUTLI-BEHROR"],
+      ["140", "PHALODI"], ["141", "SALUMBAR"]
+    ];
+
+    let sqlJsInitPromise = null;
+    let archiveConfigCache = null;
+
+    async function getSqlJs() {
+      if (sqlJsInitPromise) return sqlJsInitPromise;
+      sqlJsInitPromise = new Promise((resolve, reject) => {
+        if (typeof window.initSqlJs === "function") {
+          window.initSqlJs({ locateFile: (f) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}` }).then(resolve, reject);
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js";
+        script.onload = () => {
+          if (typeof window.initSqlJs !== "function") {
+            reject(new Error("SQLite इंजन लोड नहीं हो सका।"));
+            return;
+          }
+          window.initSqlJs({ locateFile: (f) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}` }).then(resolve, reject);
+        };
+        script.onerror = () => reject(new Error("इंटरनेट से SQLite वेरिफिकेशन इंजन लोड नहीं हो सका।"));
+        document.head.appendChild(script);
+      });
+      return sqlJsInitPromise;
+    }
+
+    async function fetchArchiveConfig() {
+      if (archiveConfigCache) return archiveConfigCache;
+      try {
+        const res = await fetch(`${RBSE_ARCHIVE_CONFIG_URL}?t=${Date.now()}`);
+        if (res.ok) {
+          archiveConfigCache = await res.json();
+          return archiveConfigCache;
+        }
+      } catch (_) {}
+      archiveConfigCache = { default_base_url: RBSE_DEFAULT_BASE_URL, rules: [] };
+      return archiveConfigCache;
+    }
+
+    function resolveArchiveBaseUrl(cfg, year, clsNum) {
+      const yr = Number(year);
+      const c = Number(clsNum);
+      const rules = Array.isArray(cfg?.rules) ? cfg.rules : [];
+      for (const r of rules) {
+        const minY = Number(r.min_year ?? r.minYear ?? 0);
+        const maxY = Number(r.max_year ?? r.maxYear ?? 9999);
+        const rCls = r.class_num ?? r.classNum ?? null;
+        if (yr >= minY && yr <= maxY && (rCls === null || rCls === undefined || Number(rCls) === c)) {
+          const u = String(r.base_url || r.baseUrl || "").trim();
+          if (u) return u.endsWith("/") ? u : `${u}/`;
+        }
+      }
+      const def = String(cfg?.default_base_url || cfg?.defaultBaseUrl || RBSE_DEFAULT_BASE_URL).trim();
+      return def.endsWith("/") ? def : `${def}/`;
+    }
+
+    // Exact Android BoardVerifiedRankInfo encoder/decoder
+    function encodeBoardRanks(info) {
+      if (!info) return "";
+      const dist = String(info.districtName || "").replace(/[~|]/g, " ").trim();
+      return `RANKS:${dist}~${info.stateRank || 0}/${info.stateTotal || 0}~${info.districtRank || 0}/${info.districtTotal || 0}~${info.centerRank || 0}/${info.centerTotal || 0}~${info.schoolRank || 0}/${info.schoolTotal || 0}`;
+    }
+
+    function parseBoardRanks(rawToken) {
+      const s = String(rawToken || "").trim();
+      if (!s.startsWith("RANKS:")) return null;
+      const parts = s.slice(6).split("~");
+      if (parts.length < 5) return null;
+      const splitPair = (p) => {
+        const [a, b] = String(p || "0/0").split("/");
+        return [Number(a || 0), Number(b || 0)];
+      };
+      const [stateRank, stateTotal] = splitPair(parts[1]);
+      const [districtRank, districtTotal] = splitPair(parts[2]);
+      const [centerRank, centerTotal] = splitPair(parts[3]);
+      const [schoolRank, schoolTotal] = splitPair(parts[4]);
+      return { districtName: parts[0] || "", stateRank, stateTotal, districtRank, districtTotal, centerRank, centerTotal, schoolRank, schoolTotal };
+    }
+
+    // Exact Android Teacher10thQual / Teacher12thQual parsers & serializers
+    function parseQual10(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return { board: "RBSE", year: "", rollNo: "", totalMarks: "", obtainedMarks: "", percentage: "", verified: false, verifiedSummary: "", ranks: null };
+      const parts = s.split("|").map((p) => p.trim());
+      if (parts.length < 3) {
+        return { board: parts[0] || "RBSE", year: "", rollNo: "", totalMarks: "", obtainedMarks: "", percentage: "", verified: false, verifiedSummary: "", ranks: null };
+      }
+      const verifiedIdx = parts.findIndex((p) => p.toUpperCase() === "VERIFIED");
+      const verified = verifiedIdx >= 0;
+      const verifiedSummary = verified && parts[verifiedIdx + 1] && !parts[verifiedIdx + 1].startsWith("RANKS:") ? parts[verifiedIdx + 1] : "";
+      const ranksToken = parts.find((p) => p.startsWith("RANKS:")) || "";
+      return {
+        board: parts[0] || "RBSE",
+        year: parts[1] || "",
+        rollNo: parts[2] || "",
+        totalMarks: parts[3] || "",
+        obtainedMarks: parts[4] || "",
+        percentage: parts[5] || "",
+        verified,
+        verifiedSummary,
+        ranks: parseBoardRanks(ranksToken)
+      };
+    }
+
+    function serializeQual10(q) {
+      const hasAny = q.year || q.rollNo || q.totalMarks || q.obtainedMarks || q.percentage;
+      if (!hasAny) return "";
+      const base = [q.board || "RBSE", q.year || "", q.rollNo || "", q.totalMarks || "", q.obtainedMarks || "", q.percentage || ""].join(" | ");
+      if (!q.verified) return base;
+      const rankPart = q.ranks ? ` | ${encodeBoardRanks(q.ranks)}` : "";
+      return `${base} | VERIFIED | ${q.verifiedSummary || "RBSE Verified"}${rankPart}`;
+    }
+
+    function parseQual12(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return { board: "RBSE", stream: "", subjects: "", year: "", rollNo: "", totalMarks: "", obtainedMarks: "", percentage: "", verified: false, verifiedSummary: "", ranks: null };
+      const parts = s.split("|").map((p) => p.trim());
+      if (parts.length < 4) {
+        return { board: parts[0] || "RBSE", stream: "", subjects: "", year: "", rollNo: "", totalMarks: "", obtainedMarks: "", percentage: "", verified: false, verifiedSummary: "", ranks: null };
+      }
+      const verifiedIdx = parts.findIndex((p) => p.toUpperCase() === "VERIFIED");
+      const verified = verifiedIdx >= 0;
+      const verifiedSummary = verified && parts[verifiedIdx + 1] && !parts[verifiedIdx + 1].startsWith("RANKS:") ? parts[verifiedIdx + 1] : "";
+      const ranksToken = parts.find((p) => p.startsWith("RANKS:")) || "";
+      return {
+        board: parts[0] || "RBSE",
+        stream: parts[1] || "",
+        subjects: parts[2] || "",
+        year: parts[3] || "",
+        rollNo: parts[4] || "",
+        totalMarks: parts[5] || "",
+        obtainedMarks: parts[6] || "",
+        percentage: parts[7] || "",
+        verified,
+        verifiedSummary,
+        ranks: parseBoardRanks(ranksToken)
+      };
+    }
+
+    function serializeQual12(q) {
+      const hasAny = q.stream || q.subjects || q.year || q.rollNo || q.totalMarks || q.obtainedMarks || q.percentage;
+      if (!hasAny) return "";
+      const base = [q.board || "RBSE", q.stream || "", q.subjects || "", q.year || "", q.rollNo || "", q.totalMarks || "", q.obtainedMarks || "", q.percentage || ""].join(" | ");
+      if (!q.verified) return base;
+      const rankPart = q.ranks ? ` | ${encodeBoardRanks(q.ranks)}` : "";
+      return `${base} | VERIFIED | ${q.verifiedSummary || "RBSE Verified"}${rankPart}`;
+    }
+
+    function parsePipeFields(raw, count) {
+      const s = String(raw || "").trim();
+      if (!s) return Array(count).fill("");
+      const parts = s.split("|").map((p) => p.trim());
+      while (parts.length < count) parts.push("");
+      return parts.slice(0, count);
+    }
+
+    function serializePipeFields(arr) {
+      if (!arr.some((v) => String(v || "").trim())) return "";
+      return arr.map((v) => String(v || "").trim()).join(" | ");
+    }
+
+    function normalizeNameTokens(raw) {
+      return String(raw || "")
+        .toUpperCase()
+        .replace(/\b(SHRI|SH|MR|MRS|MS|SMT|DR|KU|KUMARI|LATE)\b/g, " ")
+        .replace(/[^A-Z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((t) => t.length >= 2);
+    }
+
+    function nameTokensOverlap(a, b) {
+      const ta = normalizeNameTokens(a);
+      const tb = normalizeNameTokens(b);
+      if (ta.length === 0 || tb.length === 0) return true;
+      const hits = ta.filter((t) => tb.some((x) => x === t || x.startsWith(t) || t.startsWith(x))).length;
+      return hits >= Math.min(1, ta.length);
+    }
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
+    if (session) {
+      document.getElementById("rbsePortalQuickLink").href = BOARD_RESULTS_URL;
+      const isStandardUser = session.role === "STANDARD_USER" || Boolean(session.isAdminModeOn);
+      const isSelfTeacherOnly = !isStandardUser;
+      const params = new URLSearchParams(window.location.search);
+      const paramMode = String(params.get("mode") || "").trim().toLowerCase();
+      const paramId = Number(params.get("id") || 0);
+      const paramSelf = params.get("self") === "1";
+
+      const backHref = isSelfTeacherOnly ? "./teacherPortal.html" : "./teachers.html";
+      const backText = isSelfTeacherOnly ? "← अध्यापक पोर्टल पर वापस" : "← अध्यापक सूची पर वापस";
+      document.getElementById("backNavBtn").href = backHref;
+      document.getElementById("backNavBtn").textContent = backText;
+      document.getElementById("cancelFooterBtn").href = backHref;
+
+      initAppShell(session, isSelfTeacherOnly ? "teacherPortal" : "teachers", "अध्यापक प्रोफ़ाइल संपादन");
+
+      // Populate RBSE District dropdowns
+      const distOptsHtml = `<option value="">स्वतः (Master DB पहले)</option>` +
+        RBSE_DISTRICTS.map(([code, name]) => `<option value="${code}">${code} — ${name}</option>`).join("");
+      document.getElementById("q10District").innerHTML = distOptsHtml;
+      document.getElementById("q12District").innerHTML = distOptsHtml;
+
+      let teachersList = [];
+      let classesList = [];
+      let subjectsList = [];
+      let existingTeacher = null;
+      let isAddMode = false;
+      let lockedClassIdsForTeacher = new Set();
+
+      // Photo staging state
+      let currentPhotoSrc = "";
+      let pendingPhotoBase64 = null; // string when new photo selected
+      let pendingPhotoDeleted = false;
+
+      // Board verification state
+      let state10 = { verified: false, verifiedSummary: "", ranks: null };
+      let state12 = { verified: false, verifiedSummary: "", ranks: null };
+
+      const updateMaritalVisibility = () => {
+        const isMarried = document.getElementById("tMarital").value === "Married";
+        const gender = document.getElementById("tGender").value;
+        document.getElementById("husbandWrap").style.display = (isMarried && gender === "Female") ? "" : "none";
+        document.getElementById("wifeWrap").style.display = (isMarried && gender !== "Female") ? "" : "none";
+        document.getElementById("childrenWrap").style.display = isMarried ? "" : "none";
+      };
+      document.getElementById("tMarital").addEventListener("change", updateMaritalVisibility);
+      document.getElementById("tGender").addEventListener("change", updateMaritalVisibility);
+
+      const renderPhotoPreview = () => {
+        const box = document.getElementById("photoPreviewBox");
+        const rmBtn = document.getElementById("removePhotoBtn");
+        const nameVal = document.getElementById("tFullName").value.trim() || existingTeacher?.fullName || "T";
+        const init = nameVal.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
+        if (currentPhotoSrc && !pendingPhotoDeleted) {
+          box.innerHTML = `<img src="${escapeHtml(currentPhotoSrc)}" alt="Teacher Photo" />`;
+          rmBtn.style.display = "";
+        } else {
+          box.textContent = init;
+          rmBtn.style.display = "none";
+        }
+      };
+
+      document.getElementById("photoFileInput").addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const statusEl = document.getElementById("photoStatusMsg");
+        statusEl.textContent = "फ़ोटो तैयार हो रही है...";
+        try {
+          const { base64, dataUrl } = await compressImageFileToJpegBase64(file, 480, 0.82);
+          pendingPhotoBase64 = base64;
+          pendingPhotoDeleted = false;
+          currentPhotoSrc = dataUrl;
+          renderPhotoPreview();
+          statusEl.textContent = "✓ नई फ़ोटो चयनित (सहेजने पर क्लाउड पर अपलोड होगी)";
+        } catch (err) {
+          statusEl.textContent = "";
+          showToast(err?.message || "फ़ोटो लोड करने में त्रुटि आई।", "error");
+        }
+        e.target.value = "";
+      });
+
+      document.getElementById("removePhotoBtn").addEventListener("click", () => {
+        pendingPhotoBase64 = null;
+        pendingPhotoDeleted = true;
+        currentPhotoSrc = "";
+        renderPhotoPreview();
+        document.getElementById("photoStatusMsg").textContent = "फ़ोटो हटाने के लिए चिह्नित (सहेजने पर हटेगी)";
+      });
+
+      // Auto-calculate percentage for 10th & 12th
+      const wireAutoPercent = (totId, obtId, pctId) => {
+        const calc = () => {
+          const tot = Number(document.getElementById(totId).value || 0);
+          const obt = Number(document.getElementById(obtId).value || 0);
+          if (tot > 0 && obt >= 0 && obt <= tot) {
+            document.getElementById(pctId).value = ((obt / tot) * 100).toFixed(2);
+          }
+        };
+        document.getElementById(totId).addEventListener("input", calc);
+        document.getElementById(obtId).addEventListener("input", calc);
+      };
+      wireAutoPercent("q10Total", "q10Obtained", "q10Percent");
+      wireAutoPercent("q12Total", "q12Obtained", "q12Percent");
+
+      const renderVerifyStatusUi = (clsNum) => {
+        const st = clsNum === 10 ? state10 : state12;
+        const card = document.getElementById(clsNum === 10 ? "qual10Card" : "qual12Card");
+        const badge = document.getElementById(clsNum === 10 ? "q10VerifyBadge" : "q12VerifyBadge");
+        const box = document.getElementById(clsNum === 10 ? "q10VerifyBox" : "q12VerifyBox");
+        const resetBtn = document.getElementById(clsNum === 10 ? "btnResetVerify10" : "btnResetVerify12");
+
+        card.classList.toggle("verified", Boolean(st.verified));
+        if (st.verified) {
+          badge.className = "badge badge-success";
+          badge.textContent = "✅ बोर्ड से सत्यापित (VERIFIED)";
+          resetBtn.style.display = "";
+          const r = st.ranks;
+          const ranksHtml = r ? `
+            <div class="verify-ranks-grid">
+              ${r.stateRank > 0 ? `<div class="verify-rank-pill">🏆 राज्य रैंक: #${r.stateRank} / ${r.stateTotal}</div>` : ""}
+              ${r.districtRank > 0 ? `<div class="verify-rank-pill">🏅 जिला (${escapeHtml(r.districtName || "-")}): #${r.districtRank} / ${r.districtTotal}</div>` : ""}
+              ${r.centerRank > 0 ? `<div class="verify-rank-pill">📍 केंद्र रैंक: #${r.centerRank} / ${r.centerTotal}</div>` : ""}
+              ${r.schoolRank > 0 ? `<div class="verify-rank-pill">🏫 विद्यालय रैंक: #${r.schoolRank} / ${r.schoolTotal}</div>` : ""}
+            </div>
+          ` : "";
+          box.className = "verify-box ok";
+          box.style.display = "block";
+          box.innerHTML = `
+            <div><strong>✅ RBSE बोर्ड रिकॉर्ड सत्यापित:</strong> ${escapeHtml(st.verifiedSummary || "Verified")}</div>
+            ${ranksHtml}
+          `;
+        } else {
+          badge.className = "badge badge-warn";
+          badge.textContent = "सत्यापन लंबित";
+          resetBtn.style.display = "none";
+          if (!box.dataset.keepMsg) box.style.display = "none";
+        }
+      };
+
+      const invalidateVerifyOnEdit = (clsNum) => {
+        const st = clsNum === 10 ? state10 : state12;
+        if (st.verified) {
+          st.verified = false;
+          st.verifiedSummary = "";
+          st.ranks = null;
+          const box = document.getElementById(clsNum === 10 ? "q10VerifyBox" : "q12VerifyBox");
+          delete box.dataset.keepMsg;
+          renderVerifyStatusUi(clsNum);
+        }
+      };
+      ["q10Board", "q10Year", "q10Roll"].forEach((id) => document.getElementById(id).addEventListener("change", () => invalidateVerifyOnEdit(10)));
+      ["q12Board", "q12Year", "q12Roll"].forEach((id) => document.getElementById(id).addEventListener("change", () => invalidateVerifyOnEdit(12)));
+      document.getElementById("btnResetVerify10").addEventListener("click", () => invalidateVerifyOnEdit(10));
+      document.getElementById("btnResetVerify12").addEventListener("click", () => invalidateVerifyOnEdit(12));
+
+      async function verifyBoardQualification(clsNum) {
+        const is10 = clsNum === 10;
+        const board = document.getElementById(is10 ? "q10Board" : "q12Board").value;
+        const year = Number(document.getElementById(is10 ? "q10Year" : "q12Year").value || 0);
+        const roll = String(document.getElementById(is10 ? "q10Roll" : "q12Roll").value || "").trim().replace(/\s+/g, "");
+        const distCode = document.getElementById(is10 ? "q10District" : "q12District").value;
+        const teacherName = document.getElementById("tFullName").value.trim();
+        const fatherName = document.getElementById("tFatherName").value.trim();
+        const box = document.getElementById(is10 ? "q10VerifyBox" : "q12VerifyBox");
+        const btn = document.getElementById(is10 ? "btnVerify10" : "btnVerify12");
+
+        const showBox = (cls, html) => {
+          box.className = `verify-box ${cls}`;
+          box.dataset.keepMsg = "1";
+          box.style.display = "block";
+          box.innerHTML = html;
+        };
+
+        if (board !== "RBSE") {
+          showBox("err", "ऑनलाइन बोर्ड आर्काइव वेरिफिकेशन केवल <strong>RBSE (राजस्थान बोर्ड)</strong> के लिए उपलब्ध है। अन्य बोर्ड के अंक मैनुअल रूप से सहेज सकते हैं।");
+          return;
+        }
+        if (!year || year < 2001 || year > 2026) {
+          showBox("err", "कृपया सही उत्तीर्ण वर्ष (2001 से 2026 के बीच) दर्ज करें।");
+          return;
+        }
+        if (!roll && !teacherName) {
+          showBox("err", "कृपया रोल नंबर दर्ज करें या ऊपर अध्यापक का पूरा नाम भरकर जिला चुनें।");
+          return;
+        }
+
+        btn.disabled = true;
+        const prevTxt = btn.textContent;
+        btn.textContent = "⏳ खोजा जा रहा है...";
+        showBox("", `RBSE ${year} कक्षा ${clsNum} बोर्ड आर्काइव डेटाबेस लोड किया जा रहा है... (पहली बार कुछ सेकंड लग सकते हैं)`);
+
+        try {
+          const [SQL, cfg] = await Promise.all([getSqlJs(), fetchArchiveConfig()]);
+          const baseUrl = resolveArchiveBaseUrl(cfg, year, clsNum);
+          const dbUrls = [];
+          if (roll) {
+            dbUrls.push({ label: "Master DB", url: `${baseUrl}AllResult${year}-${clsNum}-master.db` });
+            if (distCode) dbUrls.push({ label: `District ${distCode} DB`, url: `${baseUrl}AllResult${year}-${clsNum}-${distCode}.db` });
+          } else {
+            if (distCode) dbUrls.push({ label: `District ${distCode} DB`, url: `${baseUrl}AllResult${year}-${clsNum}-${distCode}.db` });
+            dbUrls.push({ label: "Master DB", url: `${baseUrl}AllResult${year}-${clsNum}-master.db` });
+          }
+
+          let foundRow = null;
+          let foundDb = null;
+          let foundCols = [];
+          let lastFetchStatus = "";
+
+          for (const target of dbUrls) {
+            showBox("", `${target.label} डाउनलोड व जांच हो रही है...`);
+            let resp = null;
+            try {
+              resp = await fetch(target.url);
+            } catch (_) {
+              lastFetchStatus = "नेटवर्क त्रुटि";
+              continue;
+            }
+            if (!resp.ok) {
+              lastFetchStatus = `HTTP ${resp.status}`;
+              continue;
+            }
+            const buf = await resp.arrayBuffer();
+            const db = new SQL.Database(new Uint8Array(buf));
+            try {
+              const tblRes = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)='results'");
+              const tableName = tblRes?.[0]?.values?.[0]?.[0] || "results";
+              const infoRes = db.exec(`PRAGMA table_info(${tableName})`);
+              const cols = (infoRes?.[0]?.values || []).map((r) => String(r[1] || ""));
+              const findCol = (...candidates) => cols.find((c) => candidates.some((k) => c.toLowerCase() === k.toLowerCase())) || "";
+
+              const colRoll = findCol("Roll", "RollNo", "Roll_No", "roll_number");
+              const colName = findCol("Name", "StudentName", "CandidateName", "CNAME");
+              const colFather = findCol("Father", "FatherName", "FNAME");
+
+              let qRes = null;
+              if (roll && colRoll) {
+                const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE CAST(${colRoll} AS TEXT) = ? LIMIT 5`);
+                stmt.bind([roll]);
+                const rows = [];
+                while (stmt.step()) rows.push(stmt.getAsObject());
+                stmt.free();
+                if (rows.length > 0) qRes = rows[0];
+              } else if (teacherName && colName) {
+                const firstTok = normalizeNameTokens(teacherName)[0] || teacherName.trim().split(/\s+/)[0];
+                const fTok = normalizeNameTokens(fatherName)[0] || "";
+                const sql = fTok && colFather
+                  ? `SELECT * FROM ${tableName} WHERE UPPER(${colName}) LIKE ? AND UPPER(${colFather}) LIKE ? LIMIT 15`
+                  : `SELECT * FROM ${tableName} WHERE UPPER(${colName}) LIKE ? LIMIT 15`;
+                const stmt = db.prepare(sql);
+                if (fTok && colFather) stmt.bind([`%${firstTok.toUpperCase()}%`, `%${fTok.toUpperCase()}%`]);
+                else stmt.bind([`%${firstTok.toUpperCase()}%`]);
+                const rows = [];
+                while (stmt.step()) rows.push(stmt.getAsObject());
+                stmt.free();
+                qRes = rows.find((r) => nameTokensOverlap(teacherName, r[colName]) && (!fatherName || nameTokensOverlap(fatherName, r[colFather]))) || rows[0] || null;
+              }
+
+              if (qRes) {
+                foundRow = qRes;
+                foundDb = db;
+                foundCols = cols;
+                break;
+              }
+              db.close();
+            } catch (dbErr) {
+              db.close();
+              lastFetchStatus = dbErr.message;
+            }
+          }
+
+          if (!foundRow) {
+            showBox("err", `RBSE ${year} कक्षा ${clsNum} के रिकॉर्ड में यह रोल नंबर / नाम नहीं मिला (${escapeHtml(lastFetchStatus || "No Match")})। कृपया वर्ष, रोल नंबर या जिला जांचें।`);
+            return;
+          }
+
+          const pick = (...names) => {
+            for (const n of names) {
+              const hit = foundCols.find((c) => c.toLowerCase() === n.toLowerCase());
+              if (hit && foundRow[hit] !== null && foundRow[hit] !== undefined && String(foundRow[hit]).trim() !== "") {
+                return String(foundRow[hit]).trim();
+              }
+            }
+            return "";
+          };
+
+          const rRoll = pick("Roll", "RollNo", "Roll_No") || roll;
+          const rName = pick("Name", "StudentName", "CandidateName", "CNAME");
+          const rFather = pick("Father", "FatherName", "FNAME");
+          const rMother = pick("Mother", "MotherName", "MNAME");
+          const rObt = pick("GrandTotal", "Total", "Marks", "ObtainedMarks");
+          const rMax = pick("MaxMarks", "TotalMarks", "OutOf") || (is10 ? "600" : "500");
+          const rPctRaw = pick("PassPercent", "Percent", "Percentage");
+          const rPct = rPctRaw ? rPctRaw.replace(/%/g, "").trim() : (Number(rMax) > 0 && Number(rObt) > 0 ? ((Number(rObt) / Number(rMax)) * 100).toFixed(2) : "");
+          const rResult = pick("Result", "Division", "Div", "Status");
+          const rStream = pick("Stream", "Faculty", "SubGroup");
+          const rDist = pick("District", "DistName", "DistrictName");
+          const rSchool = pick("School", "SchoolName");
+
+          // Name mismatch safety warning (do not falsely verify someone else's roll number!)
+          if (teacherName && rName && !nameTokensOverlap(teacherName, rName)) {
+            foundDb.close();
+            showBox("err", `⚠️ रोल नंबर <strong>${escapeHtml(rRoll)}</strong> का बोर्ड रिकॉर्ड <strong>${escapeHtml(rName)}</strong> (पिता: ${escapeHtml(rFather || "-")}) के नाम पर है, जो अध्यापक के नाम (<strong>${escapeHtml(teacherName)}</strong>) से मेल नहीं खाता। कृपया सही रोल नंबर दर्ज करें।`);
+            return;
+          }
+
+          // Compute totals & ranks from DB
+          const safeCount = (sql, bindParams = []) => {
+            try {
+              const st = foundDb.prepare(sql);
+              if (bindParams.length) st.bind(bindParams);
+              const val = st.step() ? Number(st.get()[0] || 0) : 0;
+              st.free();
+              return val;
+            } catch (_) { return 0; }
+          };
+          const totalRows = safeCount("SELECT COUNT(*) FROM results");
+          const colDist = foundCols.find((c) => ["district", "distname", "districtname"].includes(c.toLowerCase())) || "";
+          const colCentre = foundCols.find((c) => ["centrecode", "centercode", "centre", "center"].includes(c.toLowerCase())) || "";
+          const colSch = foundCols.find((c) => ["school", "schoolname", "schoolcode"].includes(c.toLowerCase())) || "";
+          const rCentre = colCentre ? String(foundRow[colCentre] || "").trim() : "";
+
+          const ranksInfo = {
+            districtName: rDist,
+            stateRank: Number(pick("GLOBAL_RANK", "STATE_RANK") || 0),
+            stateTotal: totalRows,
+            districtRank: Number(pick("DISTRICT_RANK", "DIST_RANK") || 0),
+            districtTotal: (colDist && rDist) ? safeCount(`SELECT COUNT(*) FROM results WHERE ${colDist} = ?`, [rDist]) : 0,
+            centerRank: Number(pick("CENTRE_RANK", "CENTER_RANK") || 0),
+            centerTotal: (colCentre && rCentre) ? safeCount(`SELECT COUNT(*) FROM results WHERE ${colCentre} = ?`, [rCentre]) : 0,
+            schoolRank: Number(pick("SCHOOL_RANK") || 0),
+            schoolTotal: (colSch && rSchool) ? safeCount(`SELECT COUNT(*) FROM results WHERE ${colSch} = ?`, [rSchool]) : 0
+          };
+          foundDb.close();
+
+          // Populate fields cleanly
+          document.getElementById(is10 ? "q10Roll" : "q12Roll").value = rRoll;
+          document.getElementById(is10 ? "q10Total" : "q12Total").value = rMax;
+          document.getElementById(is10 ? "q10Obtained" : "q12Obtained").value = rObt;
+          document.getElementById(is10 ? "q10Percent" : "q12Percent").value = rPct;
+          if (!is10 && rStream) {
+            const lowS = rStream.toLowerCase();
+            const streamSel = document.getElementById("q12Stream");
+            if (lowS.includes("sci")) streamSel.value = "Science";
+            else if (lowS.includes("com")) streamSel.value = "Commerce";
+            else if (lowS.includes("agr")) streamSel.value = "Agriculture";
+            else if (lowS.includes("art")) streamSel.value = "Arts";
+          }
+
+          const summary = [
+            rName,
+            rFather ? `S/O ${rFather}` : "",
+            rPct ? `${rPct}%` : "",
+            rResult || "PASS",
+            rSchool ? rSchool.slice(0, 48) : ""
+          ].filter(Boolean).join(" • ");
+
+          const targetState = is10 ? state10 : state12;
+          targetState.verified = true;
+          targetState.verifiedSummary = summary;
+          targetState.ranks = (ranksInfo.stateRank || ranksInfo.districtRank || ranksInfo.centerRank || ranksInfo.schoolRank) ? ranksInfo : null;
+          renderVerifyStatusUi(clsNum);
+          showToast(`कक्षा ${clsNum} RBSE परिणाम सफलतापूर्वक सत्यापित हुआ ✓`);
+        } catch (err) {
+          showBox("err", `वेरिफिकेशन त्रुटि: ${escapeHtml(err?.message || "अज्ञात त्रुटि")}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = prevTxt;
+        }
+      }
+
+      document.getElementById("btnVerify10").addEventListener("click", () => verifyBoardQualification(10));
+      document.getElementById("btnVerify12").addEventListener("click", () => verifyBoardQualification(12));
+
+      const applyAdminFieldLocks = () => {
+        if (!isSelfTeacherOnly) return;
+        document.querySelectorAll(".admin-only-badge").forEach((el) => { el.style.display = "inline-block"; });
+        [
+          "tMobile", "tEmpCode", "tClassTeacherOf", "tAppointment",
+          "tBaseSalary", "tPrevDues", "tStatus", "tLoginEnabled", "tRelievingDate", "tSubjects"
+        ].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) {
+            el.disabled = true;
+            el.style.background = "#f1f5f9";
+            el.style.color = "#475569";
+            el.style.cursor = "not-allowed";
+          }
+        });
+        document.getElementById("teachingClassesLabel").textContent =
+          "शिक्षण कक्षाएं (आप नई कक्षा जोड़ सकते हैं; पहले से आवंटित कक्षा केवल कार्यालय हटा सकता है)";
+      };
+
+      const renderClassChips = (selectedIdsSet) => {
+        const mount = document.getElementById("classChipsMount");
+        const sorted = [...classesList].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+        if (sorted.length === 0) {
+          mount.innerHTML = `<span style="font-size:12.5px;color:var(--text-muted);">कोई कक्षा उपलब्ध नहीं</span>`;
+          return;
+        }
+        mount.innerHTML = sorted.map((c) => {
+          const cid = Number(c.id);
+          const isChecked = selectedIdsSet.has(cid);
+          const isLocked = isSelfTeacherOnly && lockedClassIdsForTeacher.has(cid);
+          const label = `${c.className || `Class ${cid}`}${c.section ? ` (${c.section})` : ""}`;
+          return `
+            <label class="chip-label ${isLocked ? "locked" : (isChecked ? "checked" : "")}">
+              <input type="checkbox" class="tch-cls-chk" value="${cid}" data-label="${escapeHtml(label)}" ${isChecked ? "checked" : ""} ${isLocked ? "disabled" : ""} />
+              <span>${escapeHtml(label)}${isLocked ? " 🔒" : ""}</span>
+            </label>
+          `;
+        }).join("");
+        mount.querySelectorAll(".tch-cls-chk").forEach((chk) => {
+          chk.addEventListener("change", () => {
+            chk.closest(".chip-label")?.classList.toggle("checked", chk.checked);
+          });
+        });
+      };
+
+      const renderSubjectChipsForAdmin = (selectedSubNamesRaw) => {
+        const mount = document.getElementById("subjectChipsMount");
+        if (isSelfTeacherOnly || subjectsList.length === 0) {
+          mount.style.display = "none";
+          return;
+        }
+        const uniqueNames = Array.from(new Set(subjectsList.map((s) => String(s.subjectName || "").trim()).filter(Boolean))).sort();
+        if (uniqueNames.length === 0) {
+          mount.style.display = "none";
+          return;
+        }
+        const curTokens = new Set(String(selectedSubNamesRaw || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+        mount.style.display = "flex";
+        mount.innerHTML = uniqueNames.map((nm) => {
+          const isSel = curTokens.has(nm.toLowerCase());
+          return `
+            <label class="chip-label ${isSel ? "checked" : ""}">
+              <input type="checkbox" class="tch-sub-chk" value="${escapeHtml(nm)}" ${isSel ? "checked" : ""} />
+              <span>${escapeHtml(nm)}</span>
+            </label>
+          `;
+        }).join("");
+        mount.querySelectorAll(".tch-sub-chk").forEach((chk) => {
+          chk.addEventListener("change", () => {
+            chk.closest(".chip-label")?.classList.toggle("checked", chk.checked);
+            const picked = Array.from(mount.querySelectorAll(".tch-sub-chk:checked")).map((c) => c.value);
+            document.getElementById("tSubjects").value = picked.join(", ");
+          });
+        });
+      };
+
+      const populateForm = (t) => {
+        const sortedClasses = [...classesList].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+        const ctSel = document.getElementById("tClassTeacherOf");
+        ctSel.innerHTML = `<option value="-1">कोई नहीं</option>` +
+          sortedClasses.map((c) => `<option value="${c.id}">${escapeHtml(`${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`)}</option>`).join("");
+
+        const selectedClassIds = new Set();
+        if (t) {
+          document.getElementById("tFullName").value = t.fullName || t.name || "";
+          document.getElementById("tFatherName").value = t.fatherName || "";
+          document.getElementById("tDob").value = t.dob || "";
+          document.getElementById("tGender").value = ["Male", "Female", "Other"].includes(t.gender) ? t.gender : "Male";
+          document.getElementById("tMarital").value = String(t.maritalStatus || "").toLowerCase() === "married" ? "Married" : "Unmarried";
+          document.getElementById("tHusbandName").value = t.husbandName || "";
+          document.getElementById("tWifeName").value = t.wifeName || "";
+          document.getElementById("tChildren").value = String(Number(t.childrenCount || 0));
+          document.getElementById("tCategory").value = t.category || "General";
+          document.getElementById("tCaste").value = t.caste || "";
+          document.getElementById("tReligion").value = t.religion || "Hindu";
+          document.getElementById("tMobile").value = t.mobileNumber || t.phone || "";
+          document.getElementById("tEmpCode").value = t.employeeCode || "";
+          document.getElementById("tNatCode").value = t.nationalTeacherCode || "";
+          document.getElementById("tAddress").value = t.address || "";
+          document.getElementById("tServiceJoin").value = t.serviceJoiningDate || "";
+          document.getElementById("tSchoolJoin").value = t.schoolJoiningDate || t.joiningDate || "";
+          document.getElementById("tExperience").value = String(t.experienceYears ?? "");
+          ctSel.value = String(Number(t.classTeacherOfClassId || 0) > 0 ? Number(t.classTeacherOfClassId) : -1);
+          const appt = String(t.natureOfAppointment || "Regular").trim();
+          const apptSel = document.getElementById("tAppointment");
+          if (appt && ![...apptSel.options].some((o) => o.value === appt)) {
+            const opt = document.createElement("option");
+            opt.value = appt;
+            opt.textContent = appt;
+            apptSel.appendChild(opt);
+          }
+          apptSel.value = appt || "Regular";
+          document.getElementById("tBaseSalary").value = String(Number(t.baseSalary || 0));
+          document.getElementById("tPrevDues").value = String(Number(t.previousDues || 0));
+          const stUp = String(t.status || (t.isActive === false ? "INACTIVE" : "ACTIVE")).toUpperCase();
+          document.getElementById("tStatus").value = ["ACTIVE", "INACTIVE", "LEFT"].includes(stUp) ? stUp : "ACTIVE";
+          document.getElementById("tLoginEnabled").value = t.isLoginEnabled === false ? "false" : "true";
+          document.getElementById("tRelievingDate").value = t.relievingDate || "";
+          document.getElementById("tSubjects").value = t.teachingSubjects || "";
+
+          String(t.teachingClassIds || "").split(",").map((x) => Number(x.trim())).filter((n) => n > 0).forEach((n) => selectedClassIds.add(n));
+          if (selectedClassIds.size === 0 && t.teachingClasses && String(t.teachingClasses).toUpperCase() !== "ALL") {
+            const tokens = String(t.teachingClasses).split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+            sortedClasses.forEach((c) => {
+              const lbl = `${c.className || ""}${c.section ? ` (${c.section})` : ""}`.trim().toLowerCase();
+              if (tokens.includes(String(c.className || "").trim().toLowerCase()) || tokens.includes(lbl)) {
+                selectedClassIds.add(Number(c.id));
+              }
+            });
+          }
+          lockedClassIdsForTeacher = new Set(selectedClassIds);
+
+          // 10th & 12th
+          const q10 = parseQual10(t.qual10th);
+          document.getElementById("q10Board").value = ["RBSE", "CBSE", "Other"].includes(q10.board) ? q10.board : "RBSE";
+          document.getElementById("q10Year").value = q10.year;
+          document.getElementById("q10Roll").value = q10.rollNo;
+          document.getElementById("q10Total").value = q10.totalMarks;
+          document.getElementById("q10Obtained").value = q10.obtainedMarks;
+          document.getElementById("q10Percent").value = q10.percentage;
+          state10 = { verified: q10.verified, verifiedSummary: q10.verifiedSummary, ranks: q10.ranks };
+          renderVerifyStatusUi(10);
+
+          const q12 = parseQual12(t.qual12th);
+          document.getElementById("q12Board").value = ["RBSE", "CBSE", "Other"].includes(q12.board) ? q12.board : "RBSE";
+          document.getElementById("q12Stream").value = q12.stream;
+          document.getElementById("q12Subjects").value = q12.subjects;
+          document.getElementById("q12Year").value = q12.year;
+          document.getElementById("q12Roll").value = q12.rollNo;
+          document.getElementById("q12Total").value = q12.totalMarks;
+          document.getElementById("q12Obtained").value = q12.obtainedMarks;
+          document.getElementById("q12Percent").value = q12.percentage;
+          state12 = { verified: q12.verified, verifiedSummary: q12.verifiedSummary, ranks: q12.ranks };
+          renderVerifyStatusUi(12);
+
+          // Graduation & PG
+          const [gd, gs, gu, gy, gp] = parsePipeFields(t.qualGraduation, 5);
+          document.getElementById("qGradDegree").value = gd;
+          document.getElementById("qGradSubjects").value = gs;
+          document.getElementById("qGradUniv").value = gu;
+          document.getElementById("qGradYear").value = gy;
+          document.getElementById("qGradPercent").value = gp;
+
+          const [pd, ps, pu, py, pp] = parsePipeFields(t.qualPostGraduation, 5);
+          document.getElementById("qPgDegree").value = pd;
+          document.getElementById("qPgSubject").value = ps;
+          document.getElementById("qPgUniv").value = pu;
+          document.getElementById("qPgYear").value = py;
+          document.getElementById("qPgPercent").value = pp;
+
+          // Training 1 ||| Training 2 ||| REET
+          const otherParts = String(t.qualOther || "").split("|||");
+          const [t1c, t1u, t1y, t1p] = parsePipeFields(otherParts[0] || "", 4);
+          document.getElementById("qTr1Course").value = t1c;
+          document.getElementById("qTr1Univ").value = t1u;
+          document.getElementById("qTr1Year").value = t1y;
+          document.getElementById("qTr1Percent").value = t1p;
+
+          const [t2c, t2u, t2y, t2p] = parsePipeFields(otherParts[1] || "", 4);
+          document.getElementById("qTr2Course").value = t2c;
+          document.getElementById("qTr2Univ").value = t2u;
+          document.getElementById("qTr2Year").value = t2y;
+          document.getElementById("qTr2Percent").value = t2p;
+
+          const [rl1y, rl1s, rl2y, rl2sub, rl2s] = parsePipeFields(otherParts[2] || "", 5);
+          document.getElementById("qReetL1Year").value = rl1y;
+          document.getElementById("qReetL1Score").value = rl1s;
+          document.getElementById("qReetL2Year").value = rl2y;
+          document.getElementById("qReetL2Subject").value = rl2sub;
+          document.getElementById("qReetL2Score").value = rl2s;
+        } else {
+          const d = new Date();
+          const todayStr = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+          document.getElementById("tSchoolJoin").value = todayStr;
+          document.getElementById("tServiceJoin").value = todayStr;
+          document.getElementById("tBaseSalary").value = "15000";
+          document.getElementById("tPrevDues").value = "0";
+        }
+
+        renderClassChips(selectedClassIds);
+        renderSubjectChipsForAdmin(t?.teachingSubjects || "");
+        updateMaritalVisibility();
+        renderPhotoPreview();
+        applyAdminFieldLocks();
+      };
+
+      const loadPage = async () => {
+        const loader = document.getElementById("pageLoader");
+        const errBox = document.getElementById("pageErrorBox");
+        const formEl = document.getElementById("teacherEditForm");
+        try {
+          const [teachers, classes, subjects, photosMap] = await Promise.all([
+            fetchSchoolEntity(session, "teachers", true).catch(() => []),
+            fetchSchoolEntity(session, "classes", false).catch(() => []),
+            fetchSchoolEntity(session, "subjects", false).catch(() => []),
+            fetchTeacherPhotosMap(session, true).catch(() => new Map())
+          ]);
+          teachersList = teachers;
+          classesList = classes;
+          subjectsList = subjects;
+
+          const cleanMob = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+          const findSelfTeacher = () =>
+            teachers.find((t) => Number(t.id) === Number(session.teacherId) && Number(session.teacherId) > 0) ||
+            teachers.find((t) => cleanMob(t.mobileNumber || t.phone) && cleanMob(t.mobileNumber || t.phone) === cleanMob(session.mobileNumber || session.username)) ||
+            teachers.find((t) => String(t.fullName || t.name || "").trim().toLowerCase() === String(session.displayName || "").trim().toLowerCase()) ||
+            null;
+
+          if (isSelfTeacherOnly) {
+            existingTeacher = findSelfTeacher();
+            if (!existingTeacher) {
+              loader.style.display = "none";
+              errBox.textContent = "आपका अध्यापक प्रोफ़ाइल रिकॉर्ड इस सत्र में नहीं मिला। कृपया स्कूल कार्यालय से संपर्क करें।";
+              errBox.style.display = "block";
+              return;
+            }
+            isAddMode = false;
+            document.getElementById("editModeBadge").textContent = `✏️ स्वयं की प्रोफ़ाइल (#${existingTeacher.id})`;
+            const notice = document.getElementById("roleNoticeBanner");
+            notice.style.display = "block";
+            notice.innerHTML = "<strong>👩‍🏫 स्वयं की अध्यापक प्रोफ़ाइल:</strong> आप अपनी फ़ोटो, व्यक्तिगत विवरण, नई शिक्षण कक्षाएं और 10वीं/12वीं बोर्ड वेरिफिकेशन सहित सभी शैक्षणिक योग्यताएं अपडेट कर सकते हैं। कर्मचारी कोड, मोबाइल, वेतन व स्थिति कार्यालय द्वारा नियंत्रित हैं।";
+          } else if (paramMode === "add") {
+            isAddMode = true;
+            existingTeacher = null;
+            document.getElementById("editModeBadge").textContent = "➕ नया अध्यापक जोड़ें";
+          } else if (paramSelf) {
+            existingTeacher = findSelfTeacher();
+            isAddMode = !existingTeacher;
+            document.getElementById("editModeBadge").textContent = existingTeacher ? `✏️ अध्यापक एडिट (#${existingTeacher.id})` : "➕ नया अध्यापक जोड़ें";
+          } else if (paramId > 0) {
+            existingTeacher = teachers.find((t) => Number(t.id) === paramId) || null;
+            if (!existingTeacher) {
+              loader.style.display = "none";
+              errBox.textContent = `अध्यापक ID #${paramId} नहीं मिला।`;
+              errBox.style.display = "block";
+              return;
+            }
+            isAddMode = false;
+            document.getElementById("editModeBadge").textContent = `✏️ अध्यापक एडिट (#${existingTeacher.id})`;
+          } else {
+            isAddMode = true;
+            existingTeacher = null;
+            document.getElementById("editModeBadge").textContent = "➕ नया अध्यापक जोड़ें";
+          }
+
+          if (existingTeacher) {
+            currentPhotoSrc = resolveEntityPhotoSrc(existingTeacher, photosMap);
+          }
+
+          populateForm(existingTeacher);
+          loader.style.display = "none";
+          formEl.style.display = "block";
+        } catch (err) {
+          loader.style.display = "none";
+          errBox.textContent = err?.message || "प्रोफ़ाइल लोड करने में त्रुटि आई।";
+          errBox.style.display = "block";
+        }
+      };
+
+      document.getElementById("teacherEditForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const formErr = document.getElementById("formErrBox");
+        formErr.style.display = "none";
+        const fullName = document.getElementById("tFullName").value.trim();
+        const mobileVal = isSelfTeacherOnly
+          ? String(existingTeacher?.mobileNumber || existingTeacher?.phone || "").trim()
+          : document.getElementById("tMobile").value.trim();
+
+        if (!fullName) {
+          formErr.textContent = "कृपया अध्यापक का पूरा नाम दर्ज करें।";
+          formErr.style.display = "block";
+          formErr.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+        if (!isSelfTeacherOnly && !mobileVal) {
+          formErr.textContent = "कृपया अध्यापक का मोबाइल नंबर दर्ज करें।";
+          formErr.style.display = "block";
+          formErr.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+
+        const saveBtn = document.getElementById("saveTeacherBtn");
+        saveBtn.disabled = true;
+        saveBtn.textContent = "⏳ सहेजा जा रहा है...";
+
+        try {
+          const existing = existingTeacher || {};
+          const targetId = isAddMode
+            ? await allocateNextEntityId(session, "maxTeacherId", teachersList)
+            : Number(existing.id);
+
+          // Gather selected teaching classes (for regular teacher, union with lockedClassIdsForTeacher)
+          const clsIdSet = new Set(isSelfTeacherOnly ? lockedClassIdsForTeacher : []);
+          document.querySelectorAll(".tch-cls-chk:checked").forEach((chk) => {
+            const v = Number(chk.value || 0);
+            if (v > 0) clsIdSet.add(v);
+          });
+          const sortedClsIds = Array.from(clsIdSet).sort((a, b) => a - b);
+          const clsLabelMap = new Map(classesList.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+          const clsLabels = sortedClsIds.map((id) => clsLabelMap.get(id)).filter(Boolean);
+
+          // Serialize Qualifications in exact Android pipe-delimited formats
+          const qual10th = serializeQual10({
+            board: document.getElementById("q10Board").value,
+            year: document.getElementById("q10Year").value.trim(),
+            rollNo: document.getElementById("q10Roll").value.trim(),
+            totalMarks: document.getElementById("q10Total").value.trim(),
+            obtainedMarks: document.getElementById("q10Obtained").value.trim(),
+            percentage: document.getElementById("q10Percent").value.trim(),
+            verified: state10.verified,
+            verifiedSummary: state10.verifiedSummary,
+            ranks: state10.ranks
+          });
+
+          const qual12th = serializeQual12({
+            board: document.getElementById("q12Board").value,
+            stream: document.getElementById("q12Stream").value,
+            subjects: document.getElementById("q12Subjects").value.trim(),
+            year: document.getElementById("q12Year").value.trim(),
+            rollNo: document.getElementById("q12Roll").value.trim(),
+            totalMarks: document.getElementById("q12Total").value.trim(),
+            obtainedMarks: document.getElementById("q12Obtained").value.trim(),
+            percentage: document.getElementById("q12Percent").value.trim(),
+            verified: state12.verified,
+            verifiedSummary: state12.verifiedSummary,
+            ranks: state12.ranks
+          });
+
+          const qualGraduation = serializePipeFields([
+            document.getElementById("qGradDegree").value,
+            document.getElementById("qGradSubjects").value,
+            document.getElementById("qGradUniv").value,
+            document.getElementById("qGradYear").value,
+            document.getElementById("qGradPercent").value
+          ]);
+
+          const qualPostGraduation = serializePipeFields([
+            document.getElementById("qPgDegree").value,
+            document.getElementById("qPgSubject").value,
+            document.getElementById("qPgUniv").value,
+            document.getElementById("qPgYear").value,
+            document.getElementById("qPgPercent").value
+          ]);
+
+          const tr1 = serializePipeFields([
+            document.getElementById("qTr1Course").value,
+            document.getElementById("qTr1Univ").value,
+            document.getElementById("qTr1Year").value,
+            document.getElementById("qTr1Percent").value
+          ]);
+          const tr2 = serializePipeFields([
+            document.getElementById("qTr2Course").value,
+            document.getElementById("qTr2Univ").value,
+            document.getElementById("qTr2Year").value,
+            document.getElementById("qTr2Percent").value
+          ]);
+          const reet = serializePipeFields([
+            document.getElementById("qReetL1Year").value,
+            document.getElementById("qReetL1Score").value,
+            document.getElementById("qReetL2Year").value,
+            document.getElementById("qReetL2Subject").value,
+            document.getElementById("qReetL2Score").value
+          ]);
+          const qualOther = (tr1 || tr2 || reet) ? `${tr1}|||${tr2}|||${reet}` : "";
+
+          const statusVal = isSelfTeacherOnly
+            ? (existing.status || (existing.isActive === false ? "INACTIVE" : "ACTIVE"))
+            : (document.getElementById("tStatus").value || "ACTIVE");
+          const ctVal = isSelfTeacherOnly
+            ? Number(existing.classTeacherOfClassId || -1)
+            : Number(document.getElementById("tClassTeacherOf").value || -1);
+
+          const payload = {
+            ...existing,
+            id: targetId,
+            currentSessionId: Number(existing.currentSessionId || session.activeSessionId || 1),
+            employeeCode: isSelfTeacherOnly ? (existing.employeeCode || "") : document.getElementById("tEmpCode").value.trim(),
+            nationalTeacherCode: document.getElementById("tNatCode").value.trim(),
+            fullName,
+            fatherName: document.getElementById("tFatherName").value.trim(),
+            dob: document.getElementById("tDob").value.trim(),
+            gender: document.getElementById("tGender").value || "Male",
+            maritalStatus: document.getElementById("tMarital").value || "Unmarried",
+            husbandName: document.getElementById("tHusbandName").value.trim(),
+            wifeName: document.getElementById("tWifeName").value.trim(),
+            childrenCount: Math.max(0, Number(document.getElementById("tChildren").value || 0)),
+            caste: document.getElementById("tCaste").value.trim(),
+            religion: document.getElementById("tReligion").value.trim() || "Hindu",
+            category: document.getElementById("tCategory").value || "General",
+            address: document.getElementById("tAddress").value.trim(),
+            mobileNumber: mobileVal,
+            teachingSubjects: isSelfTeacherOnly ? (existing.teachingSubjects || "") : document.getElementById("tSubjects").value.trim(),
+            teachingSubjectIds: existing.teachingSubjectIds || "",
+            teachingClassIds: sortedClsIds.join(","),
+            teachingClasses: clsLabels.length > 0 ? clsLabels.join(", ") : (isSelfTeacherOnly ? (existing.teachingClasses || "") : "ALL"),
+            experienceYears: document.getElementById("tExperience").value.trim(),
+            classTeacherOfClassId: ctVal > 0 ? ctVal : -1,
+            qual10th,
+            qual12th,
+            qualGraduation,
+            qualPostGraduation,
+            qualOther,
+            baseSalary: isSelfTeacherOnly ? Number(existing.baseSalary || 0) : Number(document.getElementById("tBaseSalary").value || 0),
+            previousDues: isSelfTeacherOnly ? Number(existing.previousDues || 0) : Number(document.getElementById("tPrevDues").value || 0),
+            serviceJoiningDate: document.getElementById("tServiceJoin").value.trim(),
+            schoolJoiningDate: document.getElementById("tSchoolJoin").value.trim(),
+            status: statusVal,
+            isActive: statusVal === "ACTIVE",
+            isLoginEnabled: isSelfTeacherOnly ? (existing.isLoginEnabled !== false) : (document.getElementById("tLoginEnabled").value !== "false"),
+            natureOfAppointment: isSelfTeacherOnly ? (existing.natureOfAppointment || "Regular") : (document.getElementById("tAppointment").value || "Regular"),
+            relievingDate: isSelfTeacherOnly ? (existing.relievingDate || "") : document.getElementById("tRelievingDate").value.trim(),
+            updatedAt: Date.now()
+          };
+          delete payload._fbKey;
+
+          await saveSchoolEntityItem(session, "teachers", targetId, payload);
+
+          if (pendingPhotoBase64) {
+            await uploadTeacherPhotoWeb(session, targetId, pendingPhotoBase64);
+          } else if (pendingPhotoDeleted) {
+            await deleteTeacherPhotoWeb(session, targetId);
+          }
+
+          logWebActivity(
+            session,
+            isSelfTeacherOnly ? "UPDATE_OWN_PROFILE" : (isAddMode ? "ADD_TEACHER" : "UPDATE_TEACHER"),
+            isSelfTeacherOnly
+              ? `अध्यापक ${payload.fullName} ने अपनी प्रोफ़ाइल व शैक्षणिक विवरण अपडेट किए`
+              : (isAddMode ? `नया अध्यापक ${payload.fullName} जोड़ा गया` : `अध्यापक ${payload.fullName} की प्रोफ़ाइल अपडेट की गई`),
+            `${payload.fullName} (#${targetId})`
+          ).catch(() => {});
+
+          showToast(isAddMode ? "नया अध्यापक सफलतापूर्वक जुड़ गया ✓" : "अध्यापक प्रोफ़ाइल सफलतापूर्वक अपडेट हो गई ✓");
+          setTimeout(() => { window.location.href = backHref; }, 650);
+        } catch (err) {
+          formErr.textContent = err?.message || "प्रोफ़ाइल सहेजने में त्रुटि आई।";
+          formErr.style.display = "block";
+          formErr.scrollIntoView({ behavior: "smooth", block: "center" });
+          saveBtn.disabled = false;
+          saveBtn.textContent = "💾 प्रोफ़ाइल सहेजें";
+        }
+      });
+
+      await loadPage();
+    }
+  </script>
+</body>
+</html>
