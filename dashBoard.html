@@ -51,6 +51,27 @@
       </div>
     </section>
 
+    <section class="card" id="workingDaysAndLivePeriodCard" style="display:none;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <div style="font-size:13.5px;font-weight:800;color:var(--text);" id="workingDaysSummaryText">
+          📅 Total Working days: -- / --
+        </div>
+        <button type="button" class="btn btn-soft btn-sm" id="dashOpenBellCatalogBtn" style="min-height:40px;">🔔 बेल समय व साउंड सूची</button>
+      </div>
+      <div id="livePeriodActiveCard" style="display:none;cursor:pointer;border:1.5px solid #15803d;background:#f0fdf4;border-radius:12px;padding:12px 14px;" role="button" tabindex="0" title="सभी कक्षाओं के लाइव कालांश देखने हेतु क्लिक करें">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <div style="font-size:12px;font-weight:800;color:#166534;" id="livePeriodStatusTag">🟢 अभी चल रहा कालांश (टैप करें — सभी कक्षाएं देखें)</div>
+            <div style="font-size:16px;font-weight:800;color:#0f172a;margin-top:2px;" id="livePeriodTitleText">--</div>
+            <div style="font-size:12.5px;color:#334155;font-weight:600;margin-top:2px;" id="livePeriodRangeText">--</div>
+          </div>
+          <div style="text-align:right;">
+            <span class="badge badge-success" id="livePeriodCountdownBadge" style="font-size:13px;padding:6px 10px;">शेष: --:--</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="card">
       <div class="card-title">
         <span>⚡ त्वरित मॉड्यूल</span>
@@ -116,6 +137,11 @@
           <span class="tile-ico">⚙️</span>
           <span>विद्यालय प्रोफ़ाइल</span>
           <span class="tile-sub">प्रोफ़ाइल व 4 एडमिन मोबाइल नंबर</span>
+        </button>
+        <button type="button" class="module-tile" id="tileBusRouteTimingBtn" style="text-align:left;cursor:pointer;font-family:inherit;">
+          <span class="tile-ico">🚌</span>
+          <span>बस रूट समय सेटअप</span>
+          <span class="tile-sub">ग्रीष्मकालीन व शीतकालीन रूट समय</span>
         </button>
       </div>
     </section>
@@ -318,11 +344,81 @@
     </div>
   </div>
 
+  <!-- Live Active Period All-Classes Modal -->
+  <div class="modal-overlay" id="livePeriodClassesModal" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:760px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="liveModalHeading" style="margin:0;">🟢 लाइव कालांश — सभी कक्षाएं</h3>
+          <div id="liveModalSubheading" style="font-size:12px;color:var(--text-muted);margin-top:2px;">--</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-soft" id="closeLivePeriodModalX" style="min-height:40px;">✕ बंद करें</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;font-size:12px;font-weight:700;">
+          <span style="display:inline-flex;align-items:center;gap:5px;color:#166534;background:#dcfce7;padding:4px 10px;border-radius:999px;">● उपस्थित</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;color:#991b1b;background:#fee2e2;padding:4px 10px;border-radius:999px;">● अनुपस्थित</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;color:#1e3a8a;background:#dbeafe;padding:4px 10px;border-radius:999px;">● अवकाश</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;color:#9a3412;background:#ffedd5;padding:4px 10px;border-radius:999px;">● दर्ज नहीं (तुरंत दर्ज करें)</span>
+        </div>
+        <div id="livePeriodClassesGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-sm" id="closeLivePeriodModalBtn" style="min-height:42px;">बंद करें</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Teacher Attendance Modal from Live Period Popup (Non-Outside-Dismissible) -->
+  <div class="modal-overlay" id="liveQuickTeacherAttModal" role="dialog" aria-modal="true">
+    <div class="modal-box" style="max-width:460px;">
+      <div class="modal-header">
+        <div>
+          <h3 style="margin:0;">📋 शिक्षक हाजिरी दर्ज करें</h3>
+          <div id="liveQuickAttTeacherName" style="font-size:12.5px;color:var(--primary);font-weight:700;margin-top:2px;">--</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-soft" id="closeLiveQuickAttX">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="form-group">
+          <label for="liveQuickAttDate">दिनांक (Date)</label>
+          <input type="date" id="liveQuickAttDate" />
+        </div>
+        <div class="form-group">
+          <label for="liveQuickAttM1">प्रथम मीटिंग (Meeting 1) *</label>
+          <select id="liveQuickAttM1">
+            <option value="">-- स्थिति चुनें --</option>
+            <option value="PRESENT">उपस्थित (Present)</option>
+            <option value="ABSENT">अनुपस्थित (Absent)</option>
+            <option value="LEAVE">अवकाश (Leave / CL)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="liveQuickAttM2">द्वितीय मीटिंग (Meeting 2) *</label>
+          <select id="liveQuickAttM2">
+            <option value="">-- स्थिति चुनें --</option>
+            <option value="PRESENT">उपस्थित (Present)</option>
+            <option value="ABSENT">अनुपस्थित (Absent)</option>
+            <option value="LEAVE">अवकाश (Leave / CL)</option>
+          </select>
+        </div>
+        <div class="alert-box alert-info" style="margin:0;font-size:12px;">
+          दोनों मीटिंग की स्थिति चुनने पर ही <strong>सुरक्षित करें</strong> बटन सक्रिय होगा। सेव होने के बाद आप सीधे लाइव कालांश पॉपअप पर लौट आएंगे।
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="cancelLiveQuickAttBtn">रद्द करें</button>
+        <button type="button" class="btn btn-primary btn-sm" id="saveLiveQuickAttBtn" disabled>💾 सुरक्षित करें</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      rtdbGet,
       saveSchoolInfoProfile,
       parseAdminMobileNumbers,
       formatAdminMobileNumbersCsv,
@@ -334,6 +430,13 @@
       formatNotifDateTime,
       getNotifCategoryMeta,
       getDisplayRoleLabel,
+      getCurrentLiveSlot,
+      evaluateWebTeacherDayStatus,
+      openBellStatusModal,
+      openBusRouteTimingModal,
+      allocateNextEntityId,
+      saveTeacherAttendanceItem,
+      TEACHER_ATT_REMARKS,
       showToast,
       escapeHtml,
       BOARD_RESULTS_URL
@@ -747,17 +850,292 @@
       };
 
       let dashRefreshBusy = false;
+      let dashLiveCtx = {
+        timingNode: null,
+        isTodayHolidayOrSunday: false,
+        classes: [],
+        teachers: [],
+        subjects: [],
+        periods: [],
+        tchTodayMap: new Map()
+      };
+
+      const computeSessionWorkingDaysStats = (sessionsList, holidaysList, todayIso) => {
+        const holSet = new Set();
+        (holidaysList || []).forEach((h) => {
+          const s = toIsoDateLocal(h.startDate || h.date);
+          const e = toIsoDateLocal(h.endDate || h.startDate || h.date);
+          if (!s) return;
+          const ds = new Date(`${s}T00:00:00`);
+          const de = e ? new Date(`${e}T00:00:00`) : ds;
+          for (let cur = new Date(ds), g = 0; cur <= de && g < 366; cur.setDate(cur.getDate() + 1), g++) {
+            holSet.add(getLocalIsoDate(cur));
+          }
+        });
+        const curSes = (sessionsList || []).find((s) => Number(s.id) === Number(session.activeSessionId))
+          || (sessionsList || []).find((s) => s.isCurrent)
+          || null;
+        let startIso = toIsoDateLocal(curSes?.startDate);
+        let endIso = toIsoDateLocal(curSes?.endDate);
+        if (!startIso || !endIso) {
+          const m = String(session.activeSessionName || "").match(/(20\d{2})\s*[-–]\s*(\d{2,4})/);
+          const sy = m ? Number(m[1]) : (new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1);
+          startIso = `${sy}-04-01`;
+          endIso = `${sy + 1}-03-31`;
+        }
+        let elapsed = 0;
+        let total = 0;
+        const dStart = new Date(`${startIso}T00:00:00`);
+        const dEnd = new Date(`${endIso}T00:00:00`);
+        for (let cur = new Date(dStart), g = 0; cur <= dEnd && g < 400; cur.setDate(cur.getDate() + 1), g++) {
+          if (cur.getDay() === 0) continue;
+          const iso = getLocalIsoDate(cur);
+          if (holSet.has(iso)) continue;
+          total++;
+          if (iso <= todayIso) elapsed++;
+        }
+        const isTodayHol = (new Date().getDay() === 0) || holSet.has(todayIso);
+        return { elapsed, total, isTodayHol };
+      };
+
+      const formatCountdownMmSs = (secs) => {
+        const s = Math.max(0, Math.floor(secs));
+        const mm = Math.floor(s / 60);
+        const ss = s % 60;
+        return `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+      };
+
+      const renderLivePeriodCardTick = () => {
+        const cardWrap = document.getElementById("workingDaysAndLivePeriodCard");
+        const activeCard = document.getElementById("livePeriodActiveCard");
+        if (!cardWrap || !activeCard) return;
+        cardWrap.style.display = "";
+        if (dashLiveCtx.isTodayHolidayOrSunday) {
+          activeCard.style.display = "none";
+          return;
+        }
+        const slot = getCurrentLiveSlot(dashLiveCtx.timingNode, new Date());
+        if (!slot) {
+          activeCard.style.display = "none";
+          return;
+        }
+        activeCard.style.display = "";
+        document.getElementById("livePeriodStatusTag").textContent = slot.isPeriod
+          ? "🟢 अभी चल रहा कालांश (टैप करें — सभी कक्षाएं देखें)"
+          : "🟢 अभी विद्यालय समय चल रहा है";
+        document.getElementById("livePeriodTitleText").textContent = slot.name;
+        document.getElementById("livePeriodRangeText").textContent = `${slot.startTime} से ${slot.endTime} (${slot.profileHindiName})`;
+        document.getElementById("livePeriodCountdownBadge").textContent = `शेष: ${formatCountdownMmSs(slot.remainingSeconds)}`;
+      };
+
+      const openLivePeriodAllClassesModal = () => {
+        const slot = getCurrentLiveSlot(dashLiveCtx.timingNode, new Date());
+        if (!slot) {
+          showToast("अभी कोई लाइव कालांश सक्रिय नहीं है।");
+          return;
+        }
+        const modal = document.getElementById("livePeriodClassesModal");
+        const grid = document.getElementById("livePeriodClassesGrid");
+        document.getElementById("liveModalHeading").textContent = `🟢 ${slot.name} — सभी कक्षाएं`;
+        document.getElementById("liveModalSubheading").textContent = `${slot.startTime} से ${slot.endTime} • शेष: ${formatCountdownMmSs(slot.remainingSeconds)}`;
+
+        const teacherMap = new Map(dashLiveCtx.teachers.map((t) => [Number(t.id), t]));
+        const subjectMap = new Map(dashLiveCtx.subjects.map((s) => [Number(s.id), s.subjectName || ""]));
+        const engDays = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+        const todayEng = engDays[new Date().getDay()] || "";
+        const sortedClasses = [...dashLiveCtx.classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+
+        const formatRoleLabel = (rawRole) => {
+          const r = String(rawRole || "").trim().toUpperCase();
+          if (r === "HOMEWORK" || r === "HW") return "Home Work";
+          if (r === "CLASSWORK" || r === "CW") return "Class Work";
+          return r ? rawRole : "";
+        };
+
+        const renderTeacherChip = (tid, subjId, roleRaw) => {
+          const tIdNum = Number(tid || 0);
+          if (tIdNum <= 0) return "";
+          const tObj = teacherMap.get(tIdNum);
+          const tName = tObj?.fullName || tObj?.name || `अध्यापक #${tIdNum}`;
+          const recWrap = dashLiveCtx.tchTodayMap.get(tIdNum);
+          const evalRes = evaluateWebTeacherDayStatus(recWrap?.rec || null, dashLiveCtx.timingNode, dashLiveCtx.isTodayHolidayOrSunday, new Date());
+          const isPresentNow = evalRes.isEffectivePresentNow;
+          const isMarked = evalRes.isMarked;
+          const isLeave = isMarked && !isPresentNow && (String(evalRes.m1 || "").includes("LEAVE") || String(evalRes.m2 || "").includes("LEAVE"));
+          const isAbsent = isMarked && !isPresentNow && !isLeave;
+
+          let bg = "#fff7ed";
+          let border = "#fb923c";
+          let txt = "#9a3412";
+          let dot = "🟠";
+          let statusBadge = "उपस्थिति दर्ज नहीं";
+          if (isPresentNow) {
+            bg = "#dcfce7"; border = "#16a34a"; txt = "#14532d"; dot = "🟢"; statusBadge = "उपस्थित";
+          } else if (isAbsent) {
+            bg = "#fee2e2"; border = "#ef4444"; txt = "#991b1b"; dot = "🔴"; statusBadge = "अनुपस्थित";
+          } else if (isLeave) {
+            bg = "#dbeafe"; border = "#3b82f6"; txt = "#1e3a8a"; dot = "🔵"; statusBadge = "अवकाश";
+          }
+
+          const subjName = subjectMap.get(Number(subjId || 0)) || "";
+          const roleTxt = formatRoleLabel(roleRaw);
+          const markBtnHtml = !isMarked && !dashLiveCtx.isTodayHolidayOrSunday
+            ? `<button type="button" class="btn btn-sm btn-accent live-mark-teacher-att-btn" data-tid="${tIdNum}" data-tname="${escapeHtml(tName)}" style="margin-top:6px;width:100%;min-height:38px;font-size:12px;">📝 उपस्थिति दर्ज नहीं, दर्ज करें</button>`
+            : "";
+
+          return `
+            <div style="border:1.5px solid ${border};background:${bg};color:${txt};border-radius:10px;padding:7px 9px;margin-top:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <strong style="font-size:13px;">${dot} ${escapeHtml(tName)}</strong>
+                <span style="font-size:10.5px;font-weight:800;white-space:nowrap;">${escapeHtml(statusBadge)}</span>
+              </div>
+              <div style="font-size:11.5px;margin-top:2px;font-weight:600;">
+                ${subjName ? `📘 ${escapeHtml(subjName)}` : ""}${subjName && roleTxt ? " • " : ""}${roleTxt ? `🏷️ ${escapeHtml(roleTxt)}` : ""}
+              </div>
+              ${markBtnHtml}
+            </div>
+          `;
+        };
+
+        if (!slot.isPeriod) {
+          grid.innerHTML = `<div class="alert-box alert-info" style="grid-column:1/-1;margin:0;">अभी <strong>${escapeHtml(slot.name)}</strong> (${escapeHtml(slot.startTime)} से ${escapeHtml(slot.endTime)}) चल रहा है।</div>`;
+        } else {
+          const pNo = Number(slot.periodNumber);
+          const cardsHtml = sortedClasses.map((cls) => {
+            const cid = Number(cls.id);
+            const clsName = `${cls.className || `Class ${cid}`}${cls.section ? ` (${cls.section})` : ""}`;
+            const pEntry = (dashLiveCtx.periods || []).find((p) => {
+              if (Number(p.classId) !== cid || Number(p.periodNumber) !== pNo) return false;
+              const d = String(p.dayOfWeek || "").trim().toUpperCase();
+              return !d || d === todayEng || d === "ALL" || d === "DAILY" || d === "EVERYDAY" || d.startsWith(todayEng.slice(0, 3));
+            }) || null;
+
+            const t1Html = pEntry ? renderTeacherChip(pEntry.teacherId, pEntry.subjectId, pEntry.primaryTeacherRole) : "";
+            const t2Html = (pEntry && Number(pEntry.secondTeacherId || 0) > 0)
+              ? renderTeacherChip(pEntry.secondTeacherId, pEntry.secondSubjectId || pEntry.subjectId, pEntry.secondTeacherRole)
+              : "";
+            const bodyHtml = (t1Html || t2Html)
+              ? `${t1Html}${t2Html}`
+              : `<div style="font-size:12px;color:#64748b;margin-top:6px;">इस कालांश के लिए कोई अध्यापक आवंटित नहीं</div>`;
+
+            return `
+              <div style="border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface);">
+                <div style="font-weight:800;font-size:14px;color:var(--primary);">🏫 ${escapeHtml(clsName)}</div>
+                ${bodyHtml}
+              </div>
+            `;
+          }).join("");
+          grid.innerHTML = cardsHtml || `<div class="empty-state" style="grid-column:1/-1;">कोई कक्षा नहीं मिली।</div>`;
+          grid.querySelectorAll(".live-mark-teacher-att-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const tId = Number(btn.getAttribute("data-tid") || 0);
+              const tName = btn.getAttribute("data-tname") || `अध्यापक #${tId}`;
+              openQuickTeacherAttFromLivePeriod(tId, tName);
+            });
+          });
+        }
+        modal.classList.add("open");
+      };
+
+      let quickAttTargetTeacherId = 0;
+      const quickAttModal = document.getElementById("liveQuickTeacherAttModal");
+      const quickAttDate = document.getElementById("liveQuickAttDate");
+      const quickAttM1 = document.getElementById("liveQuickAttM1");
+      const quickAttM2 = document.getElementById("liveQuickAttM2");
+      const quickAttSaveBtn = document.getElementById("saveLiveQuickAttBtn");
+
+      const syncQuickAttSaveState = () => {
+        if (!quickAttSaveBtn) return;
+        quickAttSaveBtn.disabled = !(quickAttTargetTeacherId > 0 && quickAttDate.value && quickAttM1.value && quickAttM2.value);
+      };
+      quickAttDate?.addEventListener("change", syncQuickAttSaveState);
+      quickAttM1?.addEventListener("change", syncQuickAttSaveState);
+      quickAttM2?.addEventListener("change", syncQuickAttSaveState);
+
+      const openQuickTeacherAttFromLivePeriod = (teacherId, teacherName) => {
+        quickAttTargetTeacherId = teacherId;
+        document.getElementById("liveQuickAttTeacherName").textContent = teacherName;
+        quickAttDate.value = getLocalIsoDate();
+        // Both Meeting 1 & Meeting 2 MUST start blank/unselected
+        quickAttM1.value = "";
+        quickAttM2.value = "";
+        syncQuickAttSaveState();
+        document.getElementById("livePeriodClassesModal").classList.remove("open");
+        quickAttModal.classList.add("open");
+      };
+
+      const closeQuickTeacherAttModal = (reopenLive = true) => {
+        quickAttModal.classList.remove("open");
+        if (reopenLive) openLivePeriodAllClassesModal();
+      };
+      document.getElementById("closeLiveQuickAttX")?.addEventListener("click", () => closeQuickTeacherAttModal(true));
+      document.getElementById("cancelLiveQuickAttBtn")?.addEventListener("click", () => closeQuickTeacherAttModal(true));
+
+      quickAttSaveBtn?.addEventListener("click", async () => {
+        if (!quickAttTargetTeacherId || !quickAttDate.value || !quickAttM1.value || !quickAttM2.value) return;
+        quickAttSaveBtn.disabled = true;
+        quickAttSaveBtn.textContent = "सहेजा जा रहा है...";
+        try {
+          const allAtt = await fetchSchoolEntity(session, "attendance", true).catch(() => []);
+          const existing = (allAtt || []).find((a) =>
+            String(a.targetType || "").toUpperCase() === "TEACHER" &&
+            Number(a.targetId) === quickAttTargetTeacherId &&
+            String(a.date || "").slice(0, 10) === quickAttDate.value
+          );
+          const recId = existing?.id ? Number(existing.id) : await allocateNextEntityId(session, "maxAttendanceId", allAtt || []);
+          const payload = {
+            id: recId,
+            date: quickAttDate.value,
+            sessionId: Number(session.activeSessionId || 1),
+            currentSessionId: Number(session.activeSessionId || 1),
+            targetType: "TEACHER",
+            targetId: quickAttTargetTeacherId,
+            classId: -1,
+            meeting1Status: quickAttM1.value,
+            meeting2Status: quickAttM2.value,
+            remarks: TEACHER_ATT_REMARKS.ADMIN_MARKED || "Marked by Admin",
+            updatedAt: Date.now()
+          };
+          await saveTeacherAttendanceItem(session, payload);
+          if (quickAttDate.value === getLocalIsoDate()) {
+            dashLiveCtx.tchTodayMap.set(quickAttTargetTeacherId, { rec: payload });
+          }
+          showToast("शिक्षक उपस्थिति सफलतापूर्वक दर्ज की गई ✓");
+          quickAttModal.classList.remove("open");
+          await loadDashboard(true);
+          openLivePeriodAllClassesModal();
+        } catch (err) {
+          showToast(`उपस्थिति सहेजने में त्रुटि: ${err?.message || err}`, true);
+        } finally {
+          quickAttSaveBtn.textContent = "💾 सुरक्षित करें";
+          syncQuickAttSaveState();
+        }
+      });
+
+      document.getElementById("tileBusRouteTimingBtn")?.addEventListener("click", () => openBusRouteTimingModal(session, () => loadDashboard(true)));
+      document.getElementById("dashOpenBellCatalogBtn")?.addEventListener("click", () => openBellStatusModal());
+      document.getElementById("livePeriodActiveCard")?.addEventListener("click", openLivePeriodAllClassesModal);
+      document.getElementById("closeLivePeriodModalX")?.addEventListener("click", () => document.getElementById("livePeriodClassesModal").classList.remove("open"));
+      document.getElementById("closeLivePeriodModalBtn")?.addEventListener("click", () => document.getElementById("livePeriodClassesModal").classList.remove("open"));
+
       const loadDashboard = async (force = false) => {
         if (dashRefreshBusy) return;
         dashRefreshBusy = true;
         try {
           const todayIso = getLocalIsoDate();
-          const [students, teachers, classes, attendance, fees] = await Promise.all([
+          const [students, teachers, classes, attendance, fees, holidays, periods, subjects, sessionsList, timingNode] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "attendance", force).catch(() => []),
-            fetchSchoolEntity(session, "fee_payments", force).catch(() => [])
+            fetchSchoolEntity(session, "fee_payments", force).catch(() => []),
+            fetchSchoolEntity(session, "holidays", force).catch(() => []),
+            fetchSchoolEntity(session, "time_table", force).catch(() => []),
+            fetchSchoolEntity(session, "subjects", force).catch(() => []),
+            fetchSchoolEntity(session, "academic_sessions", force).catch(() => []),
+            fetchSchoolEntity(session, "School_Timing", force).catch(async () =>
+              rtdbGet(session.dataUrl, `${session.nodeName}/School_Timing`, session.webApiKey).catch(() => null)
+            )
           ]);
           cachedTeachersList = teachers;
 
@@ -816,6 +1194,20 @@
           const totalFees = fees.reduce((sum, f) => sum + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
           document.getElementById("kpiFees").textContent = `₹${Math.round(totalFees).toLocaleString("en-IN")}`;
           document.getElementById("kpiFeesSub").textContent = `${fees.length} रसीदें`;
+
+          const wdStats = computeSessionWorkingDaysStats(sessionsList, holidays, todayIso);
+          document.getElementById("workingDaysSummaryText").textContent =
+            `📅 Total Working days: ${wdStats.elapsed} / ${wdStats.total}`;
+          dashLiveCtx = {
+            timingNode,
+            isTodayHolidayOrSunday: wdStats.isTodayHol,
+            classes,
+            teachers,
+            subjects,
+            periods,
+            tchTodayMap
+          };
+          renderLivePeriodCardTick();
         } catch (err) {
           document.getElementById("schoolMetaText").innerHTML = `<span style="color:var(--danger);">डेटा लोड त्रुटि: ${escapeHtml(err.message)}</span>`;
         } finally {
@@ -825,6 +1217,10 @@
 
       initAppShell(session, "dashBoard", "डैशबोर्ड", () => loadDashboard(true));
       await loadDashboard(false);
+      // 1-second live countdown ticker for Active Period Card
+      setInterval(() => {
+        if (document.visibilityState === "visible") renderLivePeriodCardTick();
+      }, 1000);
       // Real-time auto-refresh every 30s and when tab regains focus
       setInterval(() => {
         if (document.visibilityState === "visible") loadDashboard(true);
