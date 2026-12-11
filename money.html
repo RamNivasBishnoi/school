@@ -8,228 +8,2011 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
-  <title>फीस व वेतन — VidyaTrack Web</title>
+  <title>फीस व सैलरी प्रबंधन — VidyaTrack Web</title>
+  <style>
+    .money-action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .money-date-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: flex-end;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      margin-bottom: 10px;
+    }
+    .money-date-bar .fg {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 130px;
+    }
+    .money-date-bar label {
+      font-size: 11px;
+      font-weight: 800;
+      color: #1e293b;
+    }
+    .money-date-bar input {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid #94a3b8;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .col-filter-row th {
+      background: #eff6ff !important;
+      padding: 5px 6px !important;
+      border-bottom: 2px solid #bfdbfe !important;
+    }
+    .col-filter-input, .col-filter-select {
+      width: 100%;
+      min-width: 72px;
+      padding: 5px 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid #94a3b8;
+      border-radius: 7px;
+      background: #ffffff;
+      color: #0f172a;
+      box-sizing: border-box;
+    }
+    .col-filter-input:focus, .col-filter-select:focus {
+      outline: 2px solid #2563eb;
+      border-color: #2563eb;
+    }
+    .money-subcard-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 12px;
+    }
+    .money-entity-card {
+      border: 1.5px solid #cbd5e1;
+      border-radius: 14px;
+      background: #ffffff;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+    }
+    .money-summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 8px;
+      text-align: center;
+      font-size: 11.5px;
+    }
+    .money-mode-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .money-mode-chip {
+      flex: 1;
+      min-width: 96px;
+      min-height: 40px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1.5px solid #94a3b8;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .money-mode-chip.active {
+      background: #1d4ed8;
+      border-color: #1e40af;
+      color: #ffffff;
+    }
+    .money-subpanel {
+      background: #f8fafc;
+      border: 1.5px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .rb-card {
+      border: 1.5px solid #fecaca;
+      border-radius: 12px;
+      background: #fffafb;
+      padding: 12px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .row-actions-cell {
+      display: flex;
+      gap: 4px;
+      flex-wrap: nowrap;
+      align-items: center;
+    }
+    .btn-xs {
+      padding: 5px 8px;
+      font-size: 11.5px;
+      min-height: 32px;
+      border-radius: 8px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+  </style>
 </head>
 <body>
   <main class="page-container">
     <section class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">कुल फीस संग्रह</div>
-        <div class="kpi-value" id="kpiTotalFees">--</div>
+        <div class="kpi-value" id="kpiFeeCollected">--</div>
         <div class="kpi-sub" id="kpiFeeCount">रसीदें</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">नकद (Cash)</div>
-        <div class="kpi-value" id="kpiCashFees">--</div>
+        <div class="kpi-label">कुल बकाया फीस</div>
+        <div class="kpi-value" id="kpiPrevDues" style="color:#b91c1c;">--</div>
+        <div class="kpi-sub" id="kpiDueStudents">विद्यार्थी बकाया</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">UPI / बैंक / ऑनलाइन</div>
-        <div class="kpi-value" id="kpiOnlineFees">--</div>
+        <div class="kpi-label">कुल सैलरी भुगतान</div>
+        <div class="kpi-value" id="kpiSalaryTotal" style="color:#15803d;">--</div>
+        <div class="kpi-sub" id="kpiSalaryCount">स्लिप्स</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">कुल वेतन भुगतान</div>
-        <div class="kpi-value" id="kpiTotalSalary">--</div>
-        <div class="kpi-sub" id="kpiSalaryCount">स्लिप</div>
+        <div class="kpi-label">रीसाइकिल बिन (फीस/सैलरी)</div>
+        <div class="kpi-value" id="kpiRecycleCount">0</div>
+        <div class="kpi-sub">30 दिनों तक सुरक्षित</div>
       </div>
     </section>
 
     <section class="card">
-      <div class="card-title">
-        <span>🧾 हालिया फीस रसीदें</span>
-      </div>
-      <div class="toolbar">
-        <div class="search-box">
-          <input type="text" id="feeSearch" placeholder="विद्यार्थी नाम, रसीद नं. या माध्यम खोजें..." />
+      <div class="money-action-bar">
+        <div class="tab-bar" style="margin:0;">
+          <button class="tab-btn active" data-tab="feeReceipts">🧾 फीस रसीदें</button>
+          <button class="tab-btn" data-tab="studentFees">🎓 विद्यार्थी फीस खाता</button>
+          <button class="tab-btn" data-tab="salarySlips">💼 सैलरी स्लिप्स</button>
+          <button class="tab-btn" data-tab="staffSalary">👩‍🏫 स्टाफ वेतन खाता</button>
+          <button class="tab-btn" data-tab="recycleBin">🗑️ रीसाइकिल बिन <span id="rbTabBadge" class="badge badge-danger" style="margin-left:4px;display:none;">0</span></button>
         </div>
-        <select id="modeFilter" style="width:auto;min-width:130px;">
-          <option value="">सभी माध्यम</option>
-          <option value="CASH">Cash</option>
-          <option value="UPI">UPI</option>
-          <option value="BANK">Bank / Online</option>
-        </select>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="openNewFeeReceiptBtn" style="min-height:42px;">➕ नई फीस रसीद जारी करें</button>
+          <button type="button" class="btn btn-accent btn-sm" id="openNewSalarySlipBtn" style="min-height:42px;">➕ नई सैलरी स्लिप जारी करें</button>
+        </div>
       </div>
-      <div id="feeReceiptsMount" class="loader-wrap">फीस रिकॉर्ड लोड हो रहे हैं...</div>
-    </section>
 
-    <section class="card">
-      <div class="card-title">
-        <span>⚠️ पिछला बकाया (Previous Dues) वाले विद्यार्थी</span>
+      <!-- TAB 1: ALL FEE RECEIPTS WITH DATE + COLUMN HEADER FILTERS -->
+      <div id="tab-feeReceipts">
+        <div class="money-date-bar">
+          <div class="fg">
+            <label for="feeDateFrom">दिनांक से (From)</label>
+            <input type="date" id="feeDateFrom" />
+          </div>
+          <div class="fg">
+            <label for="feeDateTo">दिनांक तक (To)</label>
+            <input type="date" id="feeDateTo" />
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-soft btn-sm" id="feePresetToday">आज</button>
+            <button type="button" class="btn btn-soft btn-sm" id="feePresetMonth">इस माह</button>
+            <button type="button" class="btn btn-outline btn-sm" id="feePresetAll">सभी रीसेट</button>
+            <button type="button" class="btn btn-soft btn-sm" id="feeSortToggleBtn">दिनांक: नवीनतम ↓</button>
+          </div>
+          <div style="margin-left:auto;font-size:12.5px;font-weight:800;color:#0f172a;" id="feeFilteredSummary"></div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>रसीद नं.</th>
+                <th>दिनांक</th>
+                <th>विद्यार्थी</th>
+                <th>कक्षा</th>
+                <th>जमा राशि</th>
+                <th>माध्यम / UTR</th>
+                <th>विवरण / प्राप्तकर्ता</th>
+                <th>कार्य (PDF / शेयर / डिलीट)</th>
+              </tr>
+              <tr class="col-filter-row">
+                <th><input type="text" class="col-filter-input" id="fColReceipt" placeholder="रसीद नं..." /></th>
+                <th><input type="text" class="col-filter-input" id="fColDate" placeholder="DD/MM/YYYY" /></th>
+                <th><input type="text" class="col-filter-input" id="fColStudent" placeholder="नाम / SR..." /></th>
+                <th><select class="col-filter-select" id="fColClass"><option value="">सभी कक्षा</option></select></th>
+                <th><input type="number" class="col-filter-input" id="fColMinAmt" placeholder="न्यूनतम ₹" /></th>
+                <th>
+                  <select class="col-filter-select" id="fColMode">
+                    <option value="">सभी माध्यम</option>
+                    <option value="CASH">नकद (CASH)</option>
+                    <option value="UPI">UPI</option>
+                    <option value="BANK_TRANSFER">बैंक ट्रांसफर</option>
+                    <option value="CHEQUE">चेक</option>
+                  </select>
+                </th>
+                <th><input type="text" class="col-filter-input" id="fColRemarks" placeholder="विवरण..." /></th>
+                <th><button type="button" class="btn btn-outline btn-xs" id="clearFeeColFiltersBtn" style="width:100%;">फ़िल्टर साफ़</button></th>
+              </tr>
+            </thead>
+            <tbody id="feeReceiptsBody">
+              <tr><td colspan="8" class="loader-wrap">फीस रसीदें लोड हो रही हैं...</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
-      <div id="duesMount" class="loader-wrap">बकाया सूची लोड हो रही है...</div>
-    </section>
 
-    <section class="card">
-      <div class="card-title">
-        <span>💼 अध्यापक वेतन भुगतान (Salary Payments)</span>
+      <!-- TAB 2: STUDENT FEES ACCOUNT HUB (Android MoneyScreen StudentFeesManagementHub Parity) -->
+      <div id="tab-studentFees" style="display:none;">
+        <div class="toolbar">
+          <input type="search" id="stuFeeSearch" placeholder="विद्यार्थी का नाम, पिता, रोल नं. या SR नं. खोजें..." />
+          <select id="stuFeeClassFilter"><option value="">सभी कक्षाएं</option></select>
+          <select id="stuFeeStatusFilter">
+            <option value="ALL">सभी स्थिति</option>
+            <option value="PENDING">बकाया फीस (Pending)</option>
+            <option value="PAID">पूर्ण जमा (Paid)</option>
+            <option value="RTE">RTE नि:शुल्क</option>
+          </select>
+        </div>
+        <div id="studentFeesHubMount" class="money-subcard-grid"></div>
       </div>
-      <div id="salaryMount" class="loader-wrap">वेतन रिकॉर्ड लोड हो रहे हैं...</div>
-    </section>
 
-    <div id="appOnlyMount"></div>
+      <!-- TAB 3: ALL SALARY SLIPS WITH DATE + COLUMN HEADER FILTERS -->
+      <div id="tab-salarySlips" style="display:none;">
+        <div class="money-date-bar">
+          <div class="fg">
+            <label for="salDateFrom">दिनांक से (From)</label>
+            <input type="date" id="salDateFrom" />
+          </div>
+          <div class="fg">
+            <label for="salDateTo">दिनांक तक (To)</label>
+            <input type="date" id="salDateTo" />
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-soft btn-sm" id="salPresetToday">आज</button>
+            <button type="button" class="btn btn-soft btn-sm" id="salPresetMonth">इस माह</button>
+            <button type="button" class="btn btn-outline btn-sm" id="salPresetAll">सभी रीसेट</button>
+            <button type="button" class="btn btn-soft btn-sm" id="salSortToggleBtn">दिनांक: नवीनतम ↓</button>
+          </div>
+          <div style="margin-left:auto;font-size:12.5px;font-weight:800;color:#0f172a;" id="salFilteredSummary"></div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>स्लिप नं.</th>
+                <th>दिनांक</th>
+                <th>अध्यापक / स्टाफ</th>
+                <th>माह (Month)</th>
+                <th>शुद्ध भुगतान</th>
+                <th>माध्यम / UTR</th>
+                <th>बोनस / कटौती / टिप्पणी</th>
+                <th>कार्य (PDF / शेयर / डिलीट)</th>
+              </tr>
+              <tr class="col-filter-row">
+                <th><input type="text" class="col-filter-input" id="sColSlip" placeholder="स्लिप नं..." /></th>
+                <th><input type="text" class="col-filter-input" id="sColDate" placeholder="DD/MM/YYYY" /></th>
+                <th><select class="col-filter-select" id="sColTeacher"><option value="">सभी अध्यापक</option></select></th>
+                <th><input type="text" class="col-filter-input" id="sColMonth" placeholder="माह (e.g. Aug)..." /></th>
+                <th><input type="number" class="col-filter-input" id="sColMinAmt" placeholder="न्यूनतम ₹" /></th>
+                <th>
+                  <select class="col-filter-select" id="sColMode">
+                    <option value="">सभी माध्यम</option>
+                    <option value="BANK_TRANSFER">बैंक ट्रांसफर</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CASH">नकद (CASH)</option>
+                  </select>
+                </th>
+                <th><input type="text" class="col-filter-input" id="sColRemarks" placeholder="टिप्पणी..." /></th>
+                <th><button type="button" class="btn btn-outline btn-xs" id="clearSalColFiltersBtn" style="width:100%;">फ़िल्टर साफ़</button></th>
+              </tr>
+            </thead>
+            <tbody id="salarySlipsBody">
+              <tr><td colspan="8" class="loader-wrap">सैलरी स्लिप्स लोड हो रही हैं...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB 4: STAFF SALARY ACCOUNT HUB (Android MoneyScreen TeacherSalariesManagementHub Parity) -->
+      <div id="tab-staffSalary" style="display:none;">
+        <div class="toolbar">
+          <input type="search" id="staffSalSearch" placeholder="अध्यापक का नाम, कोड या विषय खोजें..." />
+          <select id="staffSalStatusFilter">
+            <option value="ALL">सभी अध्यापक</option>
+            <option value="PENDING">बकाया सैलरी (Pending)</option>
+            <option value="PAID">चुकता / Advance</option>
+          </select>
+        </div>
+        <div id="staffSalaryHubMount" class="money-subcard-grid"></div>
+      </div>
+
+      <!-- TAB 5: RECYCLE BIN (Deleted Fee Receipts & Salary Slips with Restore) -->
+      <div id="tab-recycleBin" style="display:none;">
+        <div class="alert-box alert-info" style="font-size:12.5px;margin-bottom:12px;">
+          🗑️ हटाई गई फीस रसीदें व सैलरी स्लिप्स यहाँ <strong>30 दिनों</strong> तक सुरक्षित रहती हैं। आप इन्हें कभी भी <strong>♻️ रिस्टोर</strong> करके पुनः खाते में वापस ला सकते हैं (Android App व Web दोनों में सिंक रहता है)।
+        </div>
+        <div class="toolbar">
+          <select id="rbTypeFilter">
+            <option value="ALL">सभी (फीस रसीदें + सैलरी स्लिप्स)</option>
+            <option value="FEE_PAYMENT">केवल फीस रसीदें</option>
+            <option value="SALARY_PAYMENT">केवल सैलरी स्लिप्स</option>
+          </select>
+          <input type="search" id="rbSearchInput" placeholder="रसीद/स्लिप नं. या नाम खोजें..." />
+        </div>
+        <div id="recycleBinMount" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+    </section>
   </main>
+
+  <!-- MODAL 1: ISSUE FEE RECEIPT (Exact Android CollectStudentFeeDialog Parity) -->
+  <div class="modal-overlay" id="feeReceiptModal">
+    <div class="modal-box" style="max-width:600px;">
+      <div class="modal-header">
+        <h3 id="feeModalTitle">🧾 नई फीस रसीद जारी करें (Collect Fee)</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeFeeModalBtn">✕</button>
+      </div>
+      <form id="feeReceiptForm" class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="feeModalClassSel">कक्षा चुनें</label>
+            <select id="feeModalClassSel"><option value="">सभी कक्षाएं</option></select>
+          </div>
+          <div class="form-group">
+            <label for="feeModalStudentSel">विद्यार्थी चुनें *</label>
+            <select id="feeModalStudentSel" required></select>
+          </div>
+        </div>
+
+        <div id="feeStudentSummaryBox" class="money-subpanel" style="font-size:12.5px;"></div>
+
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:#fef9c3;border:1px solid #fde047;cursor:pointer;">
+          <div>
+            <div style="font-weight:800;font-size:12.5px;color:#854d0e;">अग्रिम फीस (Advance Fee) विकल्प</div>
+            <div style="font-size:11px;color:#713f12;">बकाया से अधिक या भविष्य की फीस जमा करने हेतु चालू करें</div>
+          </div>
+          <input type="checkbox" id="feeAdvanceToggle" style="width:20px;height:20px;" />
+        </label>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="feePayDateInput">भुगतान दिनांक (Payment Date) *</label>
+            <input type="date" id="feePayDateInput" required />
+          </div>
+          <div class="form-group">
+            <label for="feeAmountInput" id="feeAmountLabel">जमा राशि (₹) *</label>
+            <input type="number" id="feeAmountInput" min="1" step="1" required placeholder="राशि दर्ज करें" />
+          </div>
+        </div>
+
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:800;margin-bottom:5px;">भुगतान का माध्यम (Payment Mode) *</label>
+          <div class="money-mode-chips" id="feeModeChips">
+            <button type="button" class="money-mode-chip" data-mode="CASH">💵 नकद (Cash)</button>
+            <button type="button" class="money-mode-chip" data-mode="UPI">📱 UPI ऑनलाइन</button>
+            <button type="button" class="money-mode-chip" data-mode="BANK_TRANSFER">🏦 बैंक ट्रांसफर</button>
+          </div>
+        </div>
+
+        <div id="feeUpiExtraBox" class="money-subpanel" style="display:none;background:#faf5ff;border-color:#d8b4fe;">
+          <div style="font-weight:800;font-size:12px;color:#581c87;">UPI माध्यम चुनें:</div>
+          <div class="money-mode-chips" id="feeUpiProviderChips">
+            <button type="button" class="money-mode-chip active" data-upi="PhonePe">PhonePe</button>
+            <button type="button" class="money-mode-chip" data-upi="PayTM">PayTM</button>
+            <button type="button" class="money-mode-chip" data-upi="BharatPay">BharatPay</button>
+            <button type="button" class="money-mode-chip" data-upi="Other">Other</button>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="feeTxnIdInput">UPI Transaction ID / UTR No. *</label>
+              <input type="text" id="feeTxnIdInput" placeholder="UTR / Ref Number" />
+            </div>
+            <div class="form-group">
+              <label for="feeTxnDateTimeInput">Transaction Date & Time</label>
+              <input type="text" id="feeTxnDateTimeInput" placeholder="DD/MM/YYYY HH:mm" />
+            </div>
+          </div>
+        </div>
+
+        <div id="feeBankExtraBox" class="money-subpanel" style="display:none;background:#eff6ff;border-color:#93c5fd;">
+          <div style="font-weight:800;font-size:12px;color:#1e3a8a;">बैंक ट्रांसफर विवरण:</div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="feeBankTxnIdInput">Transaction ID / UTR / Cheque No. *</label>
+              <input type="text" id="feeBankTxnIdInput" placeholder="UTR / Cheque Number" />
+            </div>
+            <div class="form-group">
+              <label for="feeBankDateTimeInput">Transaction Date & Time</label>
+              <input type="text" id="feeBankDateTimeInput" placeholder="DD/MM/YYYY HH:mm" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="feeRemarksInput">विवरण / Remarks (e.g. 1st Installment)</label>
+          <input type="text" id="feeRemarksInput" placeholder="ऐच्छिक टिप्पणी..." />
+        </div>
+
+        <div id="feeModalError" class="alert-box alert-danger" style="display:none;font-size:12.5px;"></div>
+
+        <div class="modal-footer" style="padding:10px 0 0 0;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="cancelFeeModalBtn">रद्द करें</button>
+          <button type="button" class="btn btn-soft btn-sm" id="saveFeeOnlyBtn">✓ केवल सेव करें</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="saveFeeAndPdfBtn">🧾 सेव व PDF रसीद जारी करें</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: ISSUE SALARY SLIP (Exact Android IssueSalaryDialog Parity) -->
+  <div class="modal-overlay" id="salarySlipModal">
+    <div class="modal-box" style="max-width:620px;">
+      <div class="modal-header">
+        <h3 id="salModalTitle">💼 नई सैलरी स्लिप जारी करें (Salary Voucher)</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeSalModalBtn">✕</button>
+      </div>
+      <form id="salarySlipForm" class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="salModalTeacherSel">अध्यापक / कर्मचारी चुनें *</label>
+            <select id="salModalTeacherSel" required></select>
+          </div>
+          <div class="form-group">
+            <label for="salPayDateInput">भुगतान दिनांक (Payment Date) *</label>
+            <input type="date" id="salPayDateInput" required />
+          </div>
+        </div>
+
+        <div id="salTeacherSummaryBox" class="money-subpanel" style="font-size:12.5px;"></div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="salMonthYearInput">माह व वर्ष (e.g. August 2026) *</label>
+            <input type="text" id="salMonthYearInput" required placeholder="August 2026" />
+          </div>
+          <div class="form-group">
+            <label for="salAmountInput">भुगतान राशि (Payment Amount ₹) *</label>
+            <input type="number" id="salAmountInput" min="1" step="1" required placeholder="राशि दर्ज करें" />
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="salBonusInput">बोनस (₹)</label>
+            <input type="number" id="salBonusInput" min="0" step="1" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="salAllowanceInput">अतिरिक्त भत्ता (₹)</label>
+            <input type="number" id="salAllowanceInput" min="0" step="1" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="salDeductionInput">सामान्य कटौती (₹)</label>
+            <input type="number" id="salDeductionInput" min="0" step="1" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="salLeaveCutInput">अवकाश कटौती (₹)</label>
+            <input type="number" id="salLeaveCutInput" min="0" step="1" value="0" />
+          </div>
+          <div class="form-group">
+            <label for="salLoanCutInput">लोन कटौती (₹)</label>
+            <input type="number" id="salLoanCutInput" min="0" step="1" value="0" />
+          </div>
+        </div>
+
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:800;margin-bottom:5px;">भुगतान का माध्यम (Payment Mode) *</label>
+          <div class="money-mode-chips" id="salModeChips">
+            <button type="button" class="money-mode-chip" data-mode="BANK_TRANSFER">🏦 बैंक ट्रांसफर</button>
+            <button type="button" class="money-mode-chip" data-mode="UPI">📱 UPI ऑनलाइन</button>
+            <button type="button" class="money-mode-chip" data-mode="CASH">💵 नकद (Cash)</button>
+          </div>
+        </div>
+
+        <div id="salUpiExtraBox" class="money-subpanel" style="display:none;background:#faf5ff;border-color:#d8b4fe;">
+          <div style="font-weight:800;font-size:12px;color:#581c87;">UPI माध्यम चुनें:</div>
+          <div class="money-mode-chips" id="salUpiProviderChips">
+            <button type="button" class="money-mode-chip active" data-upi="PhonePe">PhonePe</button>
+            <button type="button" class="money-mode-chip" data-upi="PayTM">PayTM</button>
+            <button type="button" class="money-mode-chip" data-upi="BharatPay">BharatPay</button>
+            <button type="button" class="money-mode-chip" data-upi="Other">Other</button>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="salTxnIdInput">UPI Transaction ID / UTR No. *</label>
+              <input type="text" id="salTxnIdInput" placeholder="UTR / Ref Number" />
+            </div>
+            <div class="form-group">
+              <label for="salTxnDateTimeInput">Transaction Date & Time</label>
+              <input type="text" id="salTxnDateTimeInput" placeholder="DD/MM/YYYY HH:mm" />
+            </div>
+          </div>
+        </div>
+
+        <div id="salBankExtraBox" class="money-subpanel" style="display:none;background:#eff6ff;border-color:#93c5fd;">
+          <div style="font-weight:800;font-size:12px;color:#1e3a8a;">बैंक ट्रांसफर विवरण:</div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="salBankTxnIdInput">Transaction ID / UTR / Cheque No. *</label>
+              <input type="text" id="salBankTxnIdInput" placeholder="UTR / Cheque Number" />
+            </div>
+            <div class="form-group">
+              <label for="salBankDateTimeInput">Transaction Date & Time</label>
+              <input type="text" id="salBankDateTimeInput" placeholder="DD/MM/YYYY HH:mm" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="salRemarksInput">विवरण / Remarks</label>
+          <input type="text" id="salRemarksInput" placeholder="ऐच्छिक टिप्पणी..." />
+        </div>
+
+        <div id="salNetPreviewBox" class="alert-box alert-success" style="font-size:12.5px;font-weight:700;"></div>
+        <div id="salModalError" class="alert-box alert-danger" style="display:none;font-size:12.5px;"></div>
+
+        <div class="modal-footer" style="padding:10px 0 0 0;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="cancelSalModalBtn">रद्द करें</button>
+          <button type="button" class="btn btn-soft btn-sm" id="saveSalOnlyBtn">✓ केवल सेव करें</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="saveSalAndPdfBtn">💼 सेव व PDF स्लिप जारी करें</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: STUDENT RECEIPTS / TEACHER SLIPS QUICK HISTORY MODAL -->
+  <div class="modal-overlay" id="entityHistoryModal">
+    <div class="modal-box" style="max-width:660px;">
+      <div class="modal-header">
+        <h3 id="entityHistoryTitle">रसीद / स्लिप इतिहास</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeEntityHistoryBtn">✕</button>
+      </div>
+      <div class="modal-body" id="entityHistoryBody" style="display:flex;flex-direction:column;gap:10px;"></div>
+    </div>
+  </div>
 
   <script type="module">
     import {
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
-      renderAppOnlyNoticeBox,
+      saveSchoolEntityItem,
+      allocateNextEntityId,
+      sendTeacherLiveNotification,
+      sendParentLiveNotification,
+      fetchRecycleBinItems,
+      moveFeePaymentToRecycleBinWeb,
+      moveSalaryPaymentToRecycleBinWeb,
+      restoreRecycleBinItemWeb,
+      permanentlyDeleteRecycleBinItemWeb,
+      openFeeReceiptPdfWeb,
+      shareFeeReceiptSummaryWeb,
+      openSalarySlipPdfWeb,
+      shareSalarySlipSummaryWeb,
+      formatPaymentModeHi,
+      logWebActivity,
+      showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
 
     const session = await requireWebAuth(["STANDARD_USER"]);
     if (session) {
-      renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "नई फीस रसीद काटना, थर्मल/A4 रसीद PDF प्रिंट, बकाया रिमाइंडर SMS व मासिक सैलरी शीट जनरेशन केवल Android App में उपलब्ध है।"
-      ]);
+      let state = {
+        fees: [],
+        feeStructures: [],
+        salaries: [],
+        students: [],
+        classes: [],
+        teachers: [],
+        busRoutes: [],
+        exams: [],
+        attendance: [],
+        holidays: [],
+        recycleBin: []
+      };
+      let feeSortDesc = true;
+      let salSortDesc = true;
+      let feeSelectedMode = "";
+      let feeSelectedUpi = "PhonePe";
+      let salSelectedMode = "";
+      let salSelectedUpi = "PhonePe";
 
-      let feesList = [];
-      let salariesList = [];
-      let studentMap = new Map();
-      let classMap = new Map();
-      let teacherMap = new Map();
+      const MONTHS_EN = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+      ];
 
-      const renderFees = () => {
-        const q = document.getElementById("feeSearch").value.trim().toLowerCase();
-        const mode = document.getElementById("modeFilter").value;
+      const todayLocalIso = () => {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
+      const isoToDmy = (iso) => {
+        const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "");
+      };
+      const parseAnyDateMs = (str) => {
+        const s = String(str || "").trim();
+        if (!s) return 0;
+        let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+        m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+        if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+        const t = Date.parse(s);
+        return Number.isFinite(t) ? t : 0;
+      };
+      const dateToIsoKey = (str) => {
+        const ms = parseAnyDateMs(str);
+        if (!ms) return "";
+        const d = new Date(ms);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
+      const nowDmyTime = () => {
+        const d = new Date();
+        return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      };
+      const norm10 = (v) => {
+        const d = String(v || "").replace(/\D/g, "");
+        return d.length >= 10 ? d.slice(-10) : d;
+      };
+      const formatInr = (n) => `₹${Math.round(Number(n || 0)).toLocaleString("en-IN")}`;
+      const cleanMonthName = (m) => String(m || "").replace(/\s*\(Advance\)\s*/i, "").trim();
 
-        const filtered = feesList
+      const getClassMap = () => new Map(state.classes.map((c) => [Number(c.id), c]));
+      const getStudentMap = () => new Map(state.students.map((s) => [Number(s.id), s]));
+      const getTeacherMap = () => new Map(state.teachers.map((t) => [Number(t.id), t]));
+      const getBusMap = () => new Map(state.busRoutes.map((b) => [Number(b.id), b]));
+
+      // Exact Android MoneyScreen.kt student fee calculation
+      const computeStudentFeeSummary = (student) => {
+        const cls = getClassMap().get(Number(student.classId));
+        const stuFees = state.fees.filter((f) => Number(f.studentId) === Number(student.id));
+        const clsStructs = state.feeStructures.filter((fs) => Number(fs.classId) === Number(student.classId));
+        const busRoute = student.isBusUser && student.busRouteId ? getBusMap().get(Number(student.busRouteId)) : null;
+        const busAnnualFee = (student.isRte || !student.isBusUser || !busRoute) ? 0 : Number(busRoute.monthlyFare || 0) * 10;
+        const baseClassFee = student.isRte
+          ? 0
+          : (clsStructs.length > 0
+              ? clsStructs.reduce((s, x) => s + Number(x.amount || 0), 0)
+              : (Number(cls?.classFee || 0) > 0 ? Number(cls.classFee) : 22000));
+        const clsExams = state.exams.filter((e) => Number(e.classId) === Number(student.classId));
+        const totalExamFee = student.isRte ? 0 : clsExams.reduce((s, e) => s + Number(e.examFee || 0), 0);
+        const previousDues = Number(student.previousDues ?? student.previousYearDues ?? 0);
+        const totalSessionFee = student.isRte ? 0 : (baseClassFee + busAnnualFee + totalExamFee + previousDues);
+        const totalPaid = stuFees.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
+        const currentDue = student.isRte ? 0 : Math.max(0, totalSessionFee - totalPaid);
+        const isFullyPaid = !student.isRte && totalSessionFee > 0 && totalPaid >= totalSessionFee;
+        return {
+          cls,
+          busRoute,
+          baseClassFee,
+          busAnnualFee,
+          totalExamFee,
+          previousDues,
+          totalSessionFee,
+          totalPaid,
+          currentDue,
+          isFullyPaid,
+          payments: stuFees
+        };
+      };
+
+      const computeReceiptBreakdown = (payment) => {
+        const stu = getStudentMap().get(Number(payment.studentId));
+        if (!stu) return null;
+        const sum = computeStudentFeeSummary(stu);
+        const chrono = [...sum.payments].sort((a, b) => {
+          const da = parseAnyDateMs(a.paymentDate);
+          const db = parseAnyDateMs(b.paymentDate);
+          if (da !== db) return da - db;
+          return Number(a.id || 0) - Number(b.id || 0);
+        });
+        const idx = chrono.findIndex((p) => Number(p.id) === Number(payment.id) && String(p.receiptNo || "") === String(payment.receiptNo || ""));
+        const priorPaidBeforeThis = idx > 0
+          ? chrono.slice(0, idx).reduce((s, p) => s + Number(p.amountPaid ?? p.amount ?? 0), 0)
+          : 0;
+        const amt = Number(payment.amountPaid ?? payment.amount ?? 0);
+        const effTotal = sum.totalSessionFee > 0 ? sum.totalSessionFee : sum.totalPaid;
+        const dueBeforeThis = Math.max(0, effTotal - priorPaidBeforeThis);
+        const balanceAfterThis = Math.max(0, effTotal - (priorPaidBeforeThis + amt));
+        return {
+          baseClassFee: sum.baseClassFee,
+          busAnnualFee: sum.busAnnualFee,
+          busRouteName: sum.busRoute?.routeName || "",
+          totalExamFee: sum.totalExamFee,
+          previousDues: sum.previousDues,
+          totalSessionFee: effTotal,
+          priorPaidBeforeThis,
+          dueBeforeThis,
+          balanceAfterThis
+        };
+      };
+
+      // Teacher Salary Summary matching Android TeacherSalaryCalculator
+      const computeTeacherSalarySummary = (teacher, upToMs = Date.now()) => {
+        const tid = Number(teacher.id);
+        const baseSalary = Number(teacher.baseSalary || 0);
+        const dailyRate = baseSalary / 30;
+        const tPayments = state.salaries.filter((s) => Number(s.teacherId) === tid);
+        const tAtts = state.attendance.filter((a) => String(a.targetType || "").toUpperCase() === "TEACHER" && Number(a.targetId) === tid);
+
+        let presentDays = 0;
+        tAtts.forEach((a) => {
+          const dMs = parseAnyDateMs(a.date);
+          if (dMs > upToMs) return;
+          const m1 = String(a.meeting1Status || a.status || "").toUpperCase();
+          const m2 = String(a.meeting2Status || m1).toUpperCase();
+          if (m1 === "PRESENT" || m1 === "P") presentDays += 0.5;
+          if (m2 === "PRESENT" || m2 === "P") presentDays += 0.5;
+        });
+
+        const totalAccruedSalary = Math.round(presentDays * dailyRate);
+        const totalBonus = tPayments.reduce((s, p) => s + Number(p.bonus || 0) + Number(p.extraAllowance || 0) + Number(p.increment || 0), 0);
+        const totalDeductions = tPayments.reduce((s, p) => s + Number(p.deduction || 0) + Number(p.leaveDeduction || 0) + Number(p.loanDeduction || 0), 0);
+        const totalPaid = tPayments.reduce((s, p) => s + Number(p.netPaid ?? p.amountPaid ?? p.amount ?? 0), 0);
+        const previousDues = Number(teacher.previousDues || 0);
+        const balanceSalary = Math.max(0, totalAccruedSalary + previousDues + totalBonus - totalDeductions - totalPaid);
+        return {
+          baseSalary,
+          dailyRate,
+          presentDays,
+          totalAccruedSalary,
+          totalBonus,
+          totalDeductions,
+          totalPaid,
+          previousDues,
+          balanceSalary,
+          payments: tPayments,
+          attendances: tAtts
+        };
+      };
+
+      const estimateMonthLeaveCut = (teacher, monthYearStr) => {
+        const clean = cleanMonthName(monthYearStr).toLowerCase();
+        const dailyRate = Number(teacher.baseSalary || 0) / 30;
+        if (!clean || dailyRate <= 0) return 0;
+        const tid = Number(teacher.id);
+        let absentOrLeaveDays = 0;
+        state.attendance
+          .filter((a) => String(a.targetType || "").toUpperCase() === "TEACHER" && Number(a.targetId) === tid)
+          .forEach((a) => {
+            const ms = parseAnyDateMs(a.date);
+            if (!ms) return;
+            const d = new Date(ms);
+            const my = `${MONTHS_EN[d.getMonth()]} ${d.getFullYear()}`.toLowerCase();
+            if (my !== clean) return;
+            const m1 = String(a.meeting1Status || a.status || "").toUpperCase();
+            const m2 = String(a.meeting2Status || m1).toUpperCase();
+            if (["ABSENT", "A", "LEAVE", "CL", "L"].includes(m1)) absentOrLeaveDays += 0.5;
+            if (["ABSENT", "A", "LEAVE", "CL", "L"].includes(m2)) absentOrLeaveDays += 0.5;
+          });
+        return Math.round(absentOrLeaveDays * dailyRate);
+      };
+
+      // =====================================================================
+      // KPIs & Select Populators
+      // =====================================================================
+      const updateKpisAndDropdowns = () => {
+        const totalFees = state.fees.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
+        let totalDueAll = 0;
+        let dueStudentsCount = 0;
+        state.students.forEach((stu) => {
+          const sum = computeStudentFeeSummary(stu);
+          if (sum.currentDue > 0) {
+            totalDueAll += sum.currentDue;
+            dueStudentsCount++;
+          }
+        });
+        const totalSalary = state.salaries.reduce((s, x) => s + Number(x.netPaid ?? x.amountPaid ?? x.amount ?? 0), 0);
+        const rbMoneyItems = state.recycleBin.filter((r) => ["FEE_PAYMENT", "SALARY_PAYMENT"].includes(r.itemType));
+
+        document.getElementById("kpiFeeCollected").textContent = formatInr(totalFees);
+        document.getElementById("kpiFeeCount").textContent = `${state.fees.length} रसीदें`;
+        document.getElementById("kpiPrevDues").textContent = formatInr(totalDueAll);
+        document.getElementById("kpiDueStudents").textContent = `${dueStudentsCount} विद्यार्थियों पर बकाया`;
+        document.getElementById("kpiSalaryTotal").textContent = formatInr(totalSalary);
+        document.getElementById("kpiSalaryCount").textContent = `${state.salaries.length} स्लिप्स`;
+        document.getElementById("kpiRecycleCount").textContent = String(rbMoneyItems.length);
+
+        const rbBadge = document.getElementById("rbTabBadge");
+        if (rbMoneyItems.length > 0) {
+          rbBadge.style.display = "inline-block";
+          rbBadge.textContent = String(rbMoneyItems.length);
+        } else {
+          rbBadge.style.display = "none";
+        }
+
+        // Populate class dropdowns preserving selections
+        const classOpts = `<option value="">सभी कक्षाएं</option>` +
+          state.classes.map((c) => `<option value="${c.id}">${escapeHtml(c.className || c.name || `Class ${c.id}`)}</option>`).join("");
+        ["fColClass", "stuFeeClassFilter", "feeModalClassSel"].forEach((id) => {
+          const el = document.getElementById(id);
+          const prev = el.value;
+          el.innerHTML = classOpts;
+          if (prev) el.value = prev;
+        });
+
+        const teacherOpts = `<option value="">सभी अध्यापक</option>` +
+          state.teachers.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || t.name || `Teacher #${t.id}`)}</option>`).join("");
+        const sColT = document.getElementById("sColTeacher");
+        const prevT = sColT.value;
+        sColT.innerHTML = teacherOpts;
+        if (prevT) sColT.value = prevT;
+      };
+
+      // =====================================================================
+      // TAB 1: FEE RECEIPTS TABLE (Date Filter + Per-Column Header Filters)
+      // =====================================================================
+      const renderFeeReceiptsTable = () => {
+        const stuMap = getStudentMap();
+        const clsMap = getClassMap();
+        const fromIso = document.getElementById("feeDateFrom").value || "";
+        const toIso = document.getElementById("feeDateTo").value || "";
+        const qReceipt = (document.getElementById("fColReceipt").value || "").trim().toLowerCase();
+        const qDate = (document.getElementById("fColDate").value || "").trim().toLowerCase();
+        const qStudent = (document.getElementById("fColStudent").value || "").trim().toLowerCase();
+        const qClass = document.getElementById("fColClass").value || "";
+        const qMinAmt = Number(document.getElementById("fColMinAmt").value || 0);
+        const qMode = (document.getElementById("fColMode").value || "").toUpperCase();
+        const qRemarks = (document.getElementById("fColRemarks").value || "").trim().toLowerCase();
+
+        const filtered = state.fees
           .filter((f) => {
-            const pm = String(f.paymentMode || "CASH").toUpperCase();
-            if (mode === "CASH" && pm !== "CASH") return false;
-            if (mode === "UPI" && !pm.includes("UPI")) return false;
-            if (mode === "BANK" && (pm === "CASH" || pm.includes("UPI"))) return false;
-            if (!q) return true;
-            const stu = studentMap.get(Number(f.studentId));
-            const hay = `${stu?.fullName || ""} ${f.receiptNo || ""} ${f.paymentDate || ""} ${pm} ${f.collectedBy || ""}`.toLowerCase();
-            return hay.includes(q);
-          })
-          .sort((a, b) => Number(b.updatedAt || b.id || 0) - Number(a.updatedAt || a.id || 0));
+            const iso = dateToIsoKey(f.paymentDate);
+            if (fromIso && (!iso || iso < fromIso)) return false;
+            if (toIso && (!iso || iso > toIso)) return false;
 
-        const mount = document.getElementById("feeReceiptsMount");
+            const recNo = String(f.receiptNo || f.receiptNumber || f.id || "").toLowerCase();
+            if (qReceipt && !recNo.includes(qReceipt)) return false;
+
+            const dStr = String(f.paymentDate || "").toLowerCase();
+            if (qDate && !dStr.includes(qDate) && !iso.includes(qDate)) return false;
+
+            const stu = stuMap.get(Number(f.studentId));
+            const stuText = `${stu?.fullName || stu?.name || ""} ${stu?.admissionNo || ""} ${stu?.rollNo || ""} ${stu?.fatherName || ""}`.toLowerCase();
+            if (qStudent && !stuText.includes(qStudent)) return false;
+
+            const cid = String(stu?.classId || f.classId || "");
+            if (qClass && cid !== qClass) return false;
+
+            const amt = Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0);
+            if (qMinAmt > 0 && amt < qMinAmt) return false;
+
+            const mode = String(f.paymentMode || "CASH").toUpperCase();
+            if (qMode && mode !== qMode) return false;
+
+            const remText = `${f.remarks || ""} ${f.collectedBy || ""} ${f.transactionId || ""}`.toLowerCase();
+            if (qRemarks && !remText.includes(qRemarks)) return false;
+
+            return true;
+          })
+          .sort((a, b) => {
+            const diff = parseAnyDateMs(b.paymentDate) - parseAnyDateMs(a.paymentDate);
+            if (diff !== 0) return feeSortDesc ? diff : -diff;
+            const idDiff = Number(b.id || 0) - Number(a.id || 0);
+            return feeSortDesc ? idDiff : -idDiff;
+          });
+
+        const sumAmt = filtered.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
+        document.getElementById("feeFilteredSummary").textContent =
+          `फ़िल्टर परिणाम: ${filtered.length} रसीदें • कुल ${formatInr(sumAmt)}`;
+
+        const tbody = document.getElementById("feeReceiptsBody");
         if (filtered.length === 0) {
-          mount.innerHTML = `<div class="empty-state">कोई फीस रसीद नहीं मिली।</div>`;
+          tbody.innerHTML = `<tr><td colspan="8" class="empty-state">चुने गए दिनांक या फ़िल्टर के अनुसार कोई फीस रसीद नहीं मिली।</td></tr>`;
           return;
         }
-        mount.innerHTML = `
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>रसीद नं.</th><th>दिनांक</th><th>विद्यार्थी</th><th>कक्षा</th><th>राशि</th><th>माध्यम</th></tr>
-              </thead>
-              <tbody>
-                ${filtered.slice(0, 80).map((f) => {
-                  const stu = studentMap.get(Number(f.studentId));
-                  const clsName = classMap.get(Number(f.classId || stu?.classId)) || "-";
-                  return `
-                    <tr>
-                      <td><strong>${escapeHtml(f.receiptNo || `#${f.id}`)}</strong></td>
-                      <td>${escapeHtml(f.paymentDate || "-")}</td>
-                      <td>${escapeHtml(stu?.fullName || `Student #${f.studentId}`)}</td>
-                      <td>${escapeHtml(clsName)}</td>
-                      <td><strong>₹${Number(f.amountPaid ?? f.amount ?? 0).toLocaleString("en-IN")}</strong></td>
-                      <td><span class="badge badge-primary">${escapeHtml(f.paymentMode || "CASH")}</span></td>
-                    </tr>
-                  `;
-                }).join("")}
-              </tbody>
-            </table>
+
+        tbody.innerHTML = filtered.slice(0, 300).map((f) => {
+          const stu = stuMap.get(Number(f.studentId));
+          const cls = clsMap.get(Number(stu?.classId || f.classId));
+          const amt = Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0);
+          const modeLabel = formatPaymentModeHi(f.paymentMode, f.upiProvider);
+          return `
+            <tr>
+              <td><strong style="color:#1d4ed8;">#${escapeHtml(f.receiptNo || f.receiptNumber || f.id || "-")}</strong></td>
+              <td style="white-space:nowrap;">${escapeHtml(f.paymentDate || "-")}</td>
+              <td>
+                <div style="font-weight:700;">${escapeHtml(stu?.fullName || stu?.name || `Student #${f.studentId}`)}</div>
+                <div style="font-size:11px;color:var(--text-muted);">SR: ${escapeHtml(stu?.admissionNo || "-")} • पिता: ${escapeHtml(stu?.fatherName || "-")}</div>
+              </td>
+              <td><span class="badge badge-primary">${escapeHtml(cls?.className || cls?.name || "-")}</span></td>
+              <td><strong style="color:#15803d;">${formatInr(amt)}</strong></td>
+              <td>
+                <span class="badge badge-warn">${escapeHtml(modeLabel)}</span>
+                ${f.transactionId ? `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">UTR: ${escapeHtml(f.transactionId)}</div>` : ""}
+              </td>
+              <td>
+                <div style="font-size:12px;">${escapeHtml(f.remarks || "-")}</div>
+                <div style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(f.collectedBy || "Accounts")}</div>
+              </td>
+              <td>
+                <div class="row-actions-cell">
+                  <button type="button" class="btn btn-soft btn-xs" data-fee-pdf="${escapeHtml(f.id)}" title="PDF रसीद">🖨️ PDF</button>
+                  <button type="button" class="btn btn-accent btn-xs" data-fee-share="${escapeHtml(f.id)}" title="शेयर करें">📤 शेयर</button>
+                  <button type="button" class="btn btn-outline btn-xs" style="border-color:#dc2626;color:#dc2626;" data-fee-del="${escapeHtml(f.id)}" title="रीसाइकिल बिन में भेजें">🗑️</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("");
+
+        tbody.querySelectorAll("[data-fee-pdf]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const f = state.fees.find((x) => String(x.id) === String(btn.dataset.feePdf));
+            if (!f) return;
+            const stu = stuMap.get(Number(f.studentId));
+            const cls = clsMap.get(Number(stu?.classId || f.classId));
+            openFeeReceiptPdfWeb({ session, student: stu, schoolClass: cls, payment: f, breakdown: computeReceiptBreakdown(f) });
+          });
+        });
+        tbody.querySelectorAll("[data-fee-share]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const f = state.fees.find((x) => String(x.id) === String(btn.dataset.feeShare));
+            if (!f) return;
+            const stu = stuMap.get(Number(f.studentId));
+            const cls = clsMap.get(Number(stu?.classId || f.classId));
+            shareFeeReceiptSummaryWeb({ session, student: stu, schoolClass: cls, payment: f, breakdown: computeReceiptBreakdown(f) });
+          });
+        });
+        tbody.querySelectorAll("[data-fee-del]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const f = state.fees.find((x) => String(x.id) === String(btn.dataset.feeDel));
+            if (!f) return;
+            const stu = stuMap.get(Number(f.studentId));
+            const ok = confirm(`क्या आप फीस रसीद #${f.receiptNo || f.id} (${formatInr(f.amountPaid)}) को हटाकर रीसाइकिल बिन में भेजना चाहते हैं?`);
+            if (!ok) return;
+            btn.disabled = true;
+            try {
+              await moveFeePaymentToRecycleBinWeb(session, f, stu?.fullName || "");
+              showToast(`फीस रसीद #${f.receiptNo || f.id} रीसाइकिल बिन में सुरक्षित की गई।`);
+              await loadAll(true);
+            } catch (err) {
+              showToast(`त्रुटि: ${err.message}`);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+      };
+
+      // =====================================================================
+      // TAB 2: STUDENT FEES ACCOUNT HUB
+      // =====================================================================
+      const renderStudentFeesHub = () => {
+        const q = (document.getElementById("stuFeeSearch").value || "").trim().toLowerCase();
+        const clsFilter = document.getElementById("stuFeeClassFilter").value || "";
+        const statusFilter = document.getElementById("stuFeeStatusFilter").value || "ALL";
+        const mount = document.getElementById("studentFeesHubMount");
+
+        const list = state.students.filter((stu) => {
+          if (clsFilter && String(stu.classId) !== clsFilter) return false;
+          if (q) {
+            const hay = `${stu.fullName || ""} ${stu.fatherName || ""} ${stu.rollNo || ""} ${stu.admissionNo || ""} ${stu.fatherMobile || ""}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          const sum = computeStudentFeeSummary(stu);
+          if (statusFilter === "PENDING") return !stu.isRte && sum.currentDue > 0;
+          if (statusFilter === "PAID") return sum.isFullyPaid;
+          if (statusFilter === "RTE") return Boolean(stu.isRte);
+          return true;
+        });
+
+        if (list.length === 0) {
+          mount.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">कोई विद्यार्थी रिकॉर्ड नहीं मिला।</div>`;
+          return;
+        }
+
+        mount.innerHTML = list.slice(0, 150).map((stu) => {
+          const sum = computeStudentFeeSummary(stu);
+          const pillHtml = stu.isRte
+            ? `<span class="badge badge-success">RTE नि:शुल्क</span>`
+            : sum.isFullyPaid
+              ? `<span class="badge badge-success">पूर्ण जमा ✓</span>`
+              : `<span class="badge badge-danger">बकाया ${formatInr(sum.currentDue)}</span>`;
+          return `
+            <div class="money-entity-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                <div>
+                  <div style="font-size:15px;font-weight:800;color:#0f172a;">${escapeHtml(stu.fullName || stu.name || "विद्यार्थी")}</div>
+                  <div style="font-size:11.5px;color:var(--text-muted);">
+                    ${escapeHtml(sum.cls?.className || sum.cls?.name || "-")} • SR: ${escapeHtml(stu.admissionNo || "-")} • Roll: ${escapeHtml(stu.rollNo || "-")}
+                  </div>
+                  <div style="font-size:11.5px;color:var(--text-muted);">पिता: ${escapeHtml(stu.fatherName || "-")} • ${escapeHtml(stu.fatherMobile || "-")}</div>
+                </div>
+                ${pillHtml}
+              </div>
+              ${!stu.isRte ? `
+                <div class="money-summary-strip">
+                  <div><div style="color:var(--text-muted);font-size:10.5px;">कुल फीस</div><div style="font-weight:800;">${formatInr(sum.totalSessionFee)}</div></div>
+                  <div><div style="color:var(--text-muted);font-size:10.5px;">जमा</div><div style="font-weight:800;color:#15803d;">${formatInr(sum.totalPaid)}</div></div>
+                  <div><div style="color:var(--text-muted);font-size:10.5px;">बकाया</div><div style="font-weight:800;color:${sum.currentDue > 0 ? "#b91c1c" : "#15803d"};">${formatInr(sum.currentDue)}</div></div>
+                </div>
+              ` : ""}
+              <div style="display:flex;gap:8px;margin-top:auto;">
+                <button type="button" class="btn btn-primary btn-sm" style="flex:1;min-height:40px;" data-collect-stu="${stu.id}">➕ फीस जमा करें</button>
+                <button type="button" class="btn btn-soft btn-sm" style="flex:1;min-height:40px;" data-history-stu="${stu.id}">🧾 रसीदें (${sum.payments.length})</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        mount.querySelectorAll("[data-collect-stu]").forEach((btn) => {
+          btn.addEventListener("click", () => openFeeReceiptModal(Number(btn.dataset.collectStu)));
+        });
+        mount.querySelectorAll("[data-history-stu]").forEach((btn) => {
+          btn.addEventListener("click", () => openStudentHistoryModal(Number(btn.dataset.historyStu)));
+        });
+      };
+
+      // =====================================================================
+      // TAB 3: SALARY SLIPS TABLE (Date Filter + Per-Column Header Filters)
+      // =====================================================================
+      const renderSalarySlipsTable = () => {
+        const tMap = getTeacherMap();
+        const fromIso = document.getElementById("salDateFrom").value || "";
+        const toIso = document.getElementById("salDateTo").value || "";
+        const qSlip = (document.getElementById("sColSlip").value || "").trim().toLowerCase();
+        const qDate = (document.getElementById("sColDate").value || "").trim().toLowerCase();
+        const qTeacher = document.getElementById("sColTeacher").value || "";
+        const qMonth = (document.getElementById("sColMonth").value || "").trim().toLowerCase();
+        const qMinAmt = Number(document.getElementById("sColMinAmt").value || 0);
+        const qMode = (document.getElementById("sColMode").value || "").toUpperCase();
+        const qRemarks = (document.getElementById("sColRemarks").value || "").trim().toLowerCase();
+
+        const filtered = state.salaries
+          .filter((s) => {
+            const iso = dateToIsoKey(s.paymentDate);
+            if (fromIso && (!iso || iso < fromIso)) return false;
+            if (toIso && (!iso || iso > toIso)) return false;
+
+            const slipNo = String(s.slipNo || s.id || "").toLowerCase();
+            if (qSlip && !slipNo.includes(qSlip)) return false;
+
+            const dStr = String(s.paymentDate || "").toLowerCase();
+            if (qDate && !dStr.includes(qDate) && !iso.includes(qDate)) return false;
+
+            if (qTeacher && String(s.teacherId) !== qTeacher) return false;
+
+            const mStr = String(s.monthYear || s.salaryMonth || "").toLowerCase();
+            if (qMonth && !mStr.includes(qMonth)) return false;
+
+            const net = Number(s.netPaid ?? s.amountPaid ?? s.amount ?? 0);
+            if (qMinAmt > 0 && net < qMinAmt) return false;
+
+            const mode = String(s.paymentMode || "BANK_TRANSFER").toUpperCase();
+            if (qMode && mode !== qMode) return false;
+
+            const rem = `${s.remarks || ""} ${s.transactionId || ""}`.toLowerCase();
+            if (qRemarks && !rem.includes(qRemarks)) return false;
+
+            return true;
+          })
+          .sort((a, b) => {
+            const diff = parseAnyDateMs(b.paymentDate) - parseAnyDateMs(a.paymentDate);
+            if (diff !== 0) return salSortDesc ? diff : -diff;
+            const idDiff = Number(b.id || 0) - Number(a.id || 0);
+            return salSortDesc ? idDiff : -idDiff;
+          });
+
+        const sumNet = filtered.reduce((sum, x) => sum + Number(x.netPaid ?? x.amountPaid ?? x.amount ?? 0), 0);
+        document.getElementById("salFilteredSummary").textContent =
+          `फ़िल्टर परिणाम: ${filtered.length} स्लिप्स • कुल ${formatInr(sumNet)}`;
+
+        const tbody = document.getElementById("salarySlipsBody");
+        if (filtered.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="8" class="empty-state">चुने गए दिनांक या फ़िल्टर के अनुसार कोई सैलरी स्लिप नहीं मिली।</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = filtered.slice(0, 300).map((s) => {
+          const t = tMap.get(Number(s.teacherId));
+          const net = Number(s.netPaid ?? s.amountPaid ?? s.amount ?? 0);
+          const bonusTot = Number(s.bonus || 0) + Number(s.extraAllowance || 0) + Number(s.increment || 0);
+          const dedTot = Number(s.deduction || 0) + Number(s.leaveDeduction || 0) + Number(s.loanDeduction || 0);
+          const modeLabel = formatPaymentModeHi(s.paymentMode, s.upiProvider);
+          return `
+            <tr>
+              <td><strong style="color:#166534;">#${escapeHtml(s.slipNo || s.id || "-")}</strong></td>
+              <td style="white-space:nowrap;">${escapeHtml(s.paymentDate || "-")}</td>
+              <td>
+                <div style="font-weight:700;">${escapeHtml(t?.fullName || t?.name || `Teacher #${s.teacherId}`)}</div>
+                <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(t?.employeeCode || "-")}</div>
+              </td>
+              <td><span class="badge badge-primary">${escapeHtml(s.monthYear || s.salaryMonth || "-")}</span></td>
+              <td><strong style="color:#15803d;">${formatInr(net)}</strong></td>
+              <td>
+                <span class="badge badge-warn">${escapeHtml(modeLabel)}</span>
+                ${s.transactionId ? `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">UTR: ${escapeHtml(s.transactionId)}</div>` : ""}
+              </td>
+              <td style="font-size:11.5px;">
+                ${bonusTot > 0 ? `<div style="color:#1d4ed8;font-weight:700;">+बोनस/भत्ता: ${formatInr(bonusTot)}</div>` : ""}
+                ${dedTot > 0 ? `<div style="color:#b91c1c;font-weight:700;">-कटौती: ${formatInr(dedTot)}</div>` : ""}
+                <div>${escapeHtml(s.remarks || "-")}</div>
+              </td>
+              <td>
+                <div class="row-actions-cell">
+                  <button type="button" class="btn btn-soft btn-xs" data-sal-pdf="${escapeHtml(s.id)}">🖨️ PDF</button>
+                  <button type="button" class="btn btn-accent btn-xs" data-sal-share="${escapeHtml(s.id)}">📤 शेयर</button>
+                  <button type="button" class="btn btn-outline btn-xs" style="border-color:#dc2626;color:#dc2626;" data-sal-del="${escapeHtml(s.id)}">🗑️</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("");
+
+        tbody.querySelectorAll("[data-sal-pdf]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const s = state.salaries.find((x) => String(x.id) === String(btn.dataset.salPdf));
+            if (!s) return;
+            const t = tMap.get(Number(s.teacherId));
+            openSalarySlipPdfWeb({ session, teacher: t, payment: s, ledger: t ? computeTeacherSalarySummary(t) : null });
+          });
+        });
+        tbody.querySelectorAll("[data-sal-share]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const s = state.salaries.find((x) => String(x.id) === String(btn.dataset.salShare));
+            if (!s) return;
+            const t = tMap.get(Number(s.teacherId));
+            shareSalarySlipSummaryWeb({ session, teacher: t, payment: s, ledger: t ? computeTeacherSalarySummary(t) : null });
+          });
+        });
+        tbody.querySelectorAll("[data-sal-del]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const s = state.salaries.find((x) => String(x.id) === String(btn.dataset.salDel));
+            if (!s) return;
+            const t = tMap.get(Number(s.teacherId));
+            const ok = confirm(`क्या आप सैलरी स्लिप #${s.slipNo || s.id} (${formatInr(s.netPaid)}) को हटाकर रीसाइकिल बिन में भेजना चाहते हैं?`);
+            if (!ok) return;
+            btn.disabled = true;
+            try {
+              await moveSalaryPaymentToRecycleBinWeb(session, s, t?.fullName || "");
+              showToast(`सैलरी स्लिप #${s.slipNo || s.id} रीसाइकिल बिन में सुरक्षित की गई।`);
+              await loadAll(true);
+            } catch (err) {
+              showToast(`त्रुटि: ${err.message}`);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+      };
+
+      // =====================================================================
+      // TAB 4: STAFF SALARY ACCOUNT HUB
+      // =====================================================================
+      const renderStaffSalaryHub = () => {
+        const q = (document.getElementById("staffSalSearch").value || "").trim().toLowerCase();
+        const stFilter = document.getElementById("staffSalStatusFilter").value || "ALL";
+        const mount = document.getElementById("staffSalaryHubMount");
+
+        const list = state.teachers.filter((t) => {
+          if (q) {
+            const hay = `${t.fullName || ""} ${t.employeeCode || ""} ${t.teachingSubjects || ""}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          const sum = computeTeacherSalarySummary(t);
+          if (stFilter === "PENDING") return sum.balanceSalary > 0;
+          if (stFilter === "PAID") return sum.balanceSalary <= 0;
+          return true;
+        });
+
+        if (list.length === 0) {
+          mount.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">कोई अध्यापक रिकॉर्ड नहीं मिला।</div>`;
+          return;
+        }
+
+        mount.innerHTML = list.map((t) => {
+          const sum = computeTeacherSalarySummary(t);
+          return `
+            <div class="money-entity-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                <div>
+                  <div style="font-size:15px;font-weight:800;color:#0f172a;">${escapeHtml(t.fullName || t.name || "अध्यापक")}</div>
+                  <div style="font-size:11.5px;color:var(--text-muted);">कोड: ${escapeHtml(t.employeeCode || "-")} • विषय: ${escapeHtml(t.teachingSubjects || "-")}</div>
+                  <div style="font-size:12px;color:#1d4ed8;font-weight:700;">मासिक वेतन: ${formatInr(sum.baseSalary)} (₹${sum.dailyRate.toFixed(0)}/दिन)</div>
+                </div>
+                <span class="badge ${sum.balanceSalary > 0 ? "badge-danger" : "badge-success"}">
+                  ${sum.balanceSalary > 0 ? `बकाया ${formatInr(sum.balanceSalary)}` : "✅ चुकता / Advance"}
+                </span>
+              </div>
+              <div class="money-summary-strip">
+                <div><div style="color:var(--text-muted);font-size:10.5px;">उपस्थित दिन</div><div style="font-weight:800;color:#1d4ed8;">${sum.presentDays} दिन</div></div>
+                <div><div style="color:var(--text-muted);font-size:10.5px;">अर्जित वेतन</div><div style="font-weight:800;">${formatInr(sum.totalAccruedSalary)}</div></div>
+                <div><div style="color:var(--text-muted);font-size:10.5px;">कुल भुगतान</div><div style="font-weight:800;color:#15803d;">${formatInr(sum.totalPaid)}</div></div>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:auto;">
+                <button type="button" class="btn btn-primary btn-sm" style="flex:1;min-height:40px;" data-issue-sal="${t.id}">💼 ${sum.balanceSalary <= 0 ? "अग्रिम स्लिप जारी" : "सैलरी स्लिप जारी"}</button>
+                <button type="button" class="btn btn-soft btn-sm" style="flex:1;min-height:40px;" data-history-sal="${t.id}">🧾 स्लिप्स (${sum.payments.length})</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        mount.querySelectorAll("[data-issue-sal]").forEach((btn) => {
+          btn.addEventListener("click", () => openSalarySlipModal(Number(btn.dataset.issueSal)));
+        });
+        mount.querySelectorAll("[data-history-sal]").forEach((btn) => {
+          btn.addEventListener("click", () => openTeacherHistoryModal(Number(btn.dataset.historySal)));
+        });
+      };
+
+      // =====================================================================
+      // TAB 5: RECYCLE BIN (Restore & Permanent Delete)
+      // =====================================================================
+      const renderRecycleBin = () => {
+        const typeFilter = document.getElementById("rbTypeFilter").value || "ALL";
+        const q = (document.getElementById("rbSearchInput").value || "").trim().toLowerCase();
+        const mount = document.getElementById("recycleBinMount");
+
+        const items = state.recycleBin.filter((r) => {
+          if (!["FEE_PAYMENT", "SALARY_PAYMENT"].includes(r.itemType)) return false;
+          if (typeFilter !== "ALL" && r.itemType !== typeFilter) return false;
+          if (q) {
+            const hay = `${r.title} ${r.subtitle} ${r.deletedAt}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        if (items.length === 0) {
+          mount.innerHTML = `<div class="empty-state">रीसाइकिल बिन खाली है — कोई हटाई गई फीस रसीद या सैलरी स्लिप नहीं है।</div>`;
+          return;
+        }
+
+        const now = Date.now();
+        mount.innerHTML = items.map((r) => {
+          const isFee = r.itemType === "FEE_PAYMENT";
+          const daysElapsed = Math.floor((now - Number(r.deletedTimestamp || now)) / (24 * 60 * 60 * 1000));
+          const daysLeft = Math.max(0, 30 - daysElapsed);
+          return `
+            <div class="rb-card">
+              <div style="flex:1;min-width:220px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                  <span class="badge ${isFee ? "badge-primary" : "badge-success"}">${isFee ? "🧾 फीस रसीद" : "💼 सैलरी स्लिप"}</span>
+                  <strong style="font-size:14px;color:#0f172a;">${escapeHtml(r.title)}</strong>
+                </div>
+                <div style="font-size:12.5px;color:#334155;">${escapeHtml(r.subtitle)}</div>
+                <div style="font-size:11px;color:#64748b;margin-top:3px;">हटाने का समय: ${escapeHtml(r.deletedAt || "-")} • शेष सुरक्षा अवधि: <strong>${daysLeft} दिन</strong></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-accent btn-sm" style="min-height:40px;" data-rb-restore="${r.id}">♻️ रिस्टोर करें</button>
+                <button type="button" class="btn btn-outline btn-sm" style="min-height:40px;border-color:#dc2626;color:#dc2626;" data-rb-perm="${r.id}">❌ स्थायी डिलीट</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        mount.querySelectorAll("[data-rb-restore]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const rb = state.recycleBin.find((x) => Number(x.id) === Number(btn.dataset.rbRestore));
+            if (!rb) return;
+            btn.disabled = true;
+            try {
+              await restoreRecycleBinItemWeb(session, rb);
+              showToast(`✅ "${rb.title}" सफलतापूर्वक रिस्टोर कर दिया गया!`);
+              await loadAll(true);
+            } catch (err) {
+              showToast(`रिस्टोर त्रुटि: ${err.message}`);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+
+        mount.querySelectorAll("[data-rb-perm]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const rb = state.recycleBin.find((x) => Number(x.id) === Number(btn.dataset.rbPerm));
+            if (!rb) return;
+            if (!confirm(`क्या आप "${rb.title}" को स्थायी रूप से हटाना चाहते हैं? इसके बाद इसे वापस नहीं लाया जा सकेगा।`)) return;
+            btn.disabled = true;
+            try {
+              await permanentlyDeleteRecycleBinItemWeb(session, rb);
+              showToast("रिकॉर्ड स्थायी रूप से हटा दिया गया।");
+              await loadAll(true);
+            } catch (err) {
+              showToast(`त्रुटि: ${err.message}`);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+      };
+
+      // =====================================================================
+      // MODAL 1 LOGIC: ISSUE FEE RECEIPT
+      // =====================================================================
+      const populateFeeModalStudents = (preselectStudentId = null) => {
+        const clsVal = document.getElementById("feeModalClassSel").value;
+        const sel = document.getElementById("feeModalStudentSel");
+        const filtered = state.students.filter((s) => !clsVal || String(s.classId) === clsVal);
+        sel.innerHTML = filtered.length
+          ? filtered.map((s) => `<option value="${s.id}">${escapeHtml(s.fullName || s.name || `Student #${s.id}`)} (SR: ${escapeHtml(s.admissionNo || "-")})</option>`).join("")
+          : `<option value="">कोई विद्यार्थी नहीं</option>`;
+        if (preselectStudentId) sel.value = String(preselectStudentId);
+        refreshFeeModalSummary();
+      };
+
+      const refreshFeeModalSummary = () => {
+        const sid = Number(document.getElementById("feeModalStudentSel").value || 0);
+        const stu = getStudentMap().get(sid);
+        const box = document.getElementById("feeStudentSummaryBox");
+        if (!stu) {
+          box.innerHTML = `<em>कृपया विद्यार्थी चुनें।</em>`;
+          return;
+        }
+        const sum = computeStudentFeeSummary(stu);
+        const advToggle = document.getElementById("feeAdvanceToggle");
+        if (sum.currentDue <= 0) advToggle.checked = true;
+        const isAdv = advToggle.checked;
+        document.getElementById("feeAmountLabel").textContent = isAdv
+          ? "अग्रिम जमा राशि (Advance Amount ₹) *"
+          : `जमा राशि (अधिकतम ${formatInr(sum.currentDue)}) *`;
+        if (!document.getElementById("feeAmountInput").value && sum.currentDue > 0) {
+          document.getElementById("feeAmountInput").value = String(Math.round(sum.currentDue));
+        }
+        box.innerHTML = `
+          <div style="font-weight:800;color:#0f172a;">🎓 ${escapeHtml(stu.fullName)} (${escapeHtml(sum.cls?.className || sum.cls?.name || "-")})</div>
+          <div style="color:#475569;">SR: ${escapeHtml(stu.admissionNo || "-")} • पिता: ${escapeHtml(stu.fatherName || "-")} • मोबाइल: ${escapeHtml(stu.fatherMobile || stu.motherMobile || "-")}</div>
+          <div style="color:#334155;">कक्षा: ${formatInr(sum.baseClassFee)}${sum.busAnnualFee > 0 ? ` + बस: ${formatInr(sum.busAnnualFee)}` : ""}${sum.totalExamFee > 0 ? ` + परीक्षा: ${formatInr(sum.totalExamFee)}` : ""}${sum.previousDues > 0 ? ` + पिछली बकाया: ${formatInr(sum.previousDues)}` : ""}</div>
+          <div style="font-weight:800;color:${sum.currentDue > 0 ? "#b91c1c" : "#15803d"};">
+            कुल सत्र फीस: ${formatInr(sum.totalSessionFee)} • जमा: ${formatInr(sum.totalPaid)} • ${sum.currentDue > 0 ? `वर्तमान बकाया: ${formatInr(sum.currentDue)}` : "✅ समस्त फीस जमा (Advance Mode)"}
           </div>
         `;
       };
 
-      document.getElementById("feeSearch").addEventListener("input", renderFees);
-      document.getElementById("modeFilter").addEventListener("change", renderFees);
+      const setFeeMode = (mode) => {
+        feeSelectedMode = mode;
+        document.querySelectorAll("#feeModeChips .money-mode-chip").forEach((c) => c.classList.toggle("active", c.dataset.mode === mode));
+        document.getElementById("feeUpiExtraBox").style.display = mode === "UPI" ? "flex" : "none";
+        document.getElementById("feeBankExtraBox").style.display = mode === "BANK_TRANSFER" ? "flex" : "none";
+      };
 
-      const loadMoney = async (force = false) => {
+      const openFeeReceiptModal = (preselectStudentId = null) => {
+        document.getElementById("feeModalError").style.display = "none";
+        document.getElementById("feePayDateInput").value = todayLocalIso();
+        document.getElementById("feePayDateInput").max = todayLocalIso();
+        document.getElementById("feeAmountInput").value = "";
+        document.getElementById("feeRemarksInput").value = "";
+        document.getElementById("feeTxnIdInput").value = "";
+        document.getElementById("feeBankTxnIdInput").value = "";
+        document.getElementById("feeTxnDateTimeInput").value = nowDmyTime();
+        document.getElementById("feeBankDateTimeInput").value = nowDmyTime();
+        document.getElementById("feeAdvanceToggle").checked = false;
+        setFeeMode("");
+        if (preselectStudentId) {
+          const stu = getStudentMap().get(Number(preselectStudentId));
+          document.getElementById("feeModalClassSel").value = stu ? String(stu.classId) : "";
+        } else {
+          document.getElementById("feeModalClassSel").value = "";
+        }
+        populateFeeModalStudents(preselectStudentId);
+        document.getElementById("feeReceiptModal").classList.add("open");
+      };
+
+      const submitFeeReceipt = async (openPdfAfter) => {
+        const errBox = document.getElementById("feeModalError");
+        errBox.style.display = "none";
+        const showErr = (m) => { errBox.textContent = m; errBox.style.display = "block"; };
+
+        const sid = Number(document.getElementById("feeModalStudentSel").value || 0);
+        const stu = getStudentMap().get(sid);
+        if (!stu) return showErr("कृपया मान्य विद्यार्थी चुनें।");
+
+        const payIso = document.getElementById("feePayDateInput").value;
+        if (!payIso) return showErr("कृपया भुगतान दिनांक चुनें।");
+        if (payIso > todayLocalIso()) return showErr("भविष्य की तारीख (Future Date) में फीस जमा नहीं की जा सकती!");
+
+        const sum = computeStudentFeeSummary(stu);
+        const isAdv = document.getElementById("feeAdvanceToggle").checked || sum.currentDue <= 0.001;
+        const amt = Number(document.getElementById("feeAmountInput").value || 0);
+        if (!(amt > 0)) return showErr("कृपया वैध राशि दर्ज करें (राशि 0 से अधिक होनी चाहिए)।");
+        if (!isAdv && sum.currentDue > 0 && amt > sum.currentDue) {
+          return showErr(`जमा राशि बकाया फीस (${formatInr(sum.currentDue)}) से अधिक नहीं हो सकती! अधिक राशि हेतु 'अग्रिम फीस' विकल्प चालू करें।`);
+        }
+        if (!feeSelectedMode) return showErr("कृपया भुगतान का माध्यम (Cash / UPI / Bank Transfer) चुनें।");
+
+        const txnId = feeSelectedMode === "UPI"
+          ? (document.getElementById("feeTxnIdInput").value || "").trim()
+          : feeSelectedMode === "BANK_TRANSFER"
+            ? (document.getElementById("feeBankTxnIdInput").value || "").trim()
+            : "";
+        if ((feeSelectedMode === "UPI" || feeSelectedMode === "BANK_TRANSFER") && !txnId) {
+          return showErr("कृपया Transaction ID / UTR नंबर दर्ज करें।");
+        }
+        const txnDt = feeSelectedMode === "UPI"
+          ? (document.getElementById("feeTxnDateTimeInput").value || nowDmyTime()).trim()
+          : feeSelectedMode === "BANK_TRANSFER"
+            ? (document.getElementById("feeBankDateTimeInput").value || nowDmyTime()).trim()
+            : "";
+
+        const rawRem = (document.getElementById("feeRemarksInput").value || "").trim();
+        const finalRemarks = isAdv
+          ? (rawRem ? `${rawRem} [अग्रिम फीस / ADVANCE FEE]` : "[अग्रिम फीस / ADVANCE FEE]")
+          : rawRem;
+        const prefix = isAdv ? "ADV-REC" : "REC";
+        const receiptNo = `${prefix}-${Date.now() % 100000}`;
+        const payDmy = isoToDmy(payIso);
+
+        const saveOnlyBtn = document.getElementById("saveFeeOnlyBtn");
+        const savePdfBtn = document.getElementById("saveFeeAndPdfBtn");
+        saveOnlyBtn.disabled = true;
+        savePdfBtn.disabled = true;
+
         try {
-          const [fees, salaries, students, classes, teachers] = await Promise.all([
-            fetchSchoolEntity(session, "fee_payments", force).catch(() => []),
-            fetchSchoolEntity(session, "salary_payments", force).catch(() => []),
-            fetchSchoolEntity(session, "students", force).catch(() => []),
-            fetchSchoolEntity(session, "classes", force).catch(() => []),
-            fetchSchoolEntity(session, "teachers", force).catch(() => [])
-          ]);
+          const newId = await allocateNextEntityId(session, "fee_payments", state.fees);
+          const activeSessId = Number(session.activeSessionId || 1);
+          const payload = {
+            id: newId,
+            receiptNo,
+            studentId: stu.id,
+            classId: Number(stu.classId || 1),
+            sessionId: activeSessId,
+            currentSessionId: activeSessId,
+            paymentDate: payDmy,
+            amountPaid: amt,
+            paymentMode: feeSelectedMode,
+            upiProvider: feeSelectedMode === "UPI" ? feeSelectedUpi : "",
+            transactionId: txnId,
+            transactionDateTime: txnDt,
+            discount: 0,
+            fine: 0,
+            remarks: finalRemarks,
+            collectedBy: session.displayName || session.username || "Accounts Officer",
+            updatedAt: Date.now()
+          };
+          await saveSchoolEntityItem(session, "fee_payments", String(newId), payload);
+          logWebActivity(session, "SAVE_FEE", `फीस रसीद #${receiptNo} जारी की गई`, `${stu.fullName} | ${formatInr(amt)}`).catch(() => {});
 
-          feesList = fees;
-          salariesList = salaries;
-          studentMap = new Map(students.map((s) => [Number(s.id), s]));
-          classMap = new Map(classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
-          teacherMap = new Map(teachers.map((t) => [Number(t.id), t.fullName || `Teacher #${t.id}`]));
+          // Send targeted live Parent Notification
+          const parentMobiles = [stu.fatherMobile, stu.motherMobile, stu.guardianMobile].map(norm10).filter(Boolean);
+          const clsName = sum.cls?.className || sum.cls?.name || "";
+          const modeLabel = formatPaymentModeHi(feeSelectedMode, payload.upiProvider);
+          const notifMsg = `प्रिय अभिभावक, विद्यार्थी ${stu.fullName}${clsName ? ` (${clsName})` : ""} की ₹${Math.round(amt)} की फीस रसीद #${receiptNo} दिनांक ${payDmy} को (${modeLabel}) जारी कर दी गई है।${finalRemarks ? `\nविवरण: ${finalRemarks}` : ""}`;
+          sendParentLiveNotification(session, {
+            title: `🧾 फीस रसीद #${receiptNo} जारी हुई`,
+            message: notifMsg,
+            category: "FEE_RECEIPT",
+            studentId: stu.id,
+            studentName: stu.fullName || "",
+            classId: Number(stu.classId || 0),
+            className: clsName,
+            parentMobiles,
+            receiptNo,
+            amountPaid: amt,
+            paymentDate: payDmy,
+            paymentMode: feeSelectedMode,
+            alertMode: "RING_AND_VIBRATE"
+          }).catch(() => {});
 
-          let totalFees = 0, cashFees = 0, onlineFees = 0;
-          fees.forEach((f) => {
-            const amt = Number(f.amountPaid ?? f.amount ?? 0);
-            totalFees += amt;
-            if (String(f.paymentMode || "CASH").toUpperCase() === "CASH") cashFees += amt;
-            else onlineFees += amt;
-          });
-          const totalSal = salaries.reduce((s, x) => s + Number(x.netPaid ?? x.amount ?? 0), 0);
+          document.getElementById("feeReceiptModal").classList.remove("open");
+          showToast(`✅ फीस रसीद #${receiptNo} जारी हुई व अभिभावक को नोटिफिकेशन भेजा गया!`);
+          await loadAll(true);
 
-          document.getElementById("kpiTotalFees").textContent = `₹${Math.round(totalFees).toLocaleString("en-IN")}`;
-          document.getElementById("kpiFeeCount").textContent = `${fees.length} रसीदें`;
-          document.getElementById("kpiCashFees").textContent = `₹${Math.round(cashFees).toLocaleString("en-IN")}`;
-          document.getElementById("kpiOnlineFees").textContent = `₹${Math.round(onlineFees).toLocaleString("en-IN")}`;
-          document.getElementById("kpiTotalSalary").textContent = `₹${Math.round(totalSal).toLocaleString("en-IN")}`;
-          document.getElementById("kpiSalaryCount").textContent = `${salaries.length} भुगतान`;
-
-          renderFees();
-
-          const dueStudents = students
-            .filter((s) => s.isActive !== false && Number(s.previousDues || 0) > 0)
-            .sort((a, b) => Number(b.previousDues || 0) - Number(a.previousDues || 0));
-          const duesMount = document.getElementById("duesMount");
-          if (dueStudents.length === 0) {
-            duesMount.innerHTML = `<div class="empty-state">किसी भी सक्रिय विद्यार्थी का पिछला बकाया नहीं है।</div>`;
-          } else {
-            duesMount.innerHTML = `
-              <div class="table-wrap"><table>
-                <thead><tr><th>विद्यार्थी</th><th>कक्षा</th><th>पिता का नाम</th><th>मोबाइल</th><th>पिछला बकाया</th></tr></thead>
-                <tbody>
-                  ${dueStudents.slice(0, 60).map((s) => `
-                    <tr>
-                      <td><strong>${escapeHtml(s.fullName || "-")}</strong></td>
-                      <td>${escapeHtml(classMap.get(Number(s.classId)) || "-")}</td>
-                      <td>${escapeHtml(s.fatherName || "-")}</td>
-                      <td>${escapeHtml(s.fatherMobile || "-")}</td>
-                      <td><span class="badge badge-danger">₹${Number(s.previousDues || 0).toLocaleString("en-IN")}</span></td>
-                    </tr>
-                  `).join("")}
-                </tbody>
-              </table></div>
-            `;
-          }
-
-          const salMount = document.getElementById("salaryMount");
-          const sortedSal = [...salaries].sort((a, b) => Number(b.updatedAt || b.id || 0) - Number(a.updatedAt || a.id || 0));
-          if (sortedSal.length === 0) {
-            salMount.innerHTML = `<div class="empty-state">कोई वेतन भुगतान रिकॉर्ड नहीं मिला।</div>`;
-          } else {
-            salMount.innerHTML = `
-              <div class="table-wrap"><table>
-                <thead><tr><th>स्लिप</th><th>दिनांक</th><th>अध्यापक</th><th>माह</th><th>शुद्ध भुगतान</th><th>माध्यम</th></tr></thead>
-                <tbody>
-                  ${sortedSal.slice(0, 50).map((s) => `
-                    <tr>
-                      <td>${escapeHtml(s.slipNo || `#${s.id}`)}</td>
-                      <td>${escapeHtml(s.paymentDate || "-")}</td>
-                      <td><strong>${escapeHtml(teacherMap.get(Number(s.teacherId)) || `Teacher #${s.teacherId}`)}</strong></td>
-                      <td>${escapeHtml(s.monthYear || "-")}</td>
-                      <td><strong>₹${Number(s.netPaid ?? s.amount ?? 0).toLocaleString("en-IN")}</strong></td>
-                      <td><span class="badge badge-success">${escapeHtml(s.paymentMode || "CASH")}</span></td>
-                    </tr>
-                  `).join("")}
-                </tbody>
-              </table></div>
-            `;
+          if (openPdfAfter) {
+            openFeeReceiptPdfWeb({
+              session,
+              student: stu,
+              schoolClass: sum.cls,
+              payment: payload,
+              breakdown: {
+                baseClassFee: sum.baseClassFee,
+                busAnnualFee: sum.busAnnualFee,
+                busRouteName: sum.busRoute?.routeName || "",
+                totalExamFee: sum.totalExamFee,
+                previousDues: sum.previousDues,
+                totalSessionFee: sum.totalSessionFee,
+                priorPaidBeforeThis: sum.totalPaid,
+                dueBeforeThis: sum.currentDue,
+                balanceAfterThis: Math.max(0, sum.currentDue - amt)
+              }
+            });
           }
         } catch (err) {
-          document.getElementById("feeReceiptsMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
+          showErr(`सेव त्रुटि: ${err.message}`);
+        } finally {
+          saveOnlyBtn.disabled = false;
+          savePdfBtn.disabled = false;
         }
       };
 
-      initAppShell(session, "money", "फीस व वेतन", () => loadMoney(true));
-      await loadMoney(false);
+      // =====================================================================
+      // MODAL 2 LOGIC: ISSUE SALARY SLIP
+      // =====================================================================
+      const updateSalaryModalSummary = () => {
+        const tid = Number(document.getElementById("salModalTeacherSel").value || 0);
+        const teacher = getTeacherMap().get(tid);
+        const box = document.getElementById("salTeacherSummaryBox");
+        if (!teacher) {
+          box.innerHTML = `<em>कृपया अध्यापक चुनें।</em>`;
+          return;
+        }
+        const payIso = document.getElementById("salPayDateInput").value || todayLocalIso();
+        const payMs = parseAnyDateMs(payIso) || Date.now();
+        const sum = computeTeacherSalarySummary(teacher, payMs);
+        box.innerHTML = `
+          <div style="font-weight:800;color:#0f172a;">👩‍🏫 ${escapeHtml(teacher.fullName || teacher.name)} (${escapeHtml(teacher.employeeCode || "-")})</div>
+          <div style="color:#334155;">मासिक मूल वेतन: <strong>${formatInr(sum.baseSalary)}</strong> (₹${sum.dailyRate.toFixed(2)}/दिन) • उपस्थित दिन: <strong>${sum.presentDays}</strong></div>
+          <div style="font-weight:800;color:${sum.balanceSalary > 0 ? "#b91c1c" : "#15803d"};">
+            कुल अर्जित: ${formatInr(sum.totalAccruedSalary)} • कुल भुगतान: ${formatInr(sum.totalPaid)} • ${sum.balanceSalary > 0 ? `बकाया वेतन: ${formatInr(sum.balanceSalary)}` : "✅ चुकता / अग्रिम (Advance)"}
+          </div>
+        `;
+        const monthStr = document.getElementById("salMonthYearInput").value || "";
+        const estLeave = estimateMonthLeaveCut(teacher, monthStr);
+        if (document.getElementById("salLeaveCutInput").dataset.autoFilled !== monthStr) {
+          document.getElementById("salLeaveCutInput").value = String(estLeave);
+          document.getElementById("salLeaveCutInput").dataset.autoFilled = monthStr;
+        }
+        updateSalNetPreview();
+      };
+
+      const updateSalNetPreview = () => {
+        const b = Number(document.getElementById("salAmountInput").value || 0);
+        const bo = Number(document.getElementById("salBonusInput").value || 0);
+        const al = Number(document.getElementById("salAllowanceInput").value || 0);
+        const ded = Number(document.getElementById("salDeductionInput").value || 0);
+        const lv = Number(document.getElementById("salLeaveCutInput").value || 0);
+        const ln = Number(document.getElementById("salLoanCutInput").value || 0);
+        const bonusTot = bo + al;
+        const dedTot = ded + lv + ln;
+        document.getElementById("salNetPreviewBox").innerHTML = `
+          भुगतान राशि (Net Paid): <strong>${formatInr(Math.max(0, b))}</strong>
+          ${bonusTot > 0 ? ` • बोनस/भत्ता: +${formatInr(bonusTot)}` : ""}
+          ${dedTot > 0 ? ` • कुल कटौती: -${formatInr(dedTot)}` : ""}
+        `;
+      };
+
+      const setSalMode = (mode) => {
+        salSelectedMode = mode;
+        document.querySelectorAll("#salModeChips .money-mode-chip").forEach((c) => c.classList.toggle("active", c.dataset.mode === mode));
+        document.getElementById("salUpiExtraBox").style.display = mode === "UPI" ? "flex" : "none";
+        document.getElementById("salBankExtraBox").style.display = mode === "BANK_TRANSFER" ? "flex" : "none";
+      };
+
+      const openSalarySlipModal = (preselectTeacherId = null) => {
+        document.getElementById("salModalError").style.display = "none";
+        const sel = document.getElementById("salModalTeacherSel");
+        sel.innerHTML = state.teachers.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || t.name || `Teacher #${t.id}`)} (${escapeHtml(t.employeeCode || "-")})</option>`).join("");
+        if (preselectTeacherId) sel.value = String(preselectTeacherId);
+
+        const nowD = new Date();
+        document.getElementById("salPayDateInput").value = todayLocalIso();
+        document.getElementById("salPayDateInput").max = todayLocalIso();
+        document.getElementById("salMonthYearInput").value = `${MONTHS_EN[nowD.getMonth()]} ${nowD.getFullYear()}`;
+        document.getElementById("salAmountInput").value = "";
+        document.getElementById("salBonusInput").value = "0";
+        document.getElementById("salAllowanceInput").value = "0";
+        document.getElementById("salDeductionInput").value = "0";
+        document.getElementById("salLeaveCutInput").value = "0";
+        document.getElementById("salLeaveCutInput").dataset.autoFilled = "";
+        document.getElementById("salLoanCutInput").value = "0";
+        document.getElementById("salRemarksInput").value = "";
+        document.getElementById("salTxnIdInput").value = "";
+        document.getElementById("salBankTxnIdInput").value = "";
+        document.getElementById("salTxnDateTimeInput").value = nowDmyTime();
+        document.getElementById("salBankDateTimeInput").value = nowDmyTime();
+        setSalMode("");
+        updateSalaryModalSummary();
+        document.getElementById("salarySlipModal").classList.add("open");
+      };
+
+      const submitSalarySlip = async (openPdfAfter) => {
+        const errBox = document.getElementById("salModalError");
+        errBox.style.display = "none";
+        const showErr = (m) => { errBox.textContent = m; errBox.style.display = "block"; };
+
+        const tid = Number(document.getElementById("salModalTeacherSel").value || 0);
+        const teacher = getTeacherMap().get(tid);
+        if (!teacher) return showErr("कृपया मान्य अध्यापक चुनें।");
+
+        const payIso = document.getElementById("salPayDateInput").value;
+        if (!payIso) return showErr("कृपया भुगतान दिनांक चुनें।");
+        if (payIso > todayLocalIso()) return showErr("भविष्य की तारीख (Future Date) में वेतन भुगतान दर्ज नहीं किया जा सकता!");
+
+        const monthYear = (document.getElementById("salMonthYearInput").value || "").trim();
+        if (!monthYear) return showErr("कृपया माह व वर्ष दर्ज करें (जैसे August 2026)।");
+
+        const cleanM = cleanMonthName(monthYear).toLowerCase();
+        const slipsThisMonth = state.salaries.filter((s) => Number(s.teacherId) === tid && cleanMonthName(s.monthYear).toLowerCase() === cleanM).length;
+        if (slipsThisMonth >= 5) {
+          return showErr(`इस माह (${monthYear}) के लिए पहले से अधिकतम 5 सैलरी स्लिप जारी हो चुकी हैं!`);
+        }
+
+        const b = Number(document.getElementById("salAmountInput").value || 0);
+        if (!(b > 0)) return showErr("कृपया वैध भुगतान राशि दर्ज करें (राशि 0 से अधिक होनी चाहिए)।");
+        if (!salSelectedMode) return showErr("कृपया भुगतान का माध्यम (Bank Transfer / UPI / Cash) चुनें।");
+
+        const txnId = salSelectedMode === "UPI"
+          ? (document.getElementById("salTxnIdInput").value || "").trim()
+          : salSelectedMode === "BANK_TRANSFER"
+            ? (document.getElementById("salBankTxnIdInput").value || "").trim()
+            : "";
+        if ((salSelectedMode === "UPI" || salSelectedMode === "BANK_TRANSFER") && !txnId) {
+          return showErr("कृपया Transaction ID / UTR नंबर दर्ज करें।");
+        }
+        const txnDt = salSelectedMode === "UPI"
+          ? (document.getElementById("salTxnDateTimeInput").value || nowDmyTime()).trim()
+          : salSelectedMode === "BANK_TRANSFER"
+            ? (document.getElementById("salBankDateTimeInput").value || nowDmyTime()).trim()
+            : "";
+
+        const bo = Number(document.getElementById("salBonusInput").value || 0);
+        const al = Number(document.getElementById("salAllowanceInput").value || 0);
+        const ded = Number(document.getElementById("salDeductionInput").value || 0);
+        const lv = Number(document.getElementById("salLeaveCutInput").value || 0);
+        const ln = Number(document.getElementById("salLoanCutInput").value || 0);
+        const rawRem = (document.getElementById("salRemarksInput").value || "").trim();
+
+        const sum = computeTeacherSalarySummary(teacher, parseAnyDateMs(payIso) || Date.now());
+        const isAdv = sum.balanceSalary <= 0 || b > sum.balanceSalary + 1;
+        const prefix = isAdv ? "ADV-SLIP" : "SLIP";
+        const slipNo = `${prefix}-${Date.now() % 100000}`;
+        const finalRemarks = isAdv
+          ? (rawRem ? `${rawRem} [अग्रिम वेतन / ADVANCE SALARY]` : "[अग्रिम वेतन / ADVANCE SALARY]")
+          : rawRem;
+        const payDmy = isoToDmy(payIso);
+
+        const saveOnlyBtn = document.getElementById("saveSalOnlyBtn");
+        const savePdfBtn = document.getElementById("saveSalAndPdfBtn");
+        saveOnlyBtn.disabled = true;
+        savePdfBtn.disabled = true;
+
+        try {
+          const newId = await allocateNextEntityId(session, "salary_payments", state.salaries);
+          const activeSessId = Number(session.activeSessionId || 1);
+          const payload = {
+            id: newId,
+            currentSessionId: activeSessId,
+            slipNo,
+            teacherId: tid,
+            monthYear,
+            paymentDate: payDmy,
+            basicSalary: b,
+            bonus: bo,
+            increment: 0,
+            extraAllowance: al,
+            deduction: ded,
+            leaveDeduction: lv,
+            loanDeduction: ln,
+            netPaid: b,
+            paymentMode: salSelectedMode,
+            upiProvider: salSelectedMode === "UPI" ? salSelectedUpi : "",
+            transactionId: txnId,
+            transactionDateTime: txnDt,
+            remarks: finalRemarks,
+            updatedAt: Date.now()
+          };
+          await saveSchoolEntityItem(session, "salary_payments", String(newId), payload);
+          logWebActivity(session, "SAVE_SALARY", `सैलरी स्लिप #${slipNo} जारी की गई: ${teacher.fullName}`, `${monthYear} | ${formatInr(b)}`).catch(() => {});
+
+          // Send targeted live Teacher Notification
+          const modeLabel = formatPaymentModeHi(salSelectedMode, payload.upiProvider);
+          const notifMsg = `आपकी माह ${monthYear} की सैलरी स्लिप #${slipNo} (राशि ₹${Math.round(b)}, माध्यम: ${modeLabel}) दिनांक ${payDmy} को जारी कर दी गई है।${finalRemarks ? `\nविवरण: ${finalRemarks}` : ""}`;
+          sendTeacherLiveNotification(session, {
+            title: `💰 सैलरी स्लिप #${slipNo} जारी हुई`,
+            message: notifMsg,
+            category: "SALARY_SLIP",
+            targetMode: "SINGLE_TEACHER",
+            targetTeacherIds: [tid],
+            targetTeacherNames: [teacher.fullName || teacher.name || `Teacher #${tid}`],
+            alertMode: "RING_AND_VIBRATE"
+          }).catch(() => {});
+
+          document.getElementById("salarySlipModal").classList.remove("open");
+          showToast(`✅ सैलरी स्लिप #${slipNo} जारी हुई व अध्यापक को नोटिफिकेशन भेजा गया!`);
+          await loadAll(true);
+
+          if (openPdfAfter) {
+            openSalarySlipPdfWeb({
+              session,
+              teacher,
+              payment: payload,
+              ledger: computeTeacherSalarySummary(teacher)
+            });
+          }
+        } catch (err) {
+          showErr(`सेव त्रुटि: ${err.message}`);
+        } finally {
+          saveOnlyBtn.disabled = false;
+          savePdfBtn.disabled = false;
+        }
+      };
+
+      // =====================================================================
+      // QUICK HISTORY MODALS (Student Receipts / Teacher Slips)
+      // =====================================================================
+      const openStudentHistoryModal = (studentId) => {
+        const stu = getStudentMap().get(Number(studentId));
+        if (!stu) return;
+        const sum = computeStudentFeeSummary(stu);
+        document.getElementById("entityHistoryTitle").textContent = `🧾 फीस रसीदें — ${stu.fullName}`;
+        const body = document.getElementById("entityHistoryBody");
+        const sorted = [...sum.payments].sort((a, b) => parseAnyDateMs(b.paymentDate) - parseAnyDateMs(a.paymentDate));
+        if (sorted.length === 0) {
+          body.innerHTML = `<div class="empty-state">इस विद्यार्थी की अभी कोई फीस रसीद नहीं है।</div>`;
+        } else {
+          body.innerHTML = sorted.map((f) => {
+            const bd = computeReceiptBreakdown(f);
+            return `
+              <div class="money-entity-card" style="padding:11px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <div>
+                    <strong style="color:#1d4ed8;">रसीद #${escapeHtml(f.receiptNo || f.id)}</strong>
+                    <div style="font-size:12px;color:var(--text-muted);">दिनांक: ${escapeHtml(f.paymentDate || "-")} • ${escapeHtml(formatPaymentModeHi(f.paymentMode, f.upiProvider))}</div>
+                    ${bd ? `<div style="font-size:11.5px;color:#334155;">रसीद पूर्व देय: ${formatInr(bd.dueBeforeThis)} • भुगतान बाद शेष: <strong>${formatInr(bd.balanceAfterThis)}</strong></div>` : ""}
+                  </div>
+                  <strong style="font-size:16px;color:#15803d;">${formatInr(f.amountPaid)}</strong>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-soft btn-xs" data-mh-fpdf="${f.id}">🖨️ PDF रसीद</button>
+                  <button type="button" class="btn btn-accent btn-xs" data-mh-fshare="${f.id}">📤 शेयर</button>
+                  <button type="button" class="btn btn-outline btn-xs" style="border-color:#dc2626;color:#dc2626;" data-mh-fdel="${f.id}">🗑️ डिलीट</button>
+                </div>
+              </div>
+            `;
+          }).join("");
+          body.querySelectorAll("[data-mh-fpdf]").forEach((b) => b.addEventListener("click", () => {
+            const f = state.fees.find((x) => String(x.id) === String(b.dataset.mhFpdf));
+            if (f) openFeeReceiptPdfWeb({ session, student: stu, schoolClass: sum.cls, payment: f, breakdown: computeReceiptBreakdown(f) });
+          }));
+          body.querySelectorAll("[data-mh-fshare]").forEach((b) => b.addEventListener("click", () => {
+            const f = state.fees.find((x) => String(x.id) === String(b.dataset.mhFshare));
+            if (f) shareFeeReceiptSummaryWeb({ session, student: stu, schoolClass: sum.cls, payment: f, breakdown: computeReceiptBreakdown(f) });
+          }));
+          body.querySelectorAll("[data-mh-fdel]").forEach((b) => b.addEventListener("click", async () => {
+            const f = state.fees.find((x) => String(x.id) === String(b.dataset.mhFdel));
+            if (!f || !confirm(`रसीद #${f.receiptNo || f.id} को रीसाइकिल बिन में भेजें?`)) return;
+            await moveFeePaymentToRecycleBinWeb(session, f, stu.fullName || "");
+            showToast("रसीद रीसाइकिल बिन में भेजी गई।");
+            await loadAll(true);
+            openStudentHistoryModal(studentId);
+          }));
+        }
+        document.getElementById("entityHistoryModal").classList.add("open");
+      };
+
+      const openTeacherHistoryModal = (teacherId) => {
+        const t = getTeacherMap().get(Number(teacherId));
+        if (!t) return;
+        const sum = computeTeacherSalarySummary(t);
+        document.getElementById("entityHistoryTitle").textContent = `💼 सैलरी स्लिप्स — ${t.fullName}`;
+        const body = document.getElementById("entityHistoryBody");
+        const sorted = [...sum.payments].sort((a, b) => parseAnyDateMs(b.paymentDate) - parseAnyDateMs(a.paymentDate));
+        if (sorted.length === 0) {
+          body.innerHTML = `<div class="empty-state">इस अध्यापक की अभी कोई सैलरी स्लिप नहीं है।</div>`;
+        } else {
+          body.innerHTML = sorted.map((s) => `
+            <div class="money-entity-card" style="padding:11px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div>
+                  <strong style="color:#166534;">स्लिप #${escapeHtml(s.slipNo || s.id)} • ${escapeHtml(s.monthYear || "-")}</strong>
+                  <div style="font-size:12px;color:var(--text-muted);">दिनांक: ${escapeHtml(s.paymentDate || "-")} • ${escapeHtml(formatPaymentModeHi(s.paymentMode, s.upiProvider))}</div>
+                </div>
+                <strong style="font-size:16px;color:#15803d;">${formatInr(s.netPaid)}</strong>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-soft btn-xs" data-mh-spdf="${s.id}">🖨️ PDF स्लिप</button>
+                <button type="button" class="btn btn-accent btn-xs" data-mh-sshare="${s.id}">📤 शेयर</button>
+                <button type="button" class="btn btn-outline btn-xs" style="border-color:#dc2626;color:#dc2626;" data-mh-sdel="${s.id}">🗑️ डिलीट</button>
+              </div>
+            </div>
+          `).join("");
+          body.querySelectorAll("[data-mh-spdf]").forEach((b) => b.addEventListener("click", () => {
+            const s = state.salaries.find((x) => String(x.id) === String(b.dataset.mhSpdf));
+            if (s) openSalarySlipPdfWeb({ session, teacher: t, payment: s, ledger: sum });
+          }));
+          body.querySelectorAll("[data-mh-sshare]").forEach((b) => b.addEventListener("click", () => {
+            const s = state.salaries.find((x) => String(x.id) === String(b.dataset.mhSshare));
+            if (s) shareSalarySlipSummaryWeb({ session, teacher: t, payment: s, ledger: sum });
+          }));
+          body.querySelectorAll("[data-mh-sdel]").forEach((b) => b.addEventListener("click", async () => {
+            const s = state.salaries.find((x) => String(x.id) === String(b.dataset.mhSdel));
+            if (!s || !confirm(`सैलरी स्लिप #${s.slipNo || s.id} को रीसाइकिल बिन में भेजें?`)) return;
+            await moveSalaryPaymentToRecycleBinWeb(session, s, t.fullName || "");
+            showToast("सैलरी स्लिप रीसाइकिल बिन में भेजी गई।");
+            await loadAll(true);
+            openTeacherHistoryModal(teacherId);
+          }));
+        }
+        document.getElementById("entityHistoryModal").classList.add("open");
+      };
+
+      // =====================================================================
+      // DATA LOADER & EVENT WIRING
+      // =====================================================================
+      const renderAllViews = () => {
+        updateKpisAndDropdowns();
+        renderFeeReceiptsTable();
+        renderStudentFeesHub();
+        renderSalarySlipsTable();
+        renderStaffSalaryHub();
+        renderRecycleBin();
+      };
+
+      const loadAll = async (force = false) => {
+        try {
+          const [fees, feeStructures, salaries, students, classes, teachers, busRoutes, exams, attendance, holidays, recycleBin] = await Promise.all([
+            fetchSchoolEntity(session, "fee_payments", force).catch(() => []),
+            fetchSchoolEntity(session, "fee_structures", force).catch(() => []),
+            fetchSchoolEntity(session, "salary_payments", force).catch(() => []),
+            fetchSchoolEntity(session, "students", force).catch(() => []),
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchSchoolEntity(session, "teachers", force).catch(() => []),
+            fetchSchoolEntity(session, "bus_routes", force).catch(() => []),
+            fetchSchoolEntity(session, "exams", force).catch(() => []),
+            fetchSchoolEntity(session, "attendance", force).catch(() => []),
+            fetchSchoolEntity(session, "holidays", force).catch(() => []),
+            fetchRecycleBinItems(session, force).catch(() => [])
+          ]);
+          state = { fees, feeStructures, salaries, students, classes, teachers, busRoutes, exams, attendance, holidays, recycleBin };
+          renderAllViews();
+        } catch (err) {
+          showToast(`लोड त्रुटि: ${err.message}`);
+        }
+      };
+
+      // Tabs
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const t = btn.dataset.tab;
+          ["feeReceipts", "studentFees", "salarySlips", "staffSalary", "recycleBin"].forEach((k) => {
+            document.getElementById(`tab-${k}`).style.display = k === t ? "block" : "none";
+          });
+        });
+      });
+
+      // Date & Column Filter bindings — Fee Receipts
+      ["feeDateFrom", "feeDateTo", "fColReceipt", "fColDate", "fColStudent", "fColClass", "fColMinAmt", "fColMode", "fColRemarks"].forEach((id) => {
+        const el = document.getElementById(id);
+        el.addEventListener("input", renderFeeReceiptsTable);
+        el.addEventListener("change", renderFeeReceiptsTable);
+      });
+      document.getElementById("feePresetToday").addEventListener("click", () => {
+        const t = todayLocalIso();
+        document.getElementById("feeDateFrom").value = t;
+        document.getElementById("feeDateTo").value = t;
+        renderFeeReceiptsTable();
+      });
+      document.getElementById("feePresetMonth").addEventListener("click", () => {
+        const d = new Date();
+        const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+        document.getElementById("feeDateFrom").value = start;
+        document.getElementById("feeDateTo").value = todayLocalIso();
+        renderFeeReceiptsTable();
+      });
+      document.getElementById("feePresetAll").addEventListener("click", () => {
+        document.getElementById("feeDateFrom").value = "";
+        document.getElementById("feeDateTo").value = "";
+        renderFeeReceiptsTable();
+      });
+      document.getElementById("clearFeeColFiltersBtn").addEventListener("click", () => {
+        ["feeDateFrom", "feeDateTo", "fColReceipt", "fColDate", "fColStudent", "fColClass", "fColMinAmt", "fColMode", "fColRemarks"].forEach((id) => {
+          document.getElementById(id).value = "";
+        });
+        renderFeeReceiptsTable();
+      });
+      document.getElementById("feeSortToggleBtn").addEventListener("click", (e) => {
+        feeSortDesc = !feeSortDesc;
+        e.currentTarget.textContent = feeSortDesc ? "दिनांक: नवीनतम ↓" : "दिनांक: पुराने ↑";
+        renderFeeReceiptsTable();
+      });
+
+      // Date & Column Filter bindings — Salary Slips
+      ["salDateFrom", "salDateTo", "sColSlip", "sColDate", "sColTeacher", "sColMonth", "sColMinAmt", "sColMode", "sColRemarks"].forEach((id) => {
+        const el = document.getElementById(id);
+        el.addEventListener("input", renderSalarySlipsTable);
+        el.addEventListener("change", renderSalarySlipsTable);
+      });
+      document.getElementById("salPresetToday").addEventListener("click", () => {
+        const t = todayLocalIso();
+        document.getElementById("salDateFrom").value = t;
+        document.getElementById("salDateTo").value = t;
+        renderSalarySlipsTable();
+      });
+      document.getElementById("salPresetMonth").addEventListener("click", () => {
+        const d = new Date();
+        const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+        document.getElementById("salDateFrom").value = start;
+        document.getElementById("salDateTo").value = todayLocalIso();
+        renderSalarySlipsTable();
+      });
+      document.getElementById("salPresetAll").addEventListener("click", () => {
+        document.getElementById("salDateFrom").value = "";
+        document.getElementById("salDateTo").value = "";
+        renderSalarySlipsTable();
+      });
+      document.getElementById("clearSalColFiltersBtn").addEventListener("click", () => {
+        ["salDateFrom", "salDateTo", "sColSlip", "sColDate", "sColTeacher", "sColMonth", "sColMinAmt", "sColMode", "sColRemarks"].forEach((id) => {
+          document.getElementById(id).value = "";
+        });
+        renderSalarySlipsTable();
+      });
+      document.getElementById("salSortToggleBtn").addEventListener("click", (e) => {
+        salSortDesc = !salSortDesc;
+        e.currentTarget.textContent = salSortDesc ? "दिनांक: नवीनतम ↓" : "दिनांक: पुराने ↑";
+        renderSalarySlipsTable();
+      });
+
+      // Hub & Recycle Bin Filters
+      ["stuFeeSearch", "stuFeeClassFilter", "stuFeeStatusFilter"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", renderStudentFeesHub);
+        document.getElementById(id).addEventListener("change", renderStudentFeesHub);
+      });
+      ["staffSalSearch", "staffSalStatusFilter"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", renderStaffSalaryHub);
+        document.getElementById(id).addEventListener("change", renderStaffSalaryHub);
+      });
+      ["rbTypeFilter", "rbSearchInput"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", renderRecycleBin);
+        document.getElementById(id).addEventListener("change", renderRecycleBin);
+      });
+
+      // Modal Triggers & Controls
+      document.getElementById("openNewFeeReceiptBtn").addEventListener("click", () => openFeeReceiptModal(null));
+      document.getElementById("closeFeeModalBtn").addEventListener("click", () => document.getElementById("feeReceiptModal").classList.remove("open"));
+      document.getElementById("cancelFeeModalBtn").addEventListener("click", () => document.getElementById("feeReceiptModal").classList.remove("open"));
+      document.getElementById("feeModalClassSel").addEventListener("change", () => populateFeeModalStudents(null));
+      document.getElementById("feeModalStudentSel").addEventListener("change", () => {
+        document.getElementById("feeAmountInput").value = "";
+        refreshFeeModalSummary();
+      });
+      document.getElementById("feeAdvanceToggle").addEventListener("change", refreshFeeModalSummary);
+      document.querySelectorAll("#feeModeChips .money-mode-chip").forEach((c) => {
+        c.addEventListener("click", () => setFeeMode(c.dataset.mode));
+      });
+      document.querySelectorAll("#feeUpiProviderChips .money-mode-chip").forEach((c) => {
+        c.addEventListener("click", () => {
+          feeSelectedUpi = c.dataset.upi;
+          document.querySelectorAll("#feeUpiProviderChips .money-mode-chip").forEach((x) => x.classList.toggle("active", x.dataset.upi === feeSelectedUpi));
+        });
+      });
+      document.getElementById("saveFeeOnlyBtn").addEventListener("click", () => submitFeeReceipt(false));
+      document.getElementById("feeReceiptForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        submitFeeReceipt(true);
+      });
+
+      document.getElementById("openNewSalarySlipBtn").addEventListener("click", () => openSalarySlipModal(null));
+      document.getElementById("closeSalModalBtn").addEventListener("click", () => document.getElementById("salarySlipModal").classList.remove("open"));
+      document.getElementById("cancelSalModalBtn").addEventListener("click", () => document.getElementById("salarySlipModal").classList.remove("open"));
+      document.getElementById("salModalTeacherSel").addEventListener("change", updateSalaryModalSummary);
+      document.getElementById("salPayDateInput").addEventListener("change", updateSalaryModalSummary);
+      document.getElementById("salMonthYearInput").addEventListener("change", updateSalaryModalSummary);
+      ["salAmountInput", "salBonusInput", "salAllowanceInput", "salDeductionInput", "salLeaveCutInput", "salLoanCutInput"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", updateSalNetPreview);
+      });
+      document.querySelectorAll("#salModeChips .money-mode-chip").forEach((c) => {
+        c.addEventListener("click", () => setSalMode(c.dataset.mode));
+      });
+      document.querySelectorAll("#salUpiProviderChips .money-mode-chip").forEach((c) => {
+        c.addEventListener("click", () => {
+          salSelectedUpi = c.dataset.upi;
+          document.querySelectorAll("#salUpiProviderChips .money-mode-chip").forEach((x) => x.classList.toggle("active", x.dataset.upi === salSelectedUpi));
+        });
+      });
+      document.getElementById("saveSalOnlyBtn").addEventListener("click", () => submitSalarySlip(false));
+      document.getElementById("salarySlipForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        submitSalarySlip(true);
+      });
+
+      document.getElementById("closeEntityHistoryBtn").addEventListener("click", () => document.getElementById("entityHistoryModal").classList.remove("open"));
+
+      initAppShell(session, "money", "फीस व सैलरी प्रबंधन", () => loadAll(true));
+      await loadAll(false);
     }
   </script>
 </body>
