@@ -1054,22 +1054,6 @@ export const SECURITY_QUESTIONS_PRESET = [
   "आपके पहले विद्यालय का नाम क्या है?"
 ];
 
-export function validateSelfProfileMobileChange(newMobileRaw, currentMobileRaw, adminMobilesCsv) {
-  const clean = String(newMobileRaw || "").trim();
-  if (!clean) return null;
-  const digits = clean.replace(/\D/g, "");
-  const m10 = normalizeMobile10(clean);
-  if (digits.length > 0 && m10.length !== 10) {
-    return "कृपया सही 10 अंकों का मोबाइल नंबर दर्ज करें।";
-  }
-  const cur10 = normalizeMobile10(currentMobileRaw || "");
-  if (m10 && m10 !== cur10 && isMobileInAdminList(m10, adminMobilesCsv || "")) {
-    // Allow if user already owns an admin mobile or is STANDARD_USER; only block spoofing by non-admin teacher
-    return "ADMIN_MOBILE_CONFLICT";
-  }
-  return null;
-}
-
 async function resolveUserCredentialRecordByUsername(username, preferredCredKey = "") {
   const cleanUser = String(username || "").trim();
   const targetLower = cleanUser.toLowerCase();
