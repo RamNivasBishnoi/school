@@ -1484,6 +1484,62 @@ export async function saveHomeworkCheckItem(session, payloadObj) {
   return relPath;
 }
 
+export async function deleteHomeworkCheckToRecycleBin(session, recordObj, studentName = "") {
+  const { monthNode, dayNode } = parseCheckDateParts(recordObj.checkDate);
+  const cid = Number(recordObj.classId || 0);
+  const subId = Number(recordObj.subjectId || 0);
+  const id = Number(recordObj.id || 0);
+  const relPath = `homework_checks/${monthNode}/${dayNode}/cls_${cid}_sub_${subId}/${id}`;
+  const fullPath = resolveSchoolPath(session, relPath);
+
+  // Archive into recycle_bin with Android-compatible RecycleBinItem schema
+  const binId = Date.now();
+  const binPayload = {
+    id: binId,
+    itemType: "HOMEWORK_CHECK",
+    originalId: id,
+    title: `${studentName || `विद्यार्थी #${recordObj.studentId}`} — ${recordObj.subjectName || "गृहकार्य"}`,
+    subtitle: `दिनांक: ${recordObj.checkDate || "-"} • स्लॉट #${recordObj.checkSlotIndex || 1}`,
+    itemDataJson: JSON.stringify(recordObj),
+    jsonData: JSON.stringify(recordObj),
+    deletedBy: session.displayName || session.username || "Web User",
+    deletedAt: new Date(binId).toISOString().slice(0, 16).replace("T", " "),
+    deletedTimestamp: binId,
+    sessionId: Number(session.activeSessionId || 1),
+    currentSessionId: Number(session.activeSessionId || 1)
+  };
+  await saveSchoolEntityItem(session, "recycle_bin", binId, binPayload);
+
+  // Remove original check node from Firebase RTDB
+  await rtdbPut(session.dataUrl, fullPath, null, session.webApiKey);
+  clearEntityCache(session, "homework_checks");
+  await emitLiveSignal(session, "homework_checks", `${session.sessionKey}/${relPath}`);
+  return binPayload;
+}
+
+export async function restoreHomeworkCheckFromRecycleBin(session, binItem, targetSlotIndex = null) {
+  let parsed = null;
+  try {
+    const rawData = binItem.itemDataJson || binItem.jsonData;
+    parsed = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
+  } catch (_) {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("रिस्टोर करने योग्य होमवर्क डेटा अमान्य है।");
+  }
+  const restored = {
+    ...parsed,
+    checkSlotIndex: targetSlotIndex && Number(targetSlotIndex) > 0 ? Number(targetSlotIndex) : Number(parsed.checkSlotIndex || 1),
+    updatedAt: Date.now()
+  };
+  await saveHomeworkCheckItem(session, restored);
+  const binPath = resolveSchoolPath(session, `recycle_bin/${binItem.id}`);
+  await rtdbPut(session.dataUrl, binPath, null, session.webApiKey);
+  clearEntityCache(session, "recycle_bin");
+  return restored;
+}
+
 // Exact Android Firebase RTDB parity for Exam Marks (AES-256-GCM MARKS_V1 encrypted):
 // <nodeName>/<sessionKey>/exam_marks/<id>
 export async function saveExamMarkItem(session, markObj) {
@@ -2652,14 +2708,18 @@ export function computeAttendanceTimeWindow(timingNode, now = new Date()) {
     if (en !== null) parsedEnds.push(en);
   });
 
-  const startMinutes = parsedStarts.length > 0 ? Math.min(...parsedStarts) : fallbackStart;
-  const defaultEndMinutes = Math.max(
+  const schoolStartMinutes = parsedStarts.length > 0 ? Math.min(...parsedStarts) : fallbackStart;
+  const schoolEndMinutes = Math.max(
     parsedEnds.length > 0 ? Math.max(...parsedEnds) : fallbackEnd,
-    startMinutes
+    schoolStartMinutes
   );
 
+  // Expanded default window: 1 hour before school start to 1 hour after school end
+  const startMinutes = Math.max(0, schoolStartMinutes - 60);
+  const defaultEndMinutes = Math.min(23 * 60 + 59, schoolEndMinutes + 60);
+
   const rawCutoff = Number(node.attendanceCutoffMinutes);
-  const customCutoff = Number.isFinite(rawCutoff) && rawCutoff >= 0 && rawCutoff <= (23 * 60 + 59) && rawCutoff >= startMinutes
+  const customCutoff = Number.isFinite(rawCutoff) && rawCutoff > schoolStartMinutes && rawCutoff <= (23 * 60 + 59)
     ? Math.floor(rawCutoff)
     : null;
   const effectiveEndMinutes = customCutoff !== null ? customCutoff : defaultEndMinutes;
@@ -2670,17 +2730,23 @@ export function computeAttendanceTimeWindow(timingNode, now = new Date()) {
   const isAllowedNow = !isBeforeStart && !isAfterEnd;
   const profileHindiName = isWinter ? "शीतकालीन" : "ग्रीष्मकालीन";
   const startFormatted = formatMinutesTo12Hour(startMinutes);
+  const schoolStartFormatted = formatMinutesTo12Hour(schoolStartMinutes);
+  const schoolEndFormatted = formatMinutesTo12Hour(schoolEndMinutes);
   const defaultEndFormatted = formatMinutesTo12Hour(defaultEndMinutes);
   const effectiveEndFormatted = formatMinutesTo12Hour(effectiveEndMinutes);
   const windowLabel = `${startFormatted} से ${effectiveEndFormatted}`;
 
   const blockedHindiMessage = isBeforeStart
-    ? `स्कूल समय से पहले हाजिरी बंद है! ${profileHindiName} टाइम-टेबल के अनुसार हाजिरी ${windowLabel} तक ही सेव या अपडेट की जा सकती है।`
+    ? `निर्धारित समय से पहले हाजिरी बंद है! ${profileHindiName} टाइम-टेबल के अनुसार हाजिरी ${windowLabel} तक ही सेव या अपडेट की जा सकती है।`
     : `हाजिरी का निर्धारित समय (${effectiveEndFormatted}) समाप्त हो गया है! ${profileHindiName} टाइम-टेबल के अनुसार हाजिरी केवल ${windowLabel} तक ही सेव या अपडेट की जा सकती है।`;
 
   return {
     activeProfile,
     profileHindiName,
+    schoolStartMinutes,
+    schoolEndMinutes,
+    schoolStartFormatted,
+    schoolEndFormatted,
     startMinutes,
     defaultEndMinutes,
     effectiveEndMinutes,
@@ -2696,6 +2762,423 @@ export function computeAttendanceTimeWindow(timingNode, now = new Date()) {
   };
 }
 
+export function getHalfDayBoundaryMinutes(timingNode) {
+  const { isWinter, slots } = resolveActiveTimingSlots(timingNode);
+  let fourthEnd = null;
+  let fifthStart = null;
+  let lunchStart = null;
+  const starts = [];
+  const ends = [];
+
+  (slots || []).forEach((slot) => {
+    const st = parseTimeToMinutesOfDay(slot.startTime);
+    const en = parseTimeToMinutesOfDay(slot.endTime);
+    if (st !== null) starts.push(st);
+    if (en !== null) ends.push(en);
+    const nm = String(slot.name || "").trim().toLowerCase();
+    const pNum = bellDetectPeriodNumber(nm);
+    if (pNum === 4 && en !== null) fourthEnd = en;
+    if (pNum === 5 && st !== null) fifthStart = st;
+    if ((nm.includes("मध्यान्ह") || nm.includes("अन्तराल") || nm.includes("lunch") || nm.includes("interval") || nm.includes("recess")) && st !== null) {
+      lunchStart = st;
+    }
+  });
+
+  if (fourthEnd !== null) return fourthEnd;
+  if (lunchStart !== null) return lunchStart;
+  if (fifthStart !== null) return fifthStart;
+  if (starts.length > 0 && ends.length > 0) {
+    return Math.floor((Math.min(...starts) + Math.max(...ends)) / 2);
+  }
+  return isWinter ? (12 * 60 + 40) : (10 * 60 + 40);
+}
+
+export function getCurrentLiveSlot(timingNode, now = new Date()) {
+  const { activeProfile, isWinter, slots } = resolveActiveTimingSlots(timingNode);
+  const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  for (const slot of (slots || [])) {
+    const st = parseTimeToMinutesOfDay(slot.startTime);
+    const en = parseTimeToMinutesOfDay(slot.endTime);
+    if (st === null || en === null || en <= st) continue;
+    if (nowSec >= st * 60 && nowSec < en * 60) {
+      const nm = String(slot.name || "").trim();
+      const lower = nm.toLowerCase();
+      const periodNumber = bellDetectPeriodNumber(lower);
+      const isPrayer = lower.includes("प्रार्थना") || lower.includes("prayer") || lower.includes("assembly");
+      const isBreak = lower.includes("मध्यान्ह") || lower.includes("अन्तराल") || lower.includes("lunch") || lower.includes("interval") || lower.includes("recess");
+      return {
+        activeProfile,
+        profileHindiName: isWinter ? "शीतकालीन" : "ग्रीष्मकालीन",
+        name: nm || (periodNumber > 0 ? `${periodNumber}वां कालांश` : "विद्यालय समय"),
+        periodNumber: periodNumber > 0 ? periodNumber : null,
+        startTime: formatMinutesTo12Hour(st),
+        endTime: formatMinutesTo12Hour(en),
+        startMinutes: st,
+        endMinutes: en,
+        remainingSeconds: Math.max(0, en * 60 - nowSec),
+        isPeriod: periodNumber >= 1 && periodNumber <= 8,
+        isPrayer,
+        isBreak
+      };
+    }
+  }
+  return null;
+}
+
+export const TEACHER_ATT_REMARKS = {
+  DB_SELF: "DB saved",
+  HW_SELF: "HW saved",
+  ATT_SELF: "self saved",
+  ADMIN: "Admin saved",
+  STANDARD: "Office saved"
+};
+
+export function isTeacherRecordLockedByManagement(rec) {
+  if (!rec) return false;
+  const rem = String(rec.remarks || "").trim().toLowerCase();
+  if (!rem) return false;
+  if (/\badmin\s+saved\b/.test(rem) || /\boffice\s+saved\b/.test(rem)) return true;
+  if (/\bsaved\s+by\s+(admin|standard|office)\b/.test(rem)) return true;
+  return false;
+}
+
+export function normalizeTeacherMeetingCode(raw) {
+  const s = String(raw || "").trim().toUpperCase();
+  if (!s) return "";
+  if (s === "P" || s === "PRESENT") return "PRESENT";
+  if (s === "A" || s === "ABSENT" || s === "SANDWICH_ABSENT") return "ABSENT";
+  if (s === "L" || s === "LEAVE" || s === "CL" || s === "SL" || s === "ML" || s === "PL") return "LEAVE";
+  if (s === "HD" || s === "HALF_DAY" || s === "HALF DAY") return "HALF_DAY";
+  return s;
+}
+
+export function evaluateWebTeacherDayStatus(todayRec, timingNode, isTodayHoliday = false, now = new Date()) {
+  const halfDayBoundaryMinutes = getHalfDayBoundaryMinutes(timingNode);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const isSecondHalf = currentMinutes >= halfDayBoundaryMinutes;
+  const boundaryFormatted = formatMinutesTo12Hour(halfDayBoundaryMinutes);
+
+  if (isTodayHoliday) {
+    return {
+      isMarked: false,
+      isEffectivePresentNow: false,
+      isLockedByAdmin: false,
+      isSecondHalf,
+      halfDayBoundaryMinutes,
+      m1: "",
+      m2: "",
+      statusLabel: "अवकाश",
+      portalMessage: "आज अवकाश होने के कारण शिक्षक हाजिरी व दैनिक कक्षा कार्य बंद है।",
+      studentAttendanceBlockMessage: "आज अवकाश होने के कारण विद्यार्थी उपस्थिति दर्ज नहीं की जा सकती।",
+      homeworkBlockMessage: "आज अवकाश होने के कारण गृहकार्य जांच सहेजी नहीं जा सकती।",
+      needsQuickAttendancePopup: false,
+      shouldRedirectToStaffAttendance: false
+    };
+  }
+
+  const remLower = String(todayRec?.remarks || "").trim().toLowerCase();
+  const isAutoHolidayRemark =
+    remLower === "sunday marked" ||
+    remLower === "holiday marked" ||
+    remLower === "sunday holiday marked";
+
+  if (!todayRec || isAutoHolidayRemark) {
+    return {
+      isMarked: false,
+      isEffectivePresentNow: false,
+      isLockedByAdmin: false,
+      isSecondHalf,
+      halfDayBoundaryMinutes,
+      m1: "",
+      m2: "",
+      statusLabel: "हाजिरी लंबित",
+      portalMessage: "आज आपकी हाजिरी अभी सेव नहीं हुई है। कृपया पहले अपनी उपस्थिति (Present) सेव करें।",
+      studentAttendanceBlockMessage: "आज आपकी हाजिरी सेव नहीं है। कृपया पहले अपनी आज की उपस्थिति (Present) सेव करें, उसके बाद ही विद्यार्थी उपस्थिति सेव की जा सकती है।",
+      homeworkBlockMessage: null,
+      needsQuickAttendancePopup: true,
+      shouldRedirectToStaffAttendance: false
+    };
+  }
+
+  const isLockedByAdmin = isTeacherRecordLockedByManagement(todayRec);
+  let m1 = normalizeTeacherMeetingCode(todayRec.meeting1Status || todayRec.status);
+  let m2 = normalizeTeacherMeetingCode(todayRec.meeting2Status || m1);
+
+  if (!m1 && !m2) {
+    return {
+      isMarked: false,
+      isEffectivePresentNow: false,
+      isLockedByAdmin: false,
+      isSecondHalf,
+      halfDayBoundaryMinutes,
+      m1: "",
+      m2: "",
+      statusLabel: "हाजिरी लंबित",
+      portalMessage: "आज आपकी हाजिरी अभी सेव नहीं हुई है। कृपया पहले अपनी उपस्थिति (Present) सेव करें।",
+      studentAttendanceBlockMessage: "आज आपकी हाजिरी सेव नहीं है। कृपया पहले अपनी आज की उपस्थिति (Present) सेव करें, उसके बाद ही विद्यार्थी उपस्थिति सेव की जा सकती है।",
+      homeworkBlockMessage: null,
+      needsQuickAttendancePopup: true,
+      shouldRedirectToStaffAttendance: false
+    };
+  }
+
+  // Normalize single HALF_DAY code to first-half present / second-half absent
+  if (m1 === "HALF_DAY" && (m2 === "HALF_DAY" || !m2)) {
+    m1 = "PRESENT";
+    m2 = "ABSENT";
+  } else if (m1 === "HALF_DAY") {
+    m1 = "PRESENT";
+  } else if (m2 === "HALF_DAY") {
+    m2 = "PRESENT";
+  }
+
+  const m1Present = m1 === "PRESENT";
+  const m2Present = m2 === "PRESENT";
+  const isEffectivePresentNow = isSecondHalf ? m2Present : m1Present;
+  const lockSuffix = isLockedByAdmin ? " (Admin द्वारा लॉक)" : "";
+
+  if (m1Present && m2Present) {
+    return {
+      isMarked: true,
+      isEffectivePresentNow: true,
+      isLockedByAdmin,
+      isSecondHalf,
+      halfDayBoundaryMinutes,
+      m1,
+      m2,
+      statusLabel: "उपस्थित (P) ✓",
+      portalMessage: `आपकी आज की उपस्थिति (Present) दर्ज है${lockSuffix}।`,
+      studentAttendanceBlockMessage: null,
+      homeworkBlockMessage: null,
+      needsQuickAttendancePopup: false,
+      shouldRedirectToStaffAttendance: false
+    };
+  }
+
+  if (m1Present && !m2Present) {
+    if (!isSecondHalf) {
+      return {
+        isMarked: true,
+        isEffectivePresentNow: true,
+        isLockedByAdmin,
+        isSecondHalf,
+        halfDayBoundaryMinutes,
+        m1,
+        m2,
+        statusLabel: "प्रथम अर्ध-दिवस (P / HD)",
+        portalMessage: `आपकी प्रथम अर्ध-दिवस उपस्थिति दर्ज है${lockSuffix}। ${boundaryFormatted} (मध्यान्ह) के बाद द्वितीय अर्ध-दिवस में कार्य बंद रहेगा।`,
+        studentAttendanceBlockMessage: null,
+        homeworkBlockMessage: null,
+        needsQuickAttendancePopup: false,
+        shouldRedirectToStaffAttendance: false
+      };
+    }
+    const msg = `आज आपकी उपस्थिति केवल प्रथम अर्ध-दिवस (Half-Day) तक ही दर्ज है। द्वितीय अर्ध-दिवस (${boundaryFormatted} के बाद) में अनुपस्थित/अवकाश होने के कारण आप अभी विद्यार्थी उपस्थिति या गृहकार्य सेव नहीं कर सकते${lockSuffix}।`;
+    return {
+      isMarked: true,
+      isEffectivePresentNow: false,
+      isLockedByAdmin,
+      isSecondHalf,
+      halfDayBoundaryMinutes,
+      m1,
+      m2,
+      statusLabel: "प्रथम अर्ध-दिवस पूर्ण (अभी बंद)",
+      portalMessage: msg,
+      studentAttendanceBlockMessage: msg,
+      homeworkBlockMessage: msg,
+      needsQuickAttendancePopup: false,
+      shouldRedirectToStaffAttendance: !isLockedByAdmin
+    };
+  }
+
+  if (!m1Present && m2Present) {
+    if (isSecondHalf) {
+      return {
+        isMarked: true,
+        isEffectivePresentNow: true,
+        isLockedByAdmin,
+        isSecondHalf,
+        halfDayBoundaryMinutes,
+        m1,
+        m2,
+        statusLabel: "द्वितीय अर्ध-दिवस (HD / P)",
+        portalMessage: `आपकी द्वितीय अर्ध-दिवस उपस्थिति दर्ज है${lockSuffix}।`,
+        studentAttendanceBlockMessage: null,
+        homeworkBlockMessage: null,
+        needsQuickAttendancePopup: false,
+        shouldRedirectToStaffAttendance: false
+      };
+    }
+    const msg = `आज आपकी उपस्थिति केवल द्वितीय अर्ध-दिवस (${boundaryFormatted} / 5वें कालांश से) में दर्ज है। अभी प्रथम अर्ध-दिवस में आप विद्यार्थी उपस्थिति या गृहकार्य सेव नहीं कर सकते${lockSuffix}।`;
+    return {
+      isMarked: true,
+      isEffectivePresentNow: false,
+      isLockedByAdmin,
+      isSecondHalf,
+      halfDayBoundaryMinutes,
+      m1,
+      m2,
+      statusLabel: "द्वितीय अर्ध-दिवस (अभी बंद)",
+      portalMessage: msg,
+      studentAttendanceBlockMessage: msg,
+      homeworkBlockMessage: msg,
+      needsQuickAttendancePopup: false,
+      shouldRedirectToStaffAttendance: !isLockedByAdmin
+    };
+  }
+
+  const isLeave = m1 === "LEAVE" || m2 === "LEAVE";
+  const statusWord = isLeave ? "अवकाश (CL / Leave)" : "अनुपस्थित (Absent)";
+  const msg = isLockedByAdmin
+    ? `आज आपकी उपस्थिति Admin द्वारा ${statusWord} दर्ज की गई है। इसे आप स्वयं नहीं बदल सकते और न ही आज विद्यार्थी उपस्थिति या गृहकार्य सेव कर सकते हैं।`
+    : `आज आपकी उपस्थिति ${statusWord} दर्ज है। जब तक आपकी उपस्थिति Present नहीं होती, आप विद्यार्थी उपस्थिति या गृहकार्य सेव नहीं कर सकते।`;
+
+  return {
+    isMarked: true,
+    isEffectivePresentNow: false,
+    isLockedByAdmin,
+    isSecondHalf,
+    halfDayBoundaryMinutes,
+    m1,
+    m2,
+    statusLabel: isLeave ? "अवकाश (CL/L)" : "अनुपस्थित (A)",
+    portalMessage: msg,
+    studentAttendanceBlockMessage: msg,
+    homeworkBlockMessage: msg,
+    needsQuickAttendancePopup: false,
+    shouldRedirectToStaffAttendance: !isLockedByAdmin
+  };
+}
+
+export function understoodOkLabel(gender) {
+  const g = String(gender || "").trim().toLowerCase();
+  if (g === "female" || g === "f" || g.includes("महिला") || g.includes("स्त्री") || g.includes("girl") || g.includes("woman")) {
+    return "समझ गई (OK)";
+  }
+  return "समझ गया (OK)";
+}
+
+export function evaluateWebTeacherDateHomeworkPolicy(dateIso, attendanceRecord, isDateHoliday = false) {
+  if (isDateHoliday) {
+    return {
+      isAllowed: false,
+      message: "चुनी गई दिनांक को रविवार/अवकाश होने के कारण गृहकार्य चेक सेव नहीं किया जा सकता।"
+    };
+  }
+  if (!attendanceRecord) {
+    return {
+      isAllowed: false,
+      message: `चुनी गई दिनांक (${dateIso}) को आपकी शिक्षक उपस्थिति दर्ज नहीं है। पहले उस दिन की उपस्थिति दर्ज होना आवश्यक है।`
+    };
+  }
+  const m1 = String(attendanceRecord.meeting1Status || attendanceRecord.status || "").trim().toUpperCase();
+  const m2 = String(attendanceRecord.meeting2Status || attendanceRecord.status || "").trim().toUpperCase();
+  const isP = (s) => s === "PRESENT" || s === "P" || s === "HALF_DAY" || s === "HD" || s === "LATE";
+  const isL = (s) => s === "LEAVE" || s === "CL" || s === "L" || s === "SICK_LEAVE" || s === "MEDICAL_LEAVE" || s === "ON_LEAVE";
+  if (isP(m1) || isP(m2)) {
+    return { isAllowed: true, message: "" };
+  }
+  const statusWord = (isL(m1) || isL(m2)) ? "अवकाश (Leave / CL)" : "अनुपस्थित (Absent)";
+  return {
+    isAllowed: false,
+    message: `चुनी गई दिनांक (${dateIso}) को आपकी उपस्थिति ${statusWord} दर्ज है। इसलिए उस दिन के लिए गृहकार्य चेक सेव नहीं किया जा सकता।`
+  };
+}
+
+export function sortActiveSchoolBusRoutes(busRoutes = []) {
+  return (busRoutes || [])
+    .filter((r) => r && r.isActive !== false)
+    .slice()
+    .sort((a, b) => {
+      const na = Number((String(a.routeName || "").match(/(\d+)/) || [])[1] || 999999);
+      const nb = Number((String(b.routeName || "").match(/(\d+)/) || [])[1] || 999999);
+      if (na !== nb) return na - nb;
+      return Number(a.id || 0) - Number(b.id || 0);
+    })
+    .slice(0, 10);
+}
+
+export function parseBusRouteTimingsMap(timingNode, profile = "SUMMER") {
+  const out = new Map();
+  if (!timingNode || typeof timingNode !== "object") return out;
+  const pKey = String(profile || "SUMMER").trim().toUpperCase() === "WINTER" ? "winter" : "summer";
+  const container = timingNode.bus_route_timings || timingNode.busRouteTimings || null;
+  if (!container || typeof container !== "object") return out;
+  const listOrObj = container[pKey] || container[pKey.toUpperCase()] || null;
+  if (!listOrObj) return out;
+  const entries = Array.isArray(listOrObj) ? listOrObj : Object.values(listOrObj);
+  entries.forEach((item) => {
+    if (!item || typeof item !== "object") return;
+    const rid = Number(item.routeId || 0);
+    if (rid <= 0) return;
+    out.set(rid, {
+      routeId: rid,
+      routeName: String(item.routeName || "").trim(),
+      morningStartTime: String(item.morningStartTime || "").trim(),
+      morningSchoolArrival: String(item.morningSchoolArrival || "").trim(),
+      eveningSchoolDeparture: String(item.eveningSchoolDeparture || "").trim(),
+      eveningLastStopArrival: String(item.eveningLastStopArrival || "").trim()
+    });
+  });
+  return out;
+}
+
+export function getDefaultBusRouteTimingEntry(route, timingNode, profile = "SUMMER") {
+  const rid = Number(route?.id || 0);
+  const rName = String(route?.routeName || `Route ${rid}`).trim();
+  const saved = parseBusRouteTimingsMap(timingNode, profile).get(rid);
+  const isWinter = String(profile || "SUMMER").trim().toUpperCase() === "WINTER";
+  const parsedStops = bellParseStopTimings(route?.stops, route?.stopTimingsJson);
+  const schoolStop = parsedStops.find((st) => {
+    const sn = String(st.stopName || "").toLowerCase();
+    return sn.includes("school") || sn.includes("gate") || sn.includes("स्कूल") || sn.includes("विद्यालय");
+  });
+  const firstStop = parsedStops[0] || null;
+  const lastStop = parsedStops.length > 0 ? parsedStops[parsedStops.length - 1] : null;
+  return {
+    routeId: rid,
+    routeName: rName,
+    morningStartTime: saved?.morningStartTime || firstStop?.morningTime || (isWinter ? "08:50 AM" : "06:50 AM"),
+    morningSchoolArrival: saved?.morningSchoolArrival || schoolStop?.morningTime || (isWinter ? "09:25 AM" : "07:25 AM"),
+    eveningSchoolDeparture: saved?.eveningSchoolDeparture || schoolStop?.eveningTime || firstStop?.eveningTime || (isWinter ? "03:55 PM" : "01:55 PM"),
+    eveningLastStopArrival: saved?.eveningLastStopArrival || lastStop?.eveningTime || (isWinter ? "04:30 PM" : "02:30 PM")
+  };
+}
+
+export function getEffectiveBusRouteEveningDepartureMinutes(route, timingNode, profile = null) {
+  const activeProf = profile || String(timingNode?.active_profile || timingNode?.activeProfile || "SUMMER").trim().toUpperCase();
+  const rid = Number(route?.id || 0);
+  const saved = parseBusRouteTimingsMap(timingNode, activeProf).get(rid);
+  if (saved && saved.eveningSchoolDeparture) {
+    const m = parseTimeToMinutesOfDay(saved.eveningSchoolDeparture);
+    if (m !== null) return m;
+  }
+  const parsedStops = bellParseStopTimings(route?.stops, route?.stopTimingsJson);
+  if (parsedStops.length > 0) {
+    const schoolStop = parsedStops.find((st) => {
+      const sn = String(st.stopName || "").toLowerCase();
+      return sn.includes("school") || sn.includes("gate") || sn.includes("स्कूल") || sn.includes("विद्यालय");
+    }) || parsedStops[0];
+    const m = parseTimeToMinutesOfDay(schoolStop.eveningTime);
+    if (m !== null) return m;
+  }
+  return null;
+}
+
+function toHtmlTimeInputValue(timeStr) {
+  const mins = parseTimeToMinutesOfDay(timeStr);
+  if (mins === null) return "07:00";
+  const h = String(Math.floor(mins / 60) % 24).padStart(2, "0");
+  const m = String(mins % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function fromHtmlTimeInputTo12Hour(hhmm) {
+  const mins = parseTimeToMinutesOfDay(hhmm);
+  if (mins === null) return "";
+  return formatMinutesTo12Hour(mins);
+}
+
 // ==================== OFFLINE AUTOMATED SCHOOL BELL + HINDI TTS ENGINE ====================
 const BELL_GITHUB_CONTENTS_URL = "https://api.github.com/repos/vidya-track/school/contents/sound";
 const BELL_GITHUB_RAW_BASE = "https://raw.githubusercontent.com/vidya-track/school/main/sound/";
@@ -2703,14 +3186,18 @@ const BELL_CACHE_NAME = "vidyatrack-school-bells-v1";
 const BELL_META_STORAGE_KEY = "vt_bell_sound_meta_v1";
 const BELL_FIRED_STORAGE_KEY = "vt_bell_fired_v1";
 const BELL_AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm"]);
-const BELL_LOGICAL_KEYS = [
+const BELL_CORE_KEYS = [
   "school_start", "prayer",
   "first", "second", "third", "fourth",
   "lunch_start", "lunch_end",
   "fifth", "sixth", "seventh", "eighth",
-  "school_end",
-  "route_one", "route_two", "route_three"
+  "school_end"
 ];
+const BELL_ROUTE_KEYS = [
+  "route_one", "route_two", "route_three", "route_four", "route_five",
+  "route_six", "route_seven", "route_eight", "route_nine", "route_ten"
+];
+const BELL_LOGICAL_KEYS = [...BELL_CORE_KEYS, ...BELL_ROUTE_KEYS];
 const BELL_RAW_FALLBACKS = {
   school_start: ["school start.mp3", "school_start.mp3", "school-start.mp3", "school start.wav"],
   prayer: ["prayer.mp3", "prarthna.mp3", "prayer.wav"],
@@ -2727,7 +3214,14 @@ const BELL_RAW_FALLBACKS = {
   school_end: ["school end.mp3", "school_end.mp3", "school-end.mp3", "school end.wav"],
   route_one: ["route one.mp3", "route_one.mp3", "route-one.mp3", "route 1.mp3", "route_1.mp3", "route one.wav"],
   route_two: ["route two.mp3", "route_two.mp3", "route-two.mp3", "route 2.mp3", "route_2.mp3", "route two.wav"],
-  route_three: ["route three.mp3", "route_three.mp3", "route-three.mp3", "route 3.mp3", "route_3.mp3", "route three.wav"]
+  route_three: ["route three.mp3", "route_three.mp3", "route-three.mp3", "route 3.mp3", "route_3.mp3", "route three.wav"],
+  route_four: ["route four.mp3", "route_four.mp3", "route-four.mp3", "route 4.mp3", "route_4.mp3", "route four.wav"],
+  route_five: ["route five.mp3", "route_five.mp3", "route-five.mp3", "route 5.mp3", "route_5.mp3", "route five.wav"],
+  route_six: ["route six.mp3", "route_six.mp3", "route-six.mp3", "route 6.mp3", "route_6.mp3", "route six.wav"],
+  route_seven: ["route seven.mp3", "route_seven.mp3", "route-seven.mp3", "route 7.mp3", "route_7.mp3", "route seven.wav"],
+  route_eight: ["route eight.mp3", "route_eight.mp3", "route-eight.mp3", "route 8.mp3", "route_8.mp3", "route eight.wav"],
+  route_nine: ["route nine.mp3", "route_nine.mp3", "route-nine.mp3", "route 9.mp3", "route_9.mp3", "route nine.wav"],
+  route_ten: ["route ten.mp3", "route_ten.mp3", "route-ten.mp3", "route 10.mp3", "route_10.mp3", "route ten.wav"]
 };
 const BELL_PERIOD_KEYS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
 const BELL_HINDI_ORDINALS = ["पहला", "दूसरा", "तीसरा", "चौथा", "पांचवां", "छठा", "सातवां", "आठवां"];
@@ -2747,6 +3241,7 @@ let _bellState = {
   needsTeacherPresent: false,
   allowVoice: false,
   events: [],
+  activeSchoolRouteKeys: [],
   cachedKeys: {}
 };
 
@@ -2805,7 +3300,14 @@ function bellResolveLogicalKeys(fileName) {
     school_end: "school_end", schoolend: "school_end", end_school: "school_end", closing: "school_end", dismissal: "school_end", chhutti: "school_end",
     route_one: "route_one", routeone: "route_one", route_1: "route_one", route1: "route_one", bus_route_1: "route_one", bus_1: "route_one",
     route_two: "route_two", routetwo: "route_two", route_2: "route_two", route2: "route_two", bus_route_2: "route_two", bus_2: "route_two",
-    route_three: "route_three", routethree: "route_three", route_3: "route_three", route3: "route_three", bus_route_3: "route_three", bus_3: "route_three"
+    route_three: "route_three", routethree: "route_three", route_3: "route_three", route3: "route_three", bus_route_3: "route_three", bus_3: "route_three",
+    route_four: "route_four", routefour: "route_four", route_4: "route_four", route4: "route_four", bus_route_4: "route_four", bus_4: "route_four",
+    route_five: "route_five", routefive: "route_five", route_5: "route_five", route5: "route_five", bus_route_5: "route_five", bus_5: "route_five",
+    route_six: "route_six", routesix: "route_six", route_6: "route_six", route6: "route_six", bus_route_6: "route_six", bus_6: "route_six",
+    route_seven: "route_seven", routeseven: "route_seven", route_7: "route_seven", route7: "route_seven", bus_route_7: "route_seven", bus_7: "route_seven",
+    route_eight: "route_eight", routeeight: "route_eight", route_8: "route_eight", route8: "route_eight", bus_route_8: "route_eight", bus_8: "route_eight",
+    route_nine: "route_nine", routenine: "route_nine", route_9: "route_nine", route9: "route_nine", bus_route_9: "route_nine", bus_9: "route_nine",
+    route_ten: "route_ten", routeten: "route_ten", route_10: "route_ten", route10: "route_ten", bus_route_10: "route_ten", bus_10: "route_ten"
   };
   if (exactMap[norm]) out.push(exactMap[norm]);
   if (out.length === 0) {
@@ -3123,7 +3625,7 @@ export async function refreshVidyaTrackBellEngine({ forceRefresh = false, trigge
 
   _bellState.syncPromise = (async () => {
     try {
-      const [timingNode, holidays, busRoutes, periods, classes, subjects, teachers, attendance] = await Promise.all([
+      const [timingNode, holidays, busRoutes, periods, classes, subjects, teachers, attendance, students, subjectAssignments] = await Promise.all([
         fetchSchoolEntity(session, "School_Timing", forceRefresh).catch(() => null),
         fetchSchoolEntity(session, "holidays", forceRefresh).catch(() => []),
         fetchSchoolEntity(session, "bus_routes", forceRefresh).catch(() => []),
@@ -3131,7 +3633,9 @@ export async function refreshVidyaTrackBellEngine({ forceRefresh = false, trigge
         fetchSchoolEntity(session, "classes", forceRefresh).catch(() => []),
         fetchSchoolEntity(session, "subjects", forceRefresh).catch(() => []),
         fetchSchoolEntity(session, "teachers", forceRefresh).catch(() => []),
-        fetchSchoolEntity(session, "attendance", forceRefresh).catch(() => [])
+        fetchSchoolEntity(session, "attendance", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "students", forceRefresh).catch(() => []),
+        fetchSchoolEntity(session, "teacher_subject_assignments", forceRefresh).catch(() => [])
       ]);
 
       const now = new Date();
@@ -3173,18 +3677,15 @@ export async function refreshVidyaTrackBellEngine({ forceRefresh = false, trigge
 
       let teacherPresentToday = false;
       if (isTeacherOnly && myTeacherId > 0) {
-        const recs = (attendance || []).filter((a) =>
-          String(a.targetType || "").toUpperCase() === "TEACHER" &&
-          Number(a.targetId) === myTeacherId &&
-          bellToIsoDate(a.date) === todayIso
-        );
-        teacherPresentToday = recs.some((a) => {
-          const rem = String(a.remarks || "").trim().toLowerCase();
-          if (rem === "sunday marked" || rem === "holiday marked" || rem === "sunday holiday marked") return false;
-          const m1 = String(a.meeting1Status || a.status || "").trim().toUpperCase();
-          const m2 = String(a.meeting2Status || "").trim().toUpperCase();
-          return m1 === "PRESENT" || m2 === "PRESENT" || m1 === "P" || m2 === "P" || m1 === "HALF_DAY" || m2 === "HALF_DAY";
-        });
+        const recs = (attendance || [])
+          .filter((a) =>
+            String(a.targetType || "").toUpperCase() === "TEACHER" &&
+            Number(a.targetId) === myTeacherId &&
+            bellToIsoDate(a.date) === todayIso
+          )
+          .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+        const evalRes = evaluateWebTeacherDayStatus(recs[0] || null, timingNode, false, now);
+        teacherPresentToday = evalRes.isEffectivePresentNow;
       }
 
       if (!isStandardOrAdmin && (!isTeacherOnly || !teacherPresentToday)) {
@@ -3244,30 +3745,43 @@ export async function refreshVidyaTrackBellEngine({ forceRefresh = false, trigge
         addCue(Math.max(...endMins), "school_end", "विद्यालय अवकाश (छुट्टी)");
       }
 
-      const activeRoutes = (busRoutes || [])
-        .filter((r) => r && r.isActive !== false)
-        .map((r, idx) => {
-          const rName = String(r.routeName || "").trim();
-          const parsedStops = bellParseStopTimings(r.stops, r.stopTimingsJson);
-          if (parsedStops.length === 0) return null;
-          const schoolStop = parsedStops.find((st) => {
-            const sn = st.stopName.toLowerCase();
-            return sn.includes("school") || sn.includes("gate") || sn.includes("स्कूल") || sn.includes("विद्यालय");
-          }) || parsedStops[0];
-          const evMin = parseTimeToMinutesOfDay(schoolStop.eveningTime);
-          if (evMin === null) return null;
-          const mNum = rName.match(/(\d+)/);
-          const routeNo = mNum ? Number(mNum[1]) : (idx + 1);
-          return { id: Number(r.id || idx), routeNo, name: rName || `रूट ${idx + 1}`, evMin };
-        })
-        .filter(Boolean)
-        .sort((a, b) => (a.routeNo - b.routeNo) || (a.id - b.id))
-        .slice(0, 3);
+      // Determine allowed bus route IDs for Teacher role (only routes having >= 1 active student in teacher's classes)
+      let allowedTeacherRouteIds = null;
+      if (isTeacherOnly && myTeacherId > 0) {
+        const myClassIds = new Set();
+        (classes || []).forEach((c) => {
+          if (Number(c.classTeacherId) === myTeacherId) myClassIds.add(Number(c.id));
+        });
+        if (Number(myTeacher?.classTeacherOfClassId) > 0) myClassIds.add(Number(myTeacher.classTeacherOfClassId));
+        (subjectAssignments || []).forEach((a) => {
+          if (Number(a.teacherId) === myTeacherId && Number(a.classId) > 0) myClassIds.add(Number(a.classId));
+        });
+        (periods || []).forEach((p) => {
+          if ((Number(p.teacherId) === myTeacherId || Number(p.secondTeacherId) === myTeacherId) && Number(p.classId) > 0) {
+            myClassIds.add(Number(p.classId));
+          }
+        });
+        allowedTeacherRouteIds = new Set();
+        (students || []).forEach((st) => {
+          if (st && st.isActive !== false && st.isBusUser && Number(st.busRouteId) > 0 && myClassIds.has(Number(st.classId))) {
+            allowedTeacherRouteIds.add(Number(st.busRouteId));
+          }
+        });
+      }
 
-      const routeKeys = ["route_one", "route_two", "route_three"];
-      const routeLabels = ["बस रूट 1 प्रस्थान", "बस रूट 2 प्रस्थान", "बस रूट 3 प्रस्थान"];
-      activeRoutes.forEach((r, idx) => {
-        addCue(r.evMin, routeKeys[idx], `${routeLabels[idx]} (${r.name})`);
+      const activeTimingProfile = String(timingNode?.active_profile || timingNode?.activeProfile || "SUMMER").trim().toUpperCase();
+      const sortedSchoolRoutes = sortActiveSchoolBusRoutes(busRoutes || []);
+      const activeSchoolRouteKeys = sortedSchoolRoutes.map((_, idx) => BELL_ROUTE_KEYS[idx]).filter(Boolean);
+      _bellState.activeSchoolRouteKeys = activeSchoolRouteKeys;
+
+      sortedSchoolRoutes.forEach((r, idx) => {
+        const rKey = BELL_ROUTE_KEYS[idx];
+        if (!rKey) return;
+        if (allowedTeacherRouteIds !== null && !allowedTeacherRouteIds.has(Number(r.id))) return;
+        const evMin = getEffectiveBusRouteEveningDepartureMinutes(r, timingNode, activeTimingProfile);
+        if (evMin === null) return;
+        const rName = String(r.routeName || `रूट ${idx + 1}`).trim();
+        addCue(evMin, rKey, `बस रूट ${idx + 1} प्रस्थान (${rName})`);
       });
 
       const classMap = new Map((classes || []).map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
@@ -3361,7 +3875,45 @@ export function stopVidyaTrackBellEngine() {
   try { window.speechSynthesis?.cancel(); } catch (_) {}
 }
 
-function openBellStatusModal() {
+const BELL_KEY_LABELS_HI = {
+  school_start: "विद्यालय प्रारंभ",
+  prayer: "प्रार्थना सभा",
+  first: "प्रथम कालांश",
+  second: "द्वितीय कालांश",
+  third: "तृतीय कालांश",
+  fourth: "चतुर्थ कालांश",
+  lunch_start: "मध्यान्ह अवकाश प्रारंभ",
+  lunch_end: "मध्यान्ह अवकाश समाप्त",
+  fifth: "पंचम कालांश",
+  sixth: "षष्ठम कालांश",
+  seventh: "सप्तम कालांश",
+  eighth: "अष्टम कालांश",
+  school_end: "विद्यालय अवकाश (छुट्टी)",
+  route_one: "बस रूट 1 प्रस्थान",
+  route_two: "बस रूट 2 प्रस्थान",
+  route_three: "बस रूट 3 प्रस्थान",
+  route_four: "बस रूट 4 प्रस्थान",
+  route_five: "बस रूट 5 प्रस्थान",
+  route_six: "बस रूट 6 प्रस्थान",
+  route_seven: "बस रूट 7 प्रस्थान",
+  route_eight: "बस रूट 8 प्रस्थान",
+  route_nine: "बस रूट 9 प्रस्थान",
+  route_ten: "बस रूट 10 प्रस्थान"
+};
+
+function extractAudioFileName(urlOrKey) {
+  const raw = String(urlOrKey || "").trim();
+  if (!raw) return "डिफ़ॉल्ट चाइम";
+  try {
+    const clean = decodeURIComponent(raw.split("?")[0]);
+    const parts = clean.split("/");
+    return parts[parts.length - 1] || raw;
+  } catch (_) {
+    return raw;
+  }
+}
+
+export function openBellStatusModal() {
   unlockBellAudioContext();
   document.getElementById("vtBellStatusModal")?.remove();
   const overlay = document.createElement("div");
@@ -3369,57 +3921,118 @@ function openBellStatusModal() {
   overlay.id = "vtBellStatusModal";
 
   const renderModalBody = () => {
-    const cachedCnt = BELL_LOGICAL_KEYS.filter((k) => Boolean(_bellState.cachedKeys[k])).length;
+    const session = _bellState.session || getWebSession();
+    const isMgmt = session && (session.role === "STANDARD_USER" || session.role === "ADMIN" || Boolean(session.isAdminModeOn));
+    const meta = bellLoadMeta();
+    const cachedMap = { ...meta.keyToUrl, ..._bellState.cachedKeys };
+    const visibleCatalogKeys = [
+      ...BELL_CORE_KEYS,
+      ...((_bellState.activeSchoolRouteKeys && _bellState.activeSchoolRouteKeys.length > 0)
+        ? _bellState.activeSchoolRouteKeys
+        : [])
+    ];
+    const cachedCnt = visibleCatalogKeys.filter((k) => Boolean(cachedMap[k])).length;
+
     let statusBanner = "";
     if (_bellState.isHoliday) {
-      statusBanner = `<div class="alert-box alert-warn" style="margin-bottom:10px;">📅 आज <strong>${escapeHtml(_bellState.holidayReason)}</strong> (अवकाश) होने के कारण स्कूल बेल बंद है।</div>`;
+      statusBanner = `<div class="alert-box alert-warn" style="margin-bottom:10px;">📅 आज <strong>${escapeHtml(_bellState.holidayReason)}</strong> (अवकाश) होने के कारण स्वचालित स्कूल बेल बंद है।${isMgmt ? " (आप नीचे से मैन्युअल रूप से कोई भी बेल बजाकर जांच सकते हैं)" : ""}</div>`;
     } else if (_bellState.needsTeacherPresent) {
       statusBanner = `<div class="alert-box alert-danger" style="margin-bottom:10px;">🔒 अध्यापक की आज की <strong>Present</strong> हाजिरी सेव होने के बाद ही स्कूल बेल व हिन्दी पीरियड वॉयस सूचना सक्रिय व ऑफ़लाइन डाउनलोड होगी।</div>`;
     } else if (_bellState.eligible) {
       const modeText = _bellState.allowVoice
         ? "सक्रिय (बेल साउंड + आपके कालांश की हिन्दी वॉयस सूचना)"
-        : "सक्रिय (केवल स्कूल व बस रूट बेल साउंड)";
+        : "सक्रिय (स्कूल व बस रूट बेल साउंड + मैन्युअल प्ले)";
       statusBanner = `<div class="alert-box alert-success" style="margin-bottom:10px;">🔔 <strong>स्कूल बेल सिस्टम:</strong> ${escapeHtml(modeText)}</div>`;
     } else {
       statusBanner = `<div class="alert-box alert-info" style="margin-bottom:10px;">स्कूल बेल जानकारी लोड की जा रही है...</div>`;
     }
 
-    const rowsHtml = _bellState.events.length === 0
-      ? `<div class="empty-state" style="padding:16px;">आज के लिए कोई बेल शेड्यूल सक्रिय नहीं है।</div>`
-      : `
+    // Build key -> scheduled time label map from active schedule
+    const timeByKey = new Map();
+    const titleByKey = new Map();
+    const ttsByKey = new Map();
+    (_bellState.events || []).forEach((ev) => {
+      (ev.soundKeys || []).forEach((k) => {
+        if (!timeByKey.has(k)) timeByKey.set(k, ev.timeLabel || "—");
+        if (!titleByKey.has(k)) titleByKey.set(k, ev.eventTitle || BELL_KEY_LABELS_HI[k] || k);
+        if (ev.ttsAnnouncement && !ttsByKey.has(k)) ttsByKey.set(k, ev.ttsAnnouncement);
+      });
+    });
+
+    const catalogRows = visibleCatalogKeys.map((k) => {
+      const url = cachedMap[k] || "";
+      const fileName = url ? extractAudioFileName(url) : `${(BELL_RAW_FALLBACKS[k] || [`${k}.mp3`])[0]} (डिफ़ॉल्ट)`;
+      const schedTime = timeByKey.get(k) || "—";
+      const title = titleByKey.get(k) || BELL_KEY_LABELS_HI[k] || k;
+      const tts = ttsByKey.get(k) || "";
+      return { key: k, timeLabel: schedTime, title, fileName, isCached: Boolean(url), tts };
+    });
+
+    const rowsHtml = isMgmt
+      ? `
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>समय</th>
                 <th>घंटी / कार्यक्रम</th>
-                ${_bellState.allowVoice ? "<th>हिन्दी वॉयस सूचना</th>" : ""}
+                <th>ऑडियो फ़ाइल</th>
+                <th>बजाएं</th>
               </tr>
             </thead>
             <tbody>
-              ${_bellState.events.map((ev) => `
+              ${catalogRows.map((row) => `
                 <tr>
-                  <td style="white-space:nowrap;font-weight:700;">${escapeHtml(ev.timeLabel)}</td>
-                  <td>${escapeHtml(ev.eventTitle)}</td>
-                  ${_bellState.allowVoice ? `<td style="font-size:12.5px;color:#0f766e;font-weight:600;">${escapeHtml(ev.ttsAnnouncement || "—")}</td>` : ""}
+                  <td style="white-space:nowrap;font-weight:700;">${escapeHtml(row.timeLabel)}</td>
+                  <td><strong>${escapeHtml(row.title)}</strong></td>
+                  <td style="font-size:12px;color:${row.isCached ? "#166534" : "#64748b"};font-weight:600;">
+                    ${row.isCached ? "✓ " : ""}${escapeHtml(row.fileName)}
+                  </td>
+                  <td>
+                    <button type="button" class="btn btn-accent btn-sm vt-manual-bell-btn" data-bell-key="${escapeHtml(row.key)}" data-bell-title="${escapeHtml(row.title)}" style="min-height:36px;white-space:nowrap;">▶ बजाएं</button>
+                  </td>
                 </tr>
               `).join("")}
             </tbody>
           </table>
         </div>
-      `;
+      `
+      : (_bellState.events.length === 0
+        ? `<div class="empty-state" style="padding:16px;">आज के लिए कोई बेल शेड्यूल सक्रिय नहीं है।</div>`
+        : `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>समय</th>
+                  <th>घंटी / कार्यक्रम</th>
+                  ${_bellState.allowVoice ? "<th>हिन्दी वॉयस सूचना</th>" : ""}
+                </tr>
+              </thead>
+              <tbody>
+                ${_bellState.events.map((ev) => `
+                  <tr>
+                    <td style="white-space:nowrap;font-weight:700;">${escapeHtml(ev.timeLabel)}</td>
+                    <td>${escapeHtml(ev.eventTitle)}</td>
+                    ${_bellState.allowVoice ? `<td style="font-size:12.5px;color:#0f766e;font-weight:600;">${escapeHtml(ev.ttsAnnouncement || "—")}</td>` : ""}
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        `);
 
     overlay.innerHTML = `
-      <div class="modal-box" style="max-width:600px;">
+      <div class="modal-box" style="max-width:680px;">
         <div class="modal-header">
-          <h3>🔔 स्वचालित स्कूल बेल व वॉयस अलर्ट</h3>
+          <h3>🔔 स्कूल बेल समय व साउंड सूची</h3>
           <button type="button" class="btn btn-sm btn-soft" id="vtBellModalCloseX">✕</button>
         </div>
         <div class="modal-body">
           ${statusBanner}
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);">
             <div style="font-size:13px;font-weight:700;color:var(--text);">
-              ऑफ़लाइन सेव साउंड: <span style="color:var(--primary);">${cachedCnt} / ${BELL_LOGICAL_KEYS.length}</span>
+              ऑफ़लाइन सेव साउंड: <span style="color:var(--primary);">${cachedCnt} / ${visibleCatalogKeys.length}</span>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="btn btn-soft btn-sm" id="vtBellDownloadNowBtn">⬇️ साउंड ऑफ़लाइन डाउनलोड</button>
@@ -3453,10 +4066,292 @@ function openBellStatusModal() {
         ttsAnnouncement: _bellState.allowVoice ? "आपका पहला कालांश, कक्षा 10, विषय गणित" : ""
       });
     });
+    overlay.querySelectorAll(".vt-manual-bell-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const key = btn.getAttribute("data-bell-key");
+        const title = btn.getAttribute("data-bell-title") || "स्कूल बेल";
+        unlockBellAudioContext();
+        const prevTxt = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "🔊 बज रहा...";
+        try {
+          await executeScheduledBellEvent({
+            soundKeys: [key],
+            eventTitle: title,
+            ttsAnnouncement: ""
+          });
+        } finally {
+          btn.disabled = false;
+          btn.textContent = prevTxt;
+        }
+      });
+    });
   };
 
   renderModalBody();
   document.body.appendChild(overlay);
+}
+
+// ==================== BUS ROUTE TIMING SETUP MODAL (SUMMER & WINTER, 1–10 ROUTES) ====================
+export async function openBusRouteTimingModal(session, onSaved = null) {
+  const s = session || getWebSession();
+  if (!s) return;
+  document.getElementById("vtBusRouteTimingModal")?.remove();
+
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay open";
+  overlay.id = "vtBusRouteTimingModal";
+  // Strictly non-outside-dismissible (do NOT close when clicking backdrop)
+  overlay.innerHTML = `
+    <div class="modal-box" style="max-width:740px;">
+      <div class="modal-header">
+        <h3>🚌 बस रूट समय सेटअप (ग्रीष्मकालीन / शीतकालीन)</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="vtBusRouteCloseX">✕</button>
+      </div>
+      <div class="modal-body" id="vtBusRouteModalBody">
+        <div class="empty-state" style="padding:20px;">बस रूट व समय लोड हो रहा है...</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-soft btn-sm" id="vtBusRouteCloseBtn">बंद करें</button>
+        <button type="button" class="btn btn-primary btn-sm" id="vtBusRouteSaveBtn" disabled>💾 सुरक्षित करें</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  const closeModal = () => overlay.remove();
+  overlay.querySelector("#vtBusRouteCloseX")?.addEventListener("click", closeModal);
+  overlay.querySelector("#vtBusRouteCloseBtn")?.addEventListener("click", closeModal);
+
+  try {
+    const [timingNode, busRoutes] = await Promise.all([
+      fetchSchoolEntity(s, "School_Timing", true).catch(() => ({})),
+      fetchSchoolEntity(s, "bus_routes", true).catch(() => [])
+    ]);
+    const activeRoutes = sortActiveSchoolBusRoutes(busRoutes || []);
+    let selectedProfile = String(timingNode?.active_profile || timingNode?.activeProfile || "SUMMER").trim().toUpperCase() === "WINTER" ? "WINTER" : "SUMMER";
+
+    const drafts = {
+      SUMMER: activeRoutes.map((r) => getDefaultBusRouteTimingEntry(r, timingNode, "SUMMER")),
+      WINTER: activeRoutes.map((r) => getDefaultBusRouteTimingEntry(r, timingNode, "WINTER"))
+    };
+
+    const bodyEl = overlay.querySelector("#vtBusRouteModalBody");
+    const saveBtn = overlay.querySelector("#vtBusRouteSaveBtn");
+
+    const renderBody = () => {
+      if (activeRoutes.length === 0) {
+        bodyEl.innerHTML = `<div class="alert-box alert-warn">विद्यालय में अभी कोई सक्रिय बस रूट नहीं जुड़ा है। पहले स्कूल बस रूट जोड़ें।</div>`;
+        saveBtn.disabled = true;
+        return;
+      }
+      saveBtn.disabled = false;
+      const rows = drafts[selectedProfile] || [];
+      bodyEl.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-sm ${selectedProfile === "SUMMER" ? "btn-primary" : "btn-soft"}" id="vtBrProfSummer">☀️ ग्रीष्मकालीन (Summer)</button>
+            <button type="button" class="btn btn-sm ${selectedProfile === "WINTER" ? "btn-primary" : "btn-soft"}" id="vtBrProfWinter">❄️ शीतकालीन (Winter)</button>
+          </div>
+          <span class="badge badge-info">कुल सक्रिय रूट: ${rows.length} (अधिकतम 10)</span>
+        </div>
+        <div class="alert-box alert-info" style="margin-bottom:10px;font-size:12.5px;">
+          समय चुनने के लिए घड़ी (Time Picker) का उपयोग करें। शाम को <strong>विद्यालय से प्रस्थान</strong> का समय स्वचालित रूट बेल को नियंत्रित करता है।
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow-y:auto;padding-right:4px;">
+          ${rows.map((entry, idx) => `
+            <div style="border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface-alt);">
+              <div style="font-weight:800;font-size:13.5px;color:var(--primary);margin-bottom:8px;">🚌 Route ${idx + 1} — ${escapeHtml(entry.routeName)}</div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+                <div>
+                  <label style="display:block;font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:3px;">सुबह: अन्तिम स्टेशन से प्रस्थान</label>
+                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="morningStartTime" value="${escapeHtml(toHtmlTimeInputValue(entry.morningStartTime))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                </div>
+                <div>
+                  <label style="display:block;font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:3px;">सुबह: विद्यालय आगमन</label>
+                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="morningSchoolArrival" value="${escapeHtml(toHtmlTimeInputValue(entry.morningSchoolArrival))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                </div>
+                <div>
+                  <label style="display:block;font-size:11.5px;font-weight:700;color:#9a3412;margin-bottom:3px;">शाम: विद्यालय से प्रस्थान (बेल)</label>
+                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="eveningSchoolDeparture" value="${escapeHtml(toHtmlTimeInputValue(entry.eveningSchoolDeparture))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                </div>
+                <div>
+                  <label style="display:block;font-size:11.5px;font-weight:700;color:#9a3412;margin-bottom:3px;">शाम: अन्तिम स्टेशन आगमन</label>
+                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="eveningLastStopArrival" value="${escapeHtml(toHtmlTimeInputValue(entry.eveningLastStopArrival))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                </div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+
+      bodyEl.querySelector("#vtBrProfSummer")?.addEventListener("click", () => {
+        selectedProfile = "SUMMER";
+        renderBody();
+      });
+      bodyEl.querySelector("#vtBrProfWinter")?.addEventListener("click", () => {
+        selectedProfile = "WINTER";
+        renderBody();
+      });
+      bodyEl.querySelectorAll(".vt-br-time-inp").forEach((inp) => {
+        inp.addEventListener("change", () => {
+          const i = Number(inp.getAttribute("data-idx"));
+          const field = inp.getAttribute("data-field");
+          const formatted = fromHtmlTimeInputTo12Hour(inp.value);
+          if (drafts[selectedProfile][i] && field && formatted) {
+            drafts[selectedProfile][i][field] = formatted;
+          }
+        });
+      });
+    };
+
+    renderBody();
+
+    saveBtn.addEventListener("click", async () => {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "सुरक्षित हो रहा है...";
+      try {
+        const path = resolveSchoolPath(s, "School_Timing/bus_route_timings");
+        const pKey = selectedProfile === "WINTER" ? "winter" : "summer";
+        await rtdbPatch(s.dataUrl, path, { [pKey]: drafts[selectedProfile] }, s.webApiKey);
+        clearEntityCache(s, "School_Timing");
+        await refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: false }).catch(() => {});
+        const pHi = selectedProfile === "WINTER" ? "शीतकालीन (Winter)" : "ग्रीष्मकालीन (Summer)";
+        showToast(`${pHi} बस रूट समय सफलतापूर्वक सुरक्षित किया गया ✓`);
+        closeModal();
+        if (typeof onSaved === "function") onSaved(selectedProfile, drafts[selectedProfile]);
+      } catch (err) {
+        showToast(`समय सुरक्षित करने में त्रुटि: ${err?.message || err}`, true);
+        saveBtn.disabled = false;
+        saveBtn.textContent = "💾 सुरक्षित करें";
+      }
+    });
+  } catch (err) {
+    const bodyEl = overlay.querySelector("#vtBusRouteModalBody");
+    if (bodyEl) bodyEl.innerHTML = `<div class="alert-box alert-danger">डेटा लोड करने में त्रुटि: ${escapeHtml(err?.message || String(err))}</div>`;
+  }
+}
+
+// ==================== WEB SUBSCRIPTION EXPIRY CHECK ====================
+export async function checkWebSubscriptionStatus(session) {
+  if (!session) return { expired: false };
+  const role = String(session.role || "").toUpperCase();
+  const baseRole = String(session.baseRole || role).toUpperCase();
+  // Admin never expires
+  if (role === "ADMIN" || baseRole === "ADMIN") return { expired: false };
+
+  const schoolCode = String(session.schoolCodeNumber || "").trim();
+  if (!schoolCode) return { expired: false };
+
+  try {
+    const subNode = await rtdbGet(
+      PRIMARY_RTDB_URL,
+      `Admin_Settings/Aa_Subs/School_Subscriptions/${encodeURIComponent(schoolCode)}`
+    ).catch(() => null);
+    if (!subNode || typeof subNode !== "object") return { expired: false };
+
+    const nowMs = Date.now();
+    const rawUser = String(session.username || "").trim();
+    const safeUserKey = rawUser.replace(/[.#$\[\]\/]/g, "_");
+    const indivPlans = subNode.userIndividualPlans && typeof subNode.userIndividualPlans === "object"
+      ? subNode.userIndividualPlans
+      : {};
+    const myIndiv = indivPlans[safeUserKey] || indivPlans[rawUser] || null;
+
+    if (myIndiv && typeof myIndiv === "object") {
+      const indivExp = Number(myIndiv.expiryMs || myIndiv.planExpiryMs || 0);
+      if (indivExp > 0) {
+        return {
+          expired: nowMs > indivExp,
+          expiryMs: indivExp,
+          planTitle: String(myIndiv.planTitle || subNode.activePlanTitle || "Subscription Plan"),
+          isTrial: Boolean(subNode.isInitialTrialPeriod)
+        };
+      }
+    }
+
+    const includedRaw = String(subNode.includedRoles || "ALL").trim().toUpperCase();
+    const roleMatches =
+      !includedRaw ||
+      includedRaw === "ALL" ||
+      includedRaw.split(",").map((x) => x.trim()).some((r) => r === role || r === baseRole || (r === "STANDARD" && role === "STANDARD_USER"));
+
+    const planExp = Number(subNode.planExpiryMs || 0);
+    if (roleMatches && planExp > 0 && nowMs > planExp) {
+      return {
+        expired: true,
+        expiryMs: planExp,
+        planTitle: String(subNode.activePlanTitle || "विद्यालय सब्सक्रिप्शन प्लान"),
+        isTrial: Boolean(subNode.isInitialTrialPeriod)
+      };
+    }
+    return { expired: false, expiryMs: planExp, planTitle: String(subNode.activePlanTitle || "") };
+  } catch (_) {
+    return { expired: false };
+  }
+}
+
+function renderWebSubscriptionExpiredUi(subStatus) {
+  if (!subStatus || !subStatus.expired) return;
+  const expDateStr = subStatus.expiryMs
+    ? new Date(subStatus.expiryMs).toLocaleDateString("hi-IN", { day: "2-digit", month: "short", year: "numeric" })
+    : "";
+  const planName = escapeHtml(subStatus.planTitle || "सब्सक्रिप्शन प्लान");
+
+  // 1. Persistent high-contrast top banner inside main container
+  if (!document.getElementById("vtSubExpiredBanner")) {
+    const mainEl = document.querySelector("main.page-container") || document.body;
+    const banner = document.createElement("div");
+    banner.id = "vtSubExpiredBanner";
+    banner.className = "alert-box alert-danger";
+    banner.style.cssText = "margin-bottom:14px;border:2px solid #b91c1c;background:#fef2f2;color:#7f1d1d;font-weight:700;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;";
+    banner.innerHTML = `
+      <div style="flex:1 1 240px;">
+        ⚠️ <strong>सब्सक्रिप्शन समाप्त हो गया है!</strong> (${planName}${expDateStr ? ` • समाप्ति: ${escapeHtml(expDateStr)}` : ""}) — कृपया प्लान रिन्यू करने के लिए Android App के Subscription अनुभाग या विद्यालय व्यवस्थापक से संपर्क करें।
+      </div>
+      <button type="button" class="btn btn-danger btn-sm" id="vtSubBannerDetailsBtn" style="min-height:40px;">विवरण देखें</button>
+    `;
+    mainEl.insertBefore(banner, mainEl.firstChild);
+    banner.querySelector("#vtSubBannerDetailsBtn")?.addEventListener("click", () => showSubExpiredModal());
+  }
+
+  const showSubExpiredModal = () => {
+    document.getElementById("vtSubExpiredModal")?.remove();
+    const modal = document.createElement("div");
+    modal.id = "vtSubExpiredModal";
+    modal.className = "modal-overlay open";
+    modal.innerHTML = `
+      <div class="modal-box" style="max-width:460px;">
+        <div class="modal-header" style="background:#fef2f2;border-bottom:1px solid #fecaca;">
+          <h3 style="color:#991b1b;">⚠️ सब्सक्रिप्शन अवधि समाप्त</h3>
+          <button type="button" class="btn btn-sm btn-soft" id="vtSubModalCloseX">✕</button>
+        </div>
+        <div class="modal-body" style="color:var(--text);">
+          <p style="margin:0 0 10px 0;font-size:14px;line-height:1.55;">
+            आपके विद्यालय का <strong>${planName}</strong>${expDateStr ? ` (दिनांक <strong>${escapeHtml(expDateStr)}</strong> को)` : ""} समाप्त हो चुका है।
+          </p>
+          <div class="alert-box alert-warn" style="font-size:13px;margin:0 0 12px 0;">
+            निरंतर सेवाएं जारी रखने के लिए कृपया Android App के <strong>सेटिंग्स → सब्सक्रिप्शन</strong> से प्लान रिन्यू करें या अपने विद्यालय एडमिन से संपर्क करें।
+          </div>
+        </div>
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn btn-outline btn-sm" id="vtSubModalLogoutBtn" style="min-height:44px;">🚪 लॉगआउट</button>
+          <button type="button" class="btn btn-primary btn-sm" id="vtSubModalOkBtn" style="min-height:44px;">ठीक है</button>
+        </div>
+      </div>
+    `;
+    modal.querySelector("#vtSubModalCloseX")?.addEventListener("click", () => modal.remove());
+    modal.querySelector("#vtSubModalOkBtn")?.addEventListener("click", () => modal.remove());
+    modal.querySelector("#vtSubModalLogoutBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
+    document.body.appendChild(modal);
+  };
+
+  try {
+    const shownKey = `vt_sub_exp_modal_${subStatus.expiryMs || 1}`;
+    if (!sessionStorage.getItem(shownKey)) {
+      sessionStorage.setItem(shownKey, "1");
+      showSubExpiredModal();
+    }
+  } catch (_) {}
 }
 
 export function initWebSchoolBellEngine(session) {
@@ -3615,6 +4510,11 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   if (session.role === "TEACHER") {
     startTeacherLiveNotificationWatcher(session);
   }
+  checkWebSubscriptionStatus(session).then((subStatus) => {
+    if (subStatus && subStatus.expired) {
+      renderWebSubscriptionExpiredUi(subStatus);
+    }
+  }).catch(() => {});
 }
 
 export {
