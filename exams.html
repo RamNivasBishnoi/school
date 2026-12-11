@@ -9,6 +9,85 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
   <title>परीक्षा व बोर्ड परिणाम — VidyaTrack Web</title>
+  <style>
+    .board-subtabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .board-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .board-kpi-card {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+    .board-kpi-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .board-kpi-val {
+      font-size: 19px;
+      font-weight: 900;
+      color: var(--primary-dark);
+      margin-top: 2px;
+    }
+    .board-rank-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 12px;
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+    .board-rank-pill.rank-1 { background: #fef08a; color: #854d0e; border: 1px solid #facc15; }
+    .board-rank-pill.rank-2 { background: #e2e8f0; color: #334155; border: 1px solid #94a3b8; }
+    .board-rank-pill.rank-3 { background: #fed7aa; color: #9a3412; border: 1px solid #fb923c; }
+    .board-row-click { cursor: pointer; }
+    .board-row-click:hover td { background: #eff6ff; }
+    .board-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .board-meta-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 12.5px;
+    }
+    .board-meta-item small {
+      display: block;
+      color: #64748b;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .board-meta-item strong {
+      color: #0f172a;
+      font-weight: 800;
+    }
+    .board-partial-card {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #fdba74;
+      background: #fff7ed;
+      margin-bottom: 10px;
+    }
+  </style>
 </head>
 <body>
   <main class="page-container">
@@ -62,30 +141,89 @@
       <div id="appOnlyMount"></div>
     </section>
 
-    <!-- ==================== TAB 2: BOARD RESULTS (4-LEVEL MAP + RBSE SITE) ==================== -->
+    <!-- ==================== TAB 2: BOARD RESULTS (SCHOOL BOARD RESULTS DEFAULT + LIVE MAP TOGGLE) ==================== -->
     <section id="panelBoardResults" style="display:none;">
-      <section class="card">
-        <div class="card-title">
-          <span>🗺️ राजस्थान बोर्ड परिणाम व 4-स्तरीय नक्शा (राज्य → जिला → उपखंड → गाँव)</span>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <a href="./rbseMap.html" class="btn btn-soft btn-sm">⛶ पूर्ण पेज मैप</a>
+      <!-- SUB-VIEW 1 (DEFAULT): CURRENT SCHOOL BOARD EXAM RESULTS (ANDROID PARITY) -->
+      <div id="boardSchoolView">
+        <section class="card">
+          <div class="card-title">
+            <span>🎓 विद्यालय बोर्ड परीक्षा परिणाम (Class 10 व 12)</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;" class="no-print">
+              <button type="button" class="btn btn-accent btn-sm" id="btnOpenLiveBoardView">
+                🌐 Live Result देखें
+              </button>
+              <button type="button" class="btn btn-soft btn-sm" id="btnPrintBoardPdf" disabled>
+                🖨️ बोर्ड परिणाम PDF
+              </button>
+            </div>
           </div>
-        </div>
-        <div id="boardMapHost" class="loader-wrap">राजस्थान का नक्शा तैयार हो रहा है...</div>
-      </section>
 
-      <section class="card">
-        <div class="card-title">
-          <span>🌐 RBSE बोर्ड परीक्षा परिणाम (आधिकारिक वेब पेज)</span>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <a id="boardOpenBtn" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">नई टैब में खोलें ↗</a>
+          <div id="boardSchoolInfoBanner" class="alert-box alert-info" style="margin-bottom:10px;font-weight:700;"></div>
+
+          <div class="board-subtabs no-print">
+            <button type="button" class="btn btn-sm btn-primary" id="boardClass10Tab">📘 कक्षा 10 (Class 10)</button>
+            <button type="button" class="btn btn-sm btn-outline" id="boardClass12Tab">📗 कक्षा 12 (Class 12)</button>
+            <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap;">
+              <label for="boardSessionSelect" style="font-size:12.5px;font-weight:700;color:var(--text);">सत्र:</label>
+              <select id="boardSessionSelect" style="width:auto;min-width:140px;" aria-label="बोर्ड परीक्षा सत्र चुनें"></select>
+            </div>
           </div>
+
+          <!-- STANDARD_USER ONLY ACTION BAR -->
+          <div id="boardStandardActions" class="no-print" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac;">
+            <button type="button" class="btn btn-primary btn-sm" id="btnBoardLoadNewData">
+              📥 नया रिजल्ट डेटा लोड करें
+            </button>
+            <button type="button" class="btn btn-accent btn-sm" id="btnBoardSyncStudents" disabled>
+              🔄 कक्षा में सिंक विद्यार्थी
+            </button>
+            <span id="boardSyncHint" style="font-size:12px;color:#166534;font-weight:700;"></span>
+          </div>
+
+          <div id="boardKpiStrip" class="board-kpi-grid" style="display:none;"></div>
+
+          <div class="toolbar no-print" id="boardSearchSortBar" style="display:none;">
+            <input type="search" id="boardSearchInput" placeholder="रोल नं., विद्यार्थी, पिता, माता या संकाय खोजें..." style="flex:1 1 200px;" aria-label="बोर्ड परिणाम खोजें" />
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-accent board-sort-btn" data-bsort="DESC">🏆 % घटते क्रम</button>
+              <button type="button" class="btn btn-sm btn-outline board-sort-btn" data-bsort="ASC">⬆️ % बढ़ते क्रम</button>
+              <button type="button" class="btn btn-sm btn-outline board-sort-btn" data-bsort="ROLL">🔢 रोल नं.</button>
+            </div>
+          </div>
+
+          <div id="boardSchoolResultsMount" class="loader-wrap">बोर्ड परीक्षा परिणाम लोड हो रहे हैं...</div>
+        </section>
+      </div>
+
+      <!-- SUB-VIEW 2 (ON DEMAND): LIVE RESULT PORTAL + 4-LEVEL RAJASTHAN MAP -->
+      <div id="boardLiveView" style="display:none;">
+        <div style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;" class="no-print">
+          <button type="button" class="btn btn-primary btn-sm" id="btnBackToSchoolBoard">
+            ← विद्यालय बोर्ड परिणाम पर वापस जाएं
+          </button>
+          <a href="./rbseMap.html" class="btn btn-soft btn-sm">⛶ पूर्ण पेज मैप</a>
         </div>
-        <p style="margin:0 0 10px 0;font-size:13px;color:var(--text-muted);">
-          बोर्ड परीक्षा परिणाम सीधे नीचे या नई टैब में देखें।
-        </p>
-        <iframe id="boardIframe" class="board-iframe" title="RBSE Board Exam Results"></iframe>
-      </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>🗺️ राजस्थान बोर्ड परिणाम व 4-स्तरीय नक्शा (राज्य → जिला → उपखंड → गाँव)</span>
+          </div>
+          <div id="boardMapHost" class="loader-wrap">राजस्थान का नक्शा तैयार हो रहा है...</div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>🌐 RBSE बोर्ड परीक्षा परिणाम (आधिकारिक वेब पेज)</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <a id="boardOpenBtn" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">नई टैब में खोलें ↗</a>
+            </div>
+          </div>
+          <p style="margin:0 0 10px 0;font-size:13px;color:var(--text-muted);">
+            बोर्ड परीक्षा परिणाम सीधे नीचे या नई टैब में देखें।
+          </p>
+          <iframe id="boardIframe" class="board-iframe" title="RBSE Board Exam Results"></iframe>
+        </section>
+      </div>
     </section>
   </main>
 
@@ -102,6 +240,66 @@
     </div>
   </div>
 
+  <!-- Board Result Student Detail Modal -->
+  <div class="modal-overlay" id="boardDetailModalOverlay" role="dialog" aria-modal="true" aria-labelledby="boardDetailModalTitle">
+    <div class="modal-box" style="max-width:680px;">
+      <div class="modal-header">
+        <h3 id="boardDetailModalTitle" style="margin:0;font-size:16px;">🎓 विद्यार्थी बोर्ड परिणाम विवरण</h3>
+        <button type="button" class="btn btn-soft btn-sm" id="boardDetailModalCloseBtn">✕ बंद करें</button>
+      </div>
+      <div class="modal-body" id="boardDetailModalBody" style="max-height:76vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- STANDARD_USER ONLY: Load / Import New Board Result Data Modal -->
+  <div class="modal-overlay" id="boardImportModalOverlay" role="dialog" aria-modal="true" aria-labelledby="boardImportModalTitle">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-header">
+        <h3 id="boardImportModalTitle" style="margin:0;font-size:16px;">📥 नया बोर्ड रिजल्ट डेटा लोड / सिंक करें</h3>
+        <button type="button" class="btn btn-soft btn-sm" id="boardImportModalCloseBtn">✕ बंद करें</button>
+      </div>
+      <div class="modal-body" style="max-height:78vh;overflow-y:auto;">
+        <div id="boardImportMetaInfo" class="alert-box alert-info" style="margin-bottom:12px;font-size:12.5px;font-weight:700;"></div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btnBoardCloudReloadNow">
+            🔄 क्लाउड (Firebase) से ताज़ा डेटा रीलोड करें
+          </button>
+          <a id="boardImportRbseLink" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">
+            🌐 RBSE Live Portal खोलें ↗
+          </a>
+        </div>
+
+        <div style="border-top:1px solid var(--border);padding-top:12px;">
+          <label for="boardImportTextArea" style="display:block;font-weight:800;font-size:13px;margin-bottom:6px;color:var(--text);">
+            📋 या JSON / CSV / Excel कॉपी-पेस्ट से रिजल्ट डेटा सीधे क्लाउड में सेव करें:
+          </label>
+          <p style="margin:0 0 8px;font-size:12px;color:var(--text-muted);line-height:1.45;">
+            आप JSON एरे/ऑब्जेक्ट या CSV/Tab पंक्तियाँ पेस्ट कर सकते हैं (फ़ॉर्मेट: <code>RollNo, StudentName, FatherName, MotherName, ObtainedMarks, MaxMarks, Percentage, Division, ResultStatus, DOB, Category, Stream</code>)। सेव करने पर रैंक स्वतः गणना होकर Android App व Web दोनों में तुरंत दिखेगा।
+          </p>
+          <textarea id="boardImportTextArea" rows="7" style="width:100%;font-family:monospace;font-size:12px;padding:10px;border-radius:8px;border:1px solid var(--border);" placeholder='[{"rollNo":"1234567","studentName":"...","fatherName":"...","motherName":"...","obtainedMarks":540,"maxMarks":600,"percentage":90.0,"division":"First","resultStatus":"PASS"}]'></textarea>
+          <div id="boardImportStatusMsg" style="margin-top:8px;font-size:12.5px;font-weight:700;"></div>
+          <div style="margin-top:10px;display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btnBoardImportSaveCloud">
+              💾 डेटा पार्स कर क्लाउड में सेव करें
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STANDARD_USER ONLY: Sync Board Students to Session Class Modal -->
+  <div class="modal-overlay" id="boardSyncModalOverlay" role="dialog" aria-modal="true" aria-labelledby="boardSyncModalTitle">
+    <div class="modal-box" style="max-width:680px;">
+      <div class="modal-header">
+        <h3 id="boardSyncModalTitle" style="margin:0;font-size:16px;">🔄 बोर्ड विद्यार्थियों को कक्षा में सिंक करें</h3>
+        <button type="button" class="btn btn-soft btn-sm" id="boardSyncModalCloseBtn">✕ बंद करें</button>
+      </div>
+      <div class="modal-body" id="boardSyncModalBody" style="max-height:78vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
@@ -115,6 +313,11 @@
       logWebActivity,
       showToast,
       escapeHtml,
+      rtdbGet,
+      rtdbPut,
+      normalizeFirebaseCollection,
+      clearEntityCache,
+      emitLiveSignal,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
     import { mountInteractiveBoardMap } from "./assets/rbse-map-module.js";
@@ -122,9 +325,11 @@
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
     if (session) {
       document.getElementById("boardOpenBtn").href = BOARD_RESULTS_URL;
+      const importRbseLink = document.getElementById("boardImportRbseLink");
+      if (importRbseLink) importRbseLink.href = BOARD_RESULTS_URL;
 
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "RBSE बोर्ड रिज़ल्ट ऑटो-वेरिफिकेशन, डिज़ाइनर मार्कशीट PDF और एडमिट कार्ड Android App में उपलब्ध हैं। वेब पर विषय अध्यापक अपने आवंटित विषय के अंक अपडेट कर सकते हैं और कक्षा/विषय अनुसार PDF प्रिंट/डाउनलोड कर सकते हैं।"
+        "डिज़ाइनर मार्कशीट PDF और एडमिट कार्ड Android App में उपलब्ध हैं। वेब पोर्टल पर विषय अध्यापक अपने आवंटित विषय के अंक अपडेट कर सकते हैं, अंकों को घटते/बढ़ते क्रम में देख सकते हैं, तथा बोर्ड परिणाम टैब में विद्यालय के कक्षा 10/12 परिणाम व Live Result नक्शा देख सकते हैं।"
       ]);
 
       // ==================== TWO-TAB MANAGEMENT ====================
@@ -132,9 +337,32 @@
       const tabBtnBoard = document.getElementById("tabBtnBoardResults");
       const panelSchool = document.getElementById("panelSchoolExams");
       const panelBoard = document.getElementById("panelBoardResults");
+      const boardSchoolView = document.getElementById("boardSchoolView");
+      const boardLiveView = document.getElementById("boardLiveView");
       let activeTab = "school";
+      let boardViewMode = "school"; // "school" | "live"
       let boardMapController = null;
       let boardSiteLoaded = false;
+      let boardInitialLoaded = false;
+
+      async function setBoardViewMode(mode) {
+        boardViewMode = mode === "live" ? "live" : "school";
+        const isLive = boardViewMode === "live";
+        if (boardSchoolView) boardSchoolView.style.display = isLive ? "none" : "";
+        if (boardLiveView) boardLiveView.style.display = isLive ? "" : "none";
+
+        if (isLive) {
+          if (!boardSiteLoaded) {
+            boardSiteLoaded = true;
+            document.getElementById("boardIframe").src = BOARD_RESULTS_URL;
+          }
+          if (!boardMapController) {
+            const host = document.getElementById("boardMapHost");
+            boardMapController = await mountInteractiveBoardMap(host, session);
+          }
+          logWebActivity(session, "VIEW_LIVE_BOARD_MAP", "Live बोर्ड परिणाम व राजस्थान नक्शा खोला गया", "Live Board Results").catch(() => {});
+        }
+      }
 
       async function switchTab(tabName) {
         activeTab = tabName === "board" ? "board" : "school";
@@ -149,24 +377,23 @@
         panelBoard.style.display = isBoard ? "" : "none";
 
         if (isBoard) {
-          if (!boardSiteLoaded) {
-            boardSiteLoaded = true;
-            document.getElementById("boardIframe").src = BOARD_RESULTS_URL;
+          if (!boardInitialLoaded) {
+            boardInitialLoaded = true;
+            await initBoardResultsTab();
           }
-          if (!boardMapController) {
-            const host = document.getElementById("boardMapHost");
-            boardMapController = await mountInteractiveBoardMap(host, session);
-          }
-          logWebActivity(session, "VIEW_BOARD_RESULTS_TAB", "बोर्ड परिणाम व राजस्थान मैप टैब खोला गया", "Board Results Tab").catch(() => {});
+          logWebActivity(session, "VIEW_BOARD_RESULTS_TAB", "बोर्ड परिणाम टैब खोला गया", "Board Results Tab").catch(() => {});
         }
       }
 
       tabBtnSchool.addEventListener("click", () => switchTab("school"));
       tabBtnBoard.addEventListener("click", () => switchTab("board"));
+      document.getElementById("btnOpenLiveBoardView")?.addEventListener("click", () => setBoardViewMode("live"));
+      document.getElementById("btnBackToSchoolBoard")?.addEventListener("click", () => setBoardViewMode("school"));
 
       // ==================== SCHOOL EXAMS & MARKS STATE ====================
       let classesList = [];
       let allClassesList = [];
+      let allSessionsList = [];
       let studentsList = [];
       let subjectsList = [];
       let examsList = [];
@@ -640,18 +867,26 @@
 
           classStudents.forEach((stu) => {
             const existing = findExistingMark(stu.id, activeExam, examName, subId);
-            const initMarksStr = existing && !existing.isAbsent && existing.marksObtained !== undefined && existing.marksObtained !== null
-              ? String(existing.marksObtained)
-              : "";
+            const hasRawMarks = existing && !existing.isAbsent && existing.marksObtained !== undefined && existing.marksObtained !== null && String(existing.marksObtained).trim() !== "";
+            const hasWritten = existing && !existing.isAbsent && existing.writtenMarksObtained !== undefined && existing.writtenMarksObtained !== null && String(existing.writtenMarksObtained).trim() !== "";
+            const hasOral = existing && !existing.isAbsent && existing.oralMarksObtained !== undefined && existing.oralMarksObtained !== null && String(existing.oralMarksObtained).trim() !== "";
+
             const initWrittenStr = existing && !existing.isAbsent
-              ? (existing.writtenMarksObtained !== undefined && existing.writtenMarksObtained !== null
+              ? (hasWritten
                 ? String(existing.writtenMarksObtained)
-                : (isSplitMode && initMarksStr !== "" ? String(Math.min(writtenMax, Number(initMarksStr))) : ""))
+                : (isSplitMode && hasRawMarks ? String(Math.min(writtenMax, Number(existing.marksObtained))) : ""))
               : "";
             const initOralStr = existing && !existing.isAbsent
-              ? (existing.oralMarksObtained !== undefined && existing.oralMarksObtained !== null
+              ? (hasOral
                 ? String(existing.oralMarksObtained)
-                : (isSplitMode && initMarksStr !== "" ? String(Math.max(0, Number(initMarksStr) - Math.min(writtenMax, Number(initMarksStr)))) : ""))
+                : (isSplitMode && hasRawMarks ? String(Math.max(0, Number(existing.marksObtained) - Math.min(writtenMax, Number(existing.marksObtained)))) : ""))
+              : "";
+            const initMarksStr = existing && !existing.isAbsent
+              ? (hasRawMarks
+                ? String(existing.marksObtained)
+                : (isSplitMode && (initWrittenStr !== "" || initOralStr !== "")
+                  ? String(Number(((Number(initWrittenStr) || 0) + (Number(initOralStr) || 0)).toFixed(2)))
+                  : ""))
               : "";
 
             draftMap.set(Number(stu.id), {
@@ -671,6 +906,28 @@
 
           const isEntryCompleted = (d) => Boolean(d && (d.isAbsent || String(d.marksStr).trim() !== ""));
 
+          const sortStudentsByModeAMarks = (list) => {
+            if (marksSortOrder !== "DESC" && marksSortOrder !== "ASC") return list;
+            return [...list].sort((a, b) => {
+              const da = draftMap.get(Number(a.id));
+              const db = draftMap.get(Number(b.id));
+              const aHas = da && !da.isAbsent && String(da.marksStr).trim() !== "" && Number.isFinite(Number(da.marksStr));
+              const bHas = db && !db.isAbsent && String(db.marksStr).trim() !== "" && Number.isFinite(Number(db.marksStr));
+              if (aHas && !bHas) return -1;
+              if (!aHas && bHas) return 1;
+              if (!aHas && !bHas) {
+                const aAb = Boolean(da?.isAbsent);
+                const bAb = Boolean(db?.isAbsent);
+                if (aAb !== bAb) return aAb ? -1 : 1;
+                return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+              }
+              const va = Number(da.marksStr);
+              const vb = Number(db.marksStr);
+              if (va !== vb) return marksSortOrder === "DESC" ? (vb - va) : (va - vb);
+              return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+            });
+          };
+
           const paintMarksTableBody = () => {
             let pendingCount = 0;
             let completedCount = 0;
@@ -688,21 +945,7 @@
               return true;
             });
 
-            if (marksSortOrder === "DESC" || marksSortOrder === "ASC") {
-              visibleStudents = [...visibleStudents].sort((a, b) => {
-                const da = draftMap.get(Number(a.id));
-                const db = draftMap.get(Number(b.id));
-                const aHas = da && !da.isAbsent && String(da.marksStr).trim() !== "" && Number.isFinite(Number(da.marksStr));
-                const bHas = db && !db.isAbsent && String(db.marksStr).trim() !== "" && Number.isFinite(Number(db.marksStr));
-                if (aHas && !bHas) return -1;
-                if (!aHas && bHas) return 1;
-                if (!aHas && !bHas) return String(a.fullName || "").localeCompare(String(b.fullName || ""));
-                const va = Number(da.marksStr);
-                const vb = Number(db.marksStr);
-                if (va !== vb) return marksSortOrder === "DESC" ? (vb - va) : (va - vb);
-                return String(a.fullName || "").localeCompare(String(b.fullName || ""));
-              });
-            }
+            visibleStudents = sortStudentsByModeAMarks(visibleStudents);
 
             const lockBannerHtml = isDateLocked ? `
               <div class="alert-box alert-danger" style="margin-bottom:12px;font-weight:700;">
@@ -1002,7 +1245,18 @@
           return;
         }
 
-        // If a specific exam is selected with All Subjects, display a clean Student × Subject Matrix!
+        const buildModeBSortBarHtml = (labelText) => `
+          <div class="no-print" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);">
+            <span style="font-size:12.5px;font-weight:700;color:var(--primary-dark);">${escapeHtml(labelText)}</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <button type="button" class="btn btn-sm marks-sort-btn ${marksSortOrder === "ROLL" ? "btn-accent" : "btn-outline"}" data-sort="ROLL">रोल नं.</button>
+              <button type="button" class="btn btn-sm marks-sort-btn ${marksSortOrder === "DESC" ? "btn-accent" : "btn-outline"}" data-sort="DESC">⬇️ घटते क्रम</button>
+              <button type="button" class="btn btn-sm marks-sort-btn ${marksSortOrder === "ASC" ? "btn-accent" : "btn-outline"}" data-sort="ASC">⬆️ बढ़ते क्रम</button>
+            </div>
+          </div>
+        `;
+
+        // If a specific exam is selected with All Subjects, display a clean Student × Subject Matrix with live sorting!
         if (examName && !subId) {
           const subIdsSet = new Set(matchingMarks.map((m) => Number(m.subjectId)).filter((x) => x > 0));
           examsList
@@ -1010,44 +1264,156 @@
             .forEach((e) => subIdsSet.add(Number(e.subjectId)));
           const colSubIds = Array.from(subIdsSet).sort((a, b) => getSubjectLabel(a).localeCompare(getSubjectLabel(b)));
 
-          marksMount.innerHTML = `
+          const paintMatrixTable = () => {
+            const studentSummaries = classStudents.map((stu, idx) => {
+              let sumObt = 0;
+              let sumMax = 0;
+              let hasAnyScore = false;
+              const cells = colSubIds.map((sId) => {
+                const exObj = findMatchingExam(cid, examName, sId);
+                const m = findExistingMark(stu.id, exObj, examName, sId);
+                if (!m) return `<td style="text-align:center;color:var(--text-muted);">-</td>`;
+                const mx = Number(m.maxMarks || exObj?.maxMarks || 100);
+                sumMax += mx;
+                if (m.isAbsent) return `<td style="text-align:center;"><span class="badge badge-danger">AB</span></td>`;
+                const val = Number(m.marksObtained || 0);
+                sumObt += val;
+                hasAnyScore = true;
+                return `<td style="text-align:center;font-weight:700;">${escapeHtml(val)}<small style="color:var(--text-muted);">/${escapeHtml(mx)}</small></td>`;
+              }).join("");
+              const pctNum = sumMax > 0 && hasAnyScore ? (sumObt / sumMax) * 100 : null;
+              return { stu, origIdx: idx, sumObt, sumMax, hasAnyScore, pctNum, cells };
+            });
+
+            let orderedRows = studentSummaries;
+            if (marksSortOrder === "DESC" || marksSortOrder === "ASC") {
+              orderedRows = [...studentSummaries].sort((a, b) => {
+                const aHas = a.pctNum !== null && Number.isFinite(a.pctNum);
+                const bHas = b.pctNum !== null && Number.isFinite(b.pctNum);
+                if (aHas && !bHas) return -1;
+                if (!aHas && bHas) return 1;
+                if (!aHas && !bHas) return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+                if (Math.abs(a.pctNum - b.pctNum) > 0.0001) {
+                  return marksSortOrder === "DESC" ? (b.pctNum - a.pctNum) : (a.pctNum - b.pctNum);
+                }
+                if (a.sumObt !== b.sumObt) {
+                  return marksSortOrder === "DESC" ? (b.sumObt - a.sumObt) : (a.sumObt - b.sumObt);
+                }
+                return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+              });
+            }
+
+            const sortLabel = marksSortOrder === "DESC"
+              ? "📊 क्रम: प्राप्तांक / % घटते क्रम में (सर्वोच्च प्रथम)"
+              : (marksSortOrder === "ASC" ? "📊 क्रम: प्राप्तांक / % बढ़ते क्रम में (न्यूनतम प्रथम)" : "📊 क्रम: रोल नं. अनुसार");
+
+            marksMount.innerHTML = buildModeBSortBarHtml(sortLabel) + `
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      ${marksSortOrder !== "ROLL" ? `<th style="width:46px;text-align:center;">क्रम</th>` : ""}
+                      <th style="width:50px;">रोल नं.</th>
+                      <th>विद्यार्थी</th>
+                      ${colSubIds.map((id) => `<th style="text-align:center;">${escapeHtml(getSubjectLabel(id))}</th>`).join("")}
+                      <th style="text-align:center;">कुल योग</th>
+                      <th style="text-align:center;">%</th>
+                      <th style="text-align:center;">ग्रेड</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${orderedRows.map((row, idx) => {
+                      const pct = row.pctNum !== null ? row.pctNum.toFixed(1) : "-";
+                      const gr = row.sumMax > 0 && row.hasAnyScore ? computeGrade(row.sumObt, row.sumMax, false) : "-";
+                      return `
+                        <tr>
+                          ${marksSortOrder !== "ROLL" ? `<td style="text-align:center;font-weight:800;color:var(--primary-dark);">${idx + 1}</td>` : ""}
+                          <td style="text-align:center;font-weight:700;">${escapeHtml(row.stu.rollNo || String(row.origIdx + 1))}</td>
+                          <td><strong>${escapeHtml(row.stu.fullName)}</strong>${row.stu.fatherName ? `<br><small style="color:var(--text-muted);">${escapeHtml(row.stu.fatherName)}</small>` : ""}</td>
+                          ${row.cells}
+                          <td style="text-align:center;font-weight:800;">${row.sumMax > 0 ? `${row.sumObt}/${row.sumMax}` : "-"}</td>
+                          <td style="text-align:center;font-weight:700;">${pct === "-" ? "-" : `${pct}%`}</td>
+                          <td style="text-align:center;"><span class="badge badge-primary">${escapeHtml(gr)}</span></td>
+                        </tr>
+                      `;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            `;
+
+            marksMount.querySelectorAll(".marks-sort-btn").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                marksSortOrder = btn.getAttribute("data-sort") || "ROLL";
+                paintMatrixTable();
+              });
+            });
+          };
+
+          paintMatrixTable();
+          return;
+        }
+
+        // Fallback flat list when All Exams + All Subjects is selected (now with working DESC / ASC / ROLL sorting!)
+        const paintFlatList = () => {
+          const orderedMarks = [...matchingMarks].sort((a, b) => {
+            if (marksSortOrder === "DESC" || marksSortOrder === "ASC") {
+              const aEx = examMap.get(Number(a.examId));
+              const bEx = examMap.get(Number(b.examId));
+              const aMax = Math.max(1, Number(a.maxMarks || aEx?.maxMarks || 100));
+              const bMax = Math.max(1, Number(b.maxMarks || bEx?.maxMarks || 100));
+              const aHas = !a.isAbsent && a.marksObtained !== undefined && a.marksObtained !== null && Number.isFinite(Number(a.marksObtained));
+              const bHas = !b.isAbsent && b.marksObtained !== undefined && b.marksObtained !== null && Number.isFinite(Number(b.marksObtained));
+              if (aHas && !bHas) return -1;
+              if (!aHas && bHas) return 1;
+              if (!aHas && !bHas) return 0;
+              const aPct = Number(a.marksObtained) / aMax;
+              const bPct = Number(b.marksObtained) / bMax;
+              if (Math.abs(aPct - bPct) > 0.0001) return marksSortOrder === "DESC" ? (bPct - aPct) : (aPct - bPct);
+              const aVal = Number(a.marksObtained);
+              const bVal = Number(b.marksObtained);
+              if (aVal !== bVal) return marksSortOrder === "DESC" ? (bVal - aVal) : (aVal - bVal);
+            }
+            const sa = stuMap.get(Number(a.studentId));
+            const sb = stuMap.get(Number(b.studentId));
+            const ra = parseInt(String(sa?.rollNo || "").replace(/\D/g, ""), 10) || 999999;
+            const rb = parseInt(String(sb?.rollNo || "").replace(/\D/g, ""), 10) || 999999;
+            if (ra !== rb) return ra - rb;
+            return String(sa?.fullName || "").localeCompare(String(sb?.fullName || ""));
+          });
+
+          const sortLabel = marksSortOrder === "DESC"
+            ? "📊 क्रम: प्राप्तांक घटते क्रम में"
+            : (marksSortOrder === "ASC" ? "📊 क्रम: प्राप्तांक बढ़ते क्रम में" : "📊 क्रम: रोल नं. अनुसार");
+
+          marksMount.innerHTML = buildModeBSortBarHtml(sortLabel) + `
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th style="width:50px;">रोल नं.</th>
                     <th>विद्यार्थी</th>
-                    ${colSubIds.map((id) => `<th style="text-align:center;">${escapeHtml(getSubjectLabel(id))}</th>`).join("")}
-                    <th style="text-align:center;">कुल योग</th>
-                    <th style="text-align:center;">%</th>
-                    <th style="text-align:center;">ग्रेड</th>
+                    <th>परीक्षा</th>
+                    <th>विषय</th>
+                    <th>प्राप्तांक</th>
+                    <th>ग्रेड</th>
                   </tr>
                 </thead>
                 <tbody>
-                  ${classStudents.map((stu, idx) => {
-                    let sumObt = 0;
-                    let sumMax = 0;
-                    const cells = colSubIds.map((sId) => {
-                      const exObj = findMatchingExam(cid, examName, sId);
-                      const m = findExistingMark(stu.id, exObj, examName, sId);
-                      if (!m) return `<td style="text-align:center;color:var(--text-muted);">-</td>`;
-                      const mx = Number(m.maxMarks || exObj?.maxMarks || 100);
-                      sumMax += mx;
-                      if (m.isAbsent) return `<td style="text-align:center;"><span class="badge badge-danger">AB</span></td>`;
-                      const val = Number(m.marksObtained || 0);
-                      sumObt += val;
-                      return `<td style="text-align:center;font-weight:700;">${escapeHtml(val)}<small style="color:var(--text-muted);">/${escapeHtml(mx)}</small></td>`;
-                    }).join("");
-                    const pct = sumMax > 0 ? ((sumObt / sumMax) * 100).toFixed(1) : "-";
-                    const gr = sumMax > 0 ? computeGrade(sumObt, sumMax, false) : "-";
+                  ${orderedMarks.slice(0, 250).map((m) => {
+                    const stu = stuMap.get(Number(m.studentId));
+                    const ex = examMap.get(Number(m.examId));
+                    const exLabel = ex?.examName || m.examName || `Exam #${m.examId}`;
+                    const mx = Number(m.maxMarks || ex?.maxMarks || 100);
+                    const marksTxt = m.isAbsent
+                      ? `<span class="badge badge-danger">अनुपस्थित (AB)</span>`
+                      : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(mx)}`;
                     return `
                       <tr>
-                        <td style="text-align:center;font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
-                        <td><strong>${escapeHtml(stu.fullName)}</strong>${stu.fatherName ? `<br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName)}</small>` : ""}</td>
-                        ${cells}
-                        <td style="text-align:center;font-weight:800;">${sumMax > 0 ? `${sumObt}/${sumMax}` : "-"}</td>
-                        <td style="text-align:center;font-weight:700;">${pct === "-" ? "-" : `${pct}%`}</td>
-                        <td style="text-align:center;"><span class="badge badge-primary">${escapeHtml(gr)}</span></td>
+                        <td><strong>${escapeHtml(stu?.fullName || `Student #${m.studentId}`)}</strong>${stu?.rollNo ? `<br><small style="color:var(--text-muted);">रोल नं.: ${escapeHtml(stu.rollNo)}</small>` : ""}</td>
+                        <td>${escapeHtml(exLabel)}</td>
+                        <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
+                        <td>${marksTxt}</td>
+                        <td><span class="badge badge-primary">${escapeHtml(m.grade || "-")}</span></td>
                       </tr>
                     `;
                   }).join("")}
@@ -1055,45 +1421,16 @@
               </table>
             </div>
           `;
-          return;
-        }
 
-        // Fallback flat list when All Exams + All Subjects is selected
-        marksMount.innerHTML = `
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>विद्यार्थी</th>
-                  <th>परीक्षा</th>
-                  <th>विषय</th>
-                  <th>प्राप्तांक</th>
-                  <th>ग्रेड</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${matchingMarks.slice(0, 250).map((m) => {
-                  const stu = stuMap.get(Number(m.studentId));
-                  const ex = examMap.get(Number(m.examId));
-                  const exLabel = ex?.examName || m.examName || `Exam #${m.examId}`;
-                  const mx = Number(m.maxMarks || ex?.maxMarks || 100);
-                  const marksTxt = m.isAbsent
-                    ? `<span class="badge badge-danger">अनुपस्थित (AB)</span>`
-                    : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(mx)}`;
-                  return `
-                    <tr>
-                      <td><strong>${escapeHtml(stu?.fullName || `Student #${m.studentId}`)}</strong>${stu?.rollNo ? `<br><small style="color:var(--text-muted);">रोल नं.: ${escapeHtml(stu.rollNo)}</small>` : ""}</td>
-                      <td>${escapeHtml(exLabel)}</td>
-                      <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
-                      <td>${marksTxt}</td>
-                      <td><span class="badge badge-primary">${escapeHtml(m.grade || "-")}</span></td>
-                    </tr>
-                  `;
-                }).join("")}
-              </tbody>
-            </table>
-          </div>
-        `;
+          marksMount.querySelectorAll(".marks-sort-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              marksSortOrder = btn.getAttribute("data-sort") || "ROLL";
+              paintFlatList();
+            });
+          });
+        };
+
+        paintFlatList();
       }
 
       // ==================== SAVE CHANGED MARKS (ENCRYPTED MARKS_V1) ====================
@@ -1328,7 +1665,29 @@
           const oralMax = Number(activeExam?.oralMarks || 0);
           const isSplitMode = writtenMax > 0 && oralMax > 0;
           let appeared = 0, passed = 0, absent = 0;
-          const rowsHtml = classStudents.map((stu, idx) => {
+          let pdfStudents = classStudents;
+          if (marksSortOrder === "DESC" || marksSortOrder === "ASC") {
+            pdfStudents = [...classStudents].sort((a, b) => {
+              const da = draftMap.get(Number(a.id));
+              const db = draftMap.get(Number(b.id));
+              const ea = da ? null : findExistingMark(a.id, activeExam, examName, subId);
+              const eb = db ? null : findExistingMark(b.id, activeExam, examName, subId);
+              const aAb = da ? da.isAbsent : Boolean(ea?.isAbsent);
+              const bAb = db ? db.isAbsent : Boolean(eb?.isAbsent);
+              const aStr = da ? da.marksStr : (ea && !ea.isAbsent && ea.marksObtained != null ? String(ea.marksObtained) : "");
+              const bStr = db ? db.marksStr : (eb && !eb.isAbsent && eb.marksObtained != null ? String(eb.marksObtained) : "");
+              const aHas = !aAb && aStr !== "" && Number.isFinite(Number(aStr));
+              const bHas = !bAb && bStr !== "" && Number.isFinite(Number(bStr));
+              if (aHas && !bHas) return -1;
+              if (!aHas && bHas) return 1;
+              if (!aHas && !bHas) return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+              const va = Number(aStr);
+              const vb = Number(bStr);
+              if (va !== vb) return marksSortOrder === "DESC" ? (vb - va) : (va - vb);
+              return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+            });
+          }
+          const rowsHtml = pdfStudents.map((stu, idx) => {
             const d = draftMap.get(Number(stu.id));
             const existing = d ? null : findExistingMark(stu.id, activeExam, examName, subId);
             const isAb = d ? d.isAbsent : Boolean(existing?.isAbsent);
@@ -1435,6 +1794,35 @@
             .forEach((e) => subIdsSet.add(Number(e.subjectId)));
           const colSubIds = Array.from(subIdsSet).sort((a, b) => getSubjectLabel(a).localeCompare(getSubjectLabel(b)));
 
+          const pdfMatrixRows = classStudents.map((stu) => {
+            let sumObt = 0, sumMax = 0, hasAnyScore = false;
+            const cells = colSubIds.map((sId) => {
+              const exObj = findMatchingExam(cid, examName, sId);
+              const m = findExistingMark(stu.id, exObj, examName, sId);
+              if (!m) return `<td class="center">-</td>`;
+              const mx = Number(m.maxMarks || exObj?.maxMarks || 100);
+              sumMax += mx;
+              if (m.isAbsent) return `<td class="center"><span class="badge-ab">AB</span></td>`;
+              const val = Number(m.marksObtained || 0);
+              sumObt += val;
+              hasAnyScore = true;
+              return `<td class="center"><strong>${escapeHtml(val)}</strong>/${escapeHtml(mx)}</td>`;
+            }).join("");
+            const pctNum = sumMax > 0 && hasAnyScore ? (sumObt / sumMax) * 100 : null;
+            return { stu, sumObt, sumMax, hasAnyScore, pctNum, cells };
+          });
+          if (marksSortOrder === "DESC" || marksSortOrder === "ASC") {
+            pdfMatrixRows.sort((a, b) => {
+              const aHas = a.pctNum !== null;
+              const bHas = b.pctNum !== null;
+              if (aHas && !bHas) return -1;
+              if (!aHas && bHas) return 1;
+              if (!aHas && !bHas) return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+              if (Math.abs(a.pctNum - b.pctNum) > 0.0001) return marksSortOrder === "DESC" ? (b.pctNum - a.pctNum) : (a.pctNum - b.pctNum);
+              return marksSortOrder === "DESC" ? (b.sumObt - a.sumObt) : (a.sumObt - b.sumObt);
+            });
+          }
+
           const bodyHtml = `
             <table>
               <thead>
@@ -1449,28 +1837,16 @@
                 </tr>
               </thead>
               <tbody>
-                ${classStudents.map((stu, idx) => {
-                  let sumObt = 0, sumMax = 0;
-                  const cells = colSubIds.map((sId) => {
-                    const exObj = findMatchingExam(cid, examName, sId);
-                    const m = findExistingMark(stu.id, exObj, examName, sId);
-                    if (!m) return `<td class="center">-</td>`;
-                    const mx = Number(m.maxMarks || exObj?.maxMarks || 100);
-                    sumMax += mx;
-                    if (m.isAbsent) return `<td class="center"><span class="badge-ab">AB</span></td>`;
-                    const val = Number(m.marksObtained || 0);
-                    sumObt += val;
-                    return `<td class="center"><strong>${escapeHtml(val)}</strong>/${escapeHtml(mx)}</td>`;
-                  }).join("");
-                  const pct = sumMax > 0 ? ((sumObt / sumMax) * 100).toFixed(1) : "-";
-                  const gr = sumMax > 0 ? computeGrade(sumObt, sumMax, false) : "-";
+                ${pdfMatrixRows.map((row, idx) => {
+                  const pct = row.pctNum !== null ? row.pctNum.toFixed(1) : "-";
+                  const gr = row.sumMax > 0 && row.hasAnyScore ? computeGrade(row.sumObt, row.sumMax, false) : "-";
                   return `
                     <tr>
                       <td class="center">${idx + 1}</td>
-                      <td class="center">${escapeHtml(stu.rollNo || "-")}</td>
-                      <td><strong>${escapeHtml(stu.fullName)}</strong>${stu.fatherName ? `<br><small>${escapeHtml(stu.fatherName)}</small>` : ""}</td>
-                      ${cells}
-                      <td class="center"><strong>${sumMax > 0 ? `${sumObt}/${sumMax}` : "-"}</strong></td>
+                      <td class="center">${escapeHtml(row.stu.rollNo || "-")}</td>
+                      <td><strong>${escapeHtml(row.stu.fullName)}</strong>${row.stu.fatherName ? `<br><small>${escapeHtml(row.stu.fatherName)}</small>` : ""}</td>
+                      ${row.cells}
+                      <td class="center"><strong>${row.sumMax > 0 ? `${row.sumObt}/${row.sumMax}` : "-"}</strong></td>
                       <td class="center">${pct === "-" ? "-" : `${pct}%`}</td>
                       <td class="center"><strong>${escapeHtml(gr)}</strong></td>
                     </tr>
@@ -1558,7 +1934,7 @@
       // ==================== DATA LOADER ====================
       const loadExams = async (force = false) => {
         try {
-          const [classes, students, subjects, rawExams, rawExamDefs, rawExamTimeTables, rawMarks, teachers, periods, assignments] = await Promise.all([
+          const [classes, students, subjects, rawExams, rawExamDefs, rawExamTimeTables, rawMarks, teachers, periods, assignments, sessionsData] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
@@ -1569,9 +1945,11 @@
             fetchSchoolEntity(session, "exam_marks", true).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
+            fetchSchoolEntity(session, "sessions", force).catch(() => [])
           ]);
 
+          allSessionsList = Array.isArray(sessionsData) ? sessionsData : [];
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           const sortedAll = [...classes].sort(
             (a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id)
@@ -1579,7 +1957,6 @@
           allClassesList = sortedAll;
 
           if (teacherScope.isTeacher) {
-            // Strict Subject-Teacher scope: ONLY classes where the teacher has assigned subjects
             classesList = sortedAll.filter((c) => {
               const sSet = teacherScope.assignedSubjectIdsByClass.get(Number(c.id));
               return sSet && sSet.size > 0;
@@ -1601,7 +1978,6 @@
 
           studentsList = students;
           subjectsList = subjects;
-          // Strictly filter exams, definitions, timetables & marks to the active session (exact Android parity)
           examDefinitionsList = (Array.isArray(rawExamDefs) ? rawExamDefs : []).filter(belongsToActiveSession);
           examTimeTablesList = (Array.isArray(rawExamTimeTables) ? rawExamTimeTables : []).filter(belongsToActiveSession);
           examsList = (Array.isArray(rawExams) ? rawExams : []).filter(belongsToActiveSession);
@@ -1634,9 +2010,1009 @@
         }
       };
 
+      // ==================== ANDROID-PARITY SCHOOL BOARD RESULTS CONTROLLER ====================
+      const isBoardStandardUser = session.role === "STANDARD_USER";
+      const BOARD_CLASS_10 = "Class 10";
+      const BOARD_CLASS_12 = "Class 12";
+      let boardSelectedClass = BOARD_CLASS_10;
+      let boardSessionByClass = { [BOARD_CLASS_10]: "", [BOARD_CLASS_12]: "" };
+      let boardCurrentRecords = [];
+      let boardSortOrder = "DESC"; // DESC | ASC | ROLL
+      let boardSearchQuery = "";
+
+      function sanitizeBoardSessionNodeKey(raw) {
+        return String(raw || "").trim().replace(/[.#$\[\]\/\\]/g, "_").replace(/\s+/g, "_");
+      }
+
+      function normalizeBoardSessionLabel(sessionName) {
+        const raw = String(sessionName || "").trim();
+        const m = raw.match(/(\d{4})\s*[-/]\s*(\d{2,4})/);
+        if (m) {
+          const s = Number(m[1]);
+          const eRaw = m[2];
+          const e = eRaw.length === 2 ? Math.floor(s / 100) * 100 + (Number(eRaw) || ((s + 1) % 100)) : (Number(eRaw) || (s + 1));
+          return `${s}-${e}`;
+        }
+        return raw;
+      }
+
+      function previousBoardSessionName(currentSessionName) {
+        const raw = String(currentSessionName || "").trim();
+        const m = raw.match(/(\d{4})\s*[-/]\s*(\d{2,4})/);
+        if (m) {
+          const s = Number(m[1]);
+          const eRaw = m[2];
+          const e = eRaw.length === 2 ? Math.floor(s / 100) * 100 + (Number(eRaw) || ((s + 1) % 100)) : (Number(eRaw) || (s + 1));
+          if (s > 2000 && e > 2000) return `${s - 1}-${e - 1}`;
+        }
+        const now = new Date();
+        const y = now.getFullYear();
+        const currentStart = now.getMonth() >= 3 ? y : (y - 1);
+        return `${currentStart - 1}-${currentStart}`;
+      }
+
+      function extractBoardExamYear(sessionName) {
+        const raw = String(sessionName || "").trim();
+        const m = raw.match(/(\d{4})\s*[-/]\s*(\d{2,4})/);
+        if (m) {
+          const s = Number(m[1]);
+          const eRaw = m[2];
+          const e = eRaw.length === 2 ? Math.floor(s / 100) * 100 + (Number(eRaw) || ((s + 1) % 100)) : (Number(eRaw) || (s + 1));
+          if (e >= 2000 && e <= 2100) return String(e);
+        }
+        const sy = raw.match(/(20\d{2})/);
+        return sy ? sy[1] : String(new Date().getFullYear());
+      }
+
+      function buildAvailableBoardSessionsList(sessionsArr, currentSessionName) {
+        const set = new Set();
+        const prevDefault = previousBoardSessionName(currentSessionName);
+        set.add(prevDefault);
+        if (currentSessionName && String(currentSessionName).trim()) {
+          set.add(normalizeBoardSessionLabel(currentSessionName));
+        }
+        (sessionsArr || []).forEach((s) => {
+          const norm = normalizeBoardSessionLabel(s?.sessionName || s?.name || "");
+          if (norm) set.add(norm);
+        });
+        const baseEndYr = Number(extractBoardExamYear(currentSessionName || prevDefault)) || new Date().getFullYear();
+        for (let endYr = baseEndYr; endYr >= Math.max(2019, baseEndYr - 6); endYr--) {
+          set.add(`${endYr - 1}-${endYr}`);
+        }
+        return Array.from(set).sort((a, b) => (Number(extractBoardExamYear(b)) || 0) - (Number(extractBoardExamYear(a)) || 0));
+      }
+
+      function extractSchoolCodeCandidates(codeRaw) {
+        const digits = String(codeRaw || "").replace(/\D/g, "");
+        if (!digits) return [];
+        const out = new Set([digits]);
+        if (digits.length === 7) {
+          const dist3 = digits.slice(0, 3);
+          const sch4 = digits.slice(3);
+          const shortDist = dist3.startsWith("1") ? dist3.slice(1) : (dist3.replace(/^0+/, "") || dist3);
+          const shortSch = sch4.replace(/^0+/, "") || sch4;
+          out.add(`${shortDist}${shortSch}`);
+          out.add(`${dist3}${shortSch}`);
+          out.add(`${shortDist}${sch4}`);
+        }
+        return Array.from(out);
+      }
+
+      function assignBoardClassRanks(records) {
+        if (!Array.isArray(records) || records.length === 0) return [];
+        const sorted = [...records].sort((a, b) => {
+          const pa = Number(a.percentage || 0);
+          const pb = Number(b.percentage || 0);
+          if (Math.abs(pb - pa) > 0.0001) return pb - pa;
+          const oa = Number(a.obtainedMarks || 0);
+          const ob = Number(b.obtainedMarks || 0);
+          if (Math.abs(ob - oa) > 0.0001) return ob - oa;
+          const na = String(a.studentName || "").toLowerCase();
+          const nb = String(b.studentName || "").toLowerCase();
+          if (na !== nb) return na.localeCompare(nb);
+          return String(a.rollNo || "").localeCompare(String(b.rollNo || ""));
+        });
+        let currentRank = 0;
+        let prevPct = NaN;
+        let prevObt = NaN;
+        return sorted.map((rec, idx) => {
+          const pct = Number(rec.percentage || 0);
+          const obt = Number(rec.obtainedMarks || 0);
+          const hasScore = pct > 0 || obt > 0;
+          const rank = !hasScore
+            ? (idx + 1)
+            : (idx > 0 && Math.abs(pct - prevPct) < 0.0001 && Math.abs(obt - prevObt) < 0.0001 ? currentRank : (idx + 1));
+          currentRank = rank;
+          prevPct = pct;
+          prevObt = obt;
+          return { ...rec, classRank: rank };
+        });
+      }
+
+      function normalizeBoardNameForMatch(raw) {
+        return String(raw || "")
+          .trim()
+          .toLowerCase()
+          .replace(/^(?:mr\.?|mrs\.?|ms\.?|miss|km\.?|kumari|shri|shree|smt\.?|late|dr\.?|श्री|श्रीमती|सुश्री|स्व\.?)\s+/i, "")
+          .replace(/[^a-z0-9\u0900-\u097F\s]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function normalizeBoardDob(raw) {
+        const s = String(raw || "").trim();
+        if (!s) return "";
+        let m = s.match(/^(\d{4})[\-\/\.](\d{1,2})[\-\/\.](\d{1,2})$/);
+        if (m) return `${String(m[3]).padStart(2, "0")}/${String(m[2]).padStart(2, "0")}/${m[1]}`;
+        m = s.match(/^(\d{1,2})[\-\/\.](\d{1,2})[\-\/\.](\d{2,4})$/);
+        if (m) {
+          let y = Number(m[3]);
+          if (y < 100) y = y >= 50 ? 1900 + y : 2000 + y;
+          return `${String(m[1]).padStart(2, "0")}/${String(m[2]).padStart(2, "0")}/${y}`;
+        }
+        return s.replace(/[\-\.]/g, "/");
+      }
+
+      function normalizeBoardCategory(raw) {
+        const up = String(raw || "").trim().toUpperCase();
+        if (!up) return "General";
+        if (up.includes("OBC")) return "OBC";
+        if (up.includes("MBC") || up.includes("SBC")) return "MBC";
+        if (up.includes("EWS")) return "EWS";
+        if (up.includes("ST")) return "ST";
+        if (up.includes("SC")) return "SC";
+        return "General";
+      }
+
+      function parseBoardSubjectsJson(rawJson) {
+        if (!rawJson || rawJson === "[]") return [];
+        try {
+          const arr = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
+          if (!Array.isArray(arr)) return [];
+          return arr.map((o) => ({
+            subjectName: String(o?.subject || o?.subjectName || "").trim(),
+            theory: String(o?.theory ?? o?.th ?? "").trim(),
+            sessional: String(o?.sessional ?? o?.ss ?? "").trim(),
+            practical: String(o?.practical ?? o?.pr ?? "").trim(),
+            total: String(o?.total ?? o?.marks ?? "").trim(),
+            gradeOrRemark: String(o?.grade || o?.remark || o?.distinction || "").trim()
+          })).filter((x) => x.subjectName);
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function parseBoardRecordFromFirebase(o, sessionName, className, defaults = {}) {
+        if (!o || typeof o !== "object") return null;
+        const rollNo = String(o.rollNo || "").trim();
+        const studentName = String(o.studentName || "").trim();
+        if (!rollNo && !studentName) return null;
+        const pct = Number(o.percentage || 0);
+        const safePct = Number.isFinite(pct) ? pct : 0;
+        const pctText = String(o.percentageText || "").trim() || (safePct > 0 ? `${safePct.toFixed(2)}%` : "");
+        return {
+          activeNode: session.nodeName || "School_Data",
+          sessionName,
+          className,
+          examYear: String(o.examYear || defaults.examYear || extractBoardExamYear(sessionName)).trim(),
+          schoolCode: String(o.schoolCode || defaults.schoolCode || session.schoolCodeNumber || "").trim(),
+          schoolName: String(o.schoolName || defaults.schoolName || session.schoolName || "").trim(),
+          rollNo: rollNo || studentName,
+          studentName: studentName || rollNo,
+          fatherName: String(o.fatherName || "").trim(),
+          motherName: String(o.motherName || "").trim(),
+          dob: String(o.dob || "").trim(),
+          category: String(o.category || "").trim(),
+          stream: String(o.stream || "").trim(),
+          obtainedMarks: Number.isFinite(Number(o.obtainedMarks)) ? Number(o.obtainedMarks) : 0,
+          maxMarks: Number.isFinite(Number(o.maxMarks)) ? Number(o.maxMarks) : 0,
+          percentage: safePct,
+          percentageText: pctText,
+          division: String(o.division || "").trim(),
+          resultStatus: String(o.resultStatus || "").trim(),
+          classRank: Number(o.classRank || 0),
+          schoolRank: String(o.schoolRank || "").trim(),
+          centreRank: String(o.centreRank || "").trim(),
+          streamRank: String(o.streamRank || "").trim(),
+          districtRank: String(o.districtRank || "").trim(),
+          stateRank: String(o.stateRank || "").trim(),
+          globalRank: String(o.globalRank || "").trim(),
+          streamSchoolRank: String(o.streamSchoolRank || "").trim(),
+          streamCentreRank: String(o.streamCentreRank || "").trim(),
+          streamDistrictRank: String(o.streamDistrictRank || "").trim(),
+          streamGlobalRank: String(o.streamGlobalRank || "").trim(),
+          centreCode: String(o.centreCode || "").trim(),
+          districtCode: String(o.districtCode || "").trim(),
+          resultVerifiedDateTime: String(o.resultVerifiedDateTime || "").trim(),
+          subjectsJson: typeof o.subjectsJson === "string" ? (o.subjectsJson || "[]") : JSON.stringify(o.subjectsJson || []),
+          fullDetailsJson: typeof o.fullDetailsJson === "string" ? (o.fullDetailsJson || "{}") : JSON.stringify(o.fullDetailsJson || {}),
+          updatedAt: Number(o.updatedAt || Date.now())
+        };
+      }
+
+      function buildSessionKeyCandidates(sessionName) {
+        const norm = normalizeBoardSessionLabel(sessionName);
+        const set = new Set([sanitizeBoardSessionNodeKey(norm), sanitizeBoardSessionNodeKey(sessionName)]);
+        const m = norm.match(/^(\d{4})-(\d{4})$/);
+        if (m) set.add(`${m[1]}-${m[2].slice(-2)}`);
+        return Array.from(set).filter(Boolean);
+      }
+
+      async function fetchSchoolBoardResultsFromCloud(sessionName, className) {
+        const nodeName = String(session.nodeName || "School_Data").trim();
+        const encodedCls = encodeURIComponent(className);
+        const sessKeys = buildSessionKeyCandidates(sessionName);
+
+        for (const sKey of sessKeys) {
+          const path = `${nodeName}/${sKey}/boardResult/${encodedCls}`;
+          const raw = await rtdbGet(session.dataUrl, path, session.webApiKey).catch(() => null);
+          if (!raw) continue;
+
+          const parsed = [];
+          if (Array.isArray(raw)) {
+            raw.forEach((item) => {
+              const rec = parseBoardRecordFromFirebase(item, sessionName, className);
+              if (rec) parsed.push(rec);
+            });
+          } else if (typeof raw === "object") {
+            const defaults = {
+              schoolCode: raw.schoolCode || session.schoolCodeNumber || "",
+              schoolName: raw.schoolName || session.schoolName || "",
+              examYear: raw.examYear || extractBoardExamYear(sessionName)
+            };
+            const stuNode = raw.students;
+            if (Array.isArray(stuNode)) {
+              stuNode.forEach((item) => {
+                const rec = parseBoardRecordFromFirebase(item, sessionName, className, defaults);
+                if (rec) parsed.push(rec);
+              });
+            } else if (stuNode && typeof stuNode === "object") {
+              Object.values(stuNode).forEach((item) => {
+                const rec = parseBoardRecordFromFirebase(item, sessionName, className, defaults);
+                if (rec) parsed.push(rec);
+              });
+            } else {
+              Object.values(raw).forEach((item) => {
+                if (item && typeof item === "object" && (item.studentName || item.rollNo)) {
+                  const rec = parseBoardRecordFromFirebase(item, sessionName, className, defaults);
+                  if (rec) parsed.push(rec);
+                }
+              });
+            }
+          }
+          if (parsed.length > 0) {
+            return assignBoardClassRanks(parsed);
+          }
+        }
+        return [];
+      }
+
+      async function saveSchoolBoardResultsToCloud(sessionName, className, rawRecords) {
+        const ranked = assignBoardClassRanks(rawRecords);
+        const nodeName = String(session.nodeName || "School_Data").trim();
+        const cleanSession = sanitizeBoardSessionNodeKey(normalizeBoardSessionLabel(sessionName));
+        const encodedCls = encodeURIComponent(className);
+        const now = Date.now();
+        const examYear = extractBoardExamYear(sessionName);
+        const studentsObj = {};
+        ranked.forEach((rec, idx) => {
+          const keyRaw = String(rec.rollNo || `stu_${idx + 1}`).trim().replace(/[.#$\[\]\/]/g, "_") || `stu_${idx + 1}`;
+          studentsObj[keyRaw] = { ...rec, updatedAt: now };
+        });
+        const payload = {
+          activeNode: nodeName,
+          sessionName: normalizeBoardSessionLabel(sessionName),
+          className,
+          examYear,
+          schoolCode: String(session.schoolCodeNumber || ""),
+          schoolName: String(session.schoolName || ""),
+          studentCount: ranked.length,
+          updatedAt: now,
+          students: studentsObj
+        };
+        const path = `${nodeName}/${cleanSession}/boardResult/${encodedCls}`;
+        await rtdbPut(session.dataUrl, path, payload, session.webApiKey);
+        await emitLiveSignal(session, "boardResult", `${cleanSession}/boardResult/${encodedCls}`).catch(() => {});
+        return ranked;
+      }
+
+      function isBoardRecordPassed(rec) {
+        const st = String(rec.resultStatus || rec.division || "").toUpperCase();
+        if (st.includes("FAIL") || st.includes("SUPP") || st.includes("COMP") || st.includes("ABSENT") || st.includes("ABST")) return false;
+        if (st.includes("PASS") || st.includes("FIRST") || st.includes("SECOND") || st.includes("THIRD") || st.includes("I DIV") || st.includes("II DIV") || st.includes("III DIV")) return true;
+        return Number(rec.percentage || 0) >= 33;
+      }
+
+      function isBoardFirstDiv(rec) {
+        const dv = String(rec.division || rec.resultStatus || "").toUpperCase();
+        if (dv.includes("FIRST") || dv === "I" || dv.startsWith("I ") || dv.includes("1ST")) return true;
+        return Number(rec.percentage || 0) >= 60 && isBoardRecordPassed(rec);
+      }
+
+      function openBoardDetailModal(rec) {
+        const overlay = document.getElementById("boardDetailModalOverlay");
+        const titleEl = document.getElementById("boardDetailModalTitle");
+        const bodyEl = document.getElementById("boardDetailModalBody");
+        if (!overlay || !bodyEl) return;
+
+        titleEl.textContent = `🎓 ${rec.studentName} — ${rec.className} (${rec.sessionName})`;
+        const subjects = parseBoardSubjectsJson(rec.subjectsJson);
+        const rankPairs = [
+          ["कक्षा रैंक", rec.classRank > 0 ? `#${rec.classRank} / ${boardCurrentRecords.length}` : ""],
+          ["विद्यालय रैंक", rec.schoolRank],
+          ["केंद्र रैंक", rec.centreRank],
+          ["संकाय रैंक", rec.streamRank],
+          ["जिला रैंक", rec.districtRank],
+          ["राज्य रैंक", rec.stateRank],
+          ["ग्लोबल / राजस्थान रैंक", rec.globalRank]
+        ].filter(([, v]) => String(v || "").trim() !== "");
+
+        bodyEl.innerHTML = `
+          <div class="board-meta-grid">
+            <div class="board-meta-item"><small>रोल नं. (Roll No.)</small><strong>${escapeHtml(rec.rollNo || "-")}</strong></div>
+            <div class="board-meta-item"><small>विद्यार्थी का नाम</small><strong>${escapeHtml(rec.studentName || "-")}</strong></div>
+            <div class="board-meta-item"><small>पिता का नाम</small><strong>${escapeHtml(rec.fatherName || "-")}</strong></div>
+            <div class="board-meta-item"><small>माता का नाम</small><strong>${escapeHtml(rec.motherName || "-")}</strong></div>
+            ${rec.dob ? `<div class="board-meta-item"><small>जन्म दिनांक</small><strong>${escapeHtml(rec.dob)}</strong></div>` : ""}
+            ${rec.category ? `<div class="board-meta-item"><small>वर्ग (Category)</small><strong>${escapeHtml(rec.category)}</strong></div>` : ""}
+            ${rec.stream ? `<div class="board-meta-item"><small>संकाय (Stream)</small><strong>${escapeHtml(rec.stream)}</strong></div>` : ""}
+            <div class="board-meta-item"><small>प्राप्तांक व प्रतिशत</small><strong>${escapeHtml(rec.obtainedMarks)} / ${escapeHtml(rec.maxMarks || "-")} (${escapeHtml(rec.percentageText || `${Number(rec.percentage || 0).toFixed(2)}%`)})</strong></div>
+            <div class="board-meta-item"><small>श्रेणी / परिणाम</small><strong>${escapeHtml([rec.division, rec.resultStatus].filter(Boolean).join(" • ") || "-")}</strong></div>
+          </div>
+
+          ${rankPairs.length > 0 ? `
+            <div style="margin-bottom:12px;">
+              <div style="font-size:12.5px;font-weight:800;color:var(--primary-dark);margin-bottom:6px;">🏆 रैंक विवरण (Rank Highlights)</div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                ${rankPairs.map(([k, v]) => `<span class="badge badge-primary" style="padding:5px 10px;">${escapeHtml(k)}: <strong>${escapeHtml(v)}</strong></span>`).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          ${subjects.length > 0 ? `
+            <div style="font-size:12.5px;font-weight:800;color:var(--primary-dark);margin-bottom:6px;">📘 विषयवार अंक तालिका</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>विषय</th>
+                    <th style="text-align:center;">सैद्धांतिक (TH)</th>
+                    <th style="text-align:center;">सत्रांक (SS)</th>
+                    <th style="text-align:center;">प्रायोगिक (PR)</th>
+                    <th style="text-align:center;">कुल</th>
+                    <th style="text-align:center;">ग्रेड/टिप्पणी</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${subjects.map((sub) => `
+                    <tr>
+                      <td><strong>${escapeHtml(sub.subjectName)}</strong></td>
+                      <td style="text-align:center;">${escapeHtml(sub.theory || "-")}</td>
+                      <td style="text-align:center;">${escapeHtml(sub.sessional || "-")}</td>
+                      <td style="text-align:center;">${escapeHtml(sub.practical || "-")}</td>
+                      <td style="text-align:center;font-weight:800;">${escapeHtml(sub.total || "-")}</td>
+                      <td style="text-align:center;">${escapeHtml(sub.gradeOrRemark || "-")}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          ` : `<div class="alert-box alert-info" style="font-size:12.5px;">इस रिकॉर्ड के लिए विषयवार विस्तृत अंक तालिका क्लाउड डेटा में संलग्न नहीं है।</div>`}
+        `;
+        overlay.classList.add("open");
+      }
+
+      function getFilteredSortedBoardRecords() {
+        const q = boardSearchQuery.trim().toLowerCase();
+        let list = boardCurrentRecords.filter((r) => {
+          if (!q) return true;
+          return (
+            String(r.rollNo || "").toLowerCase().includes(q) ||
+            String(r.studentName || "").toLowerCase().includes(q) ||
+            String(r.fatherName || "").toLowerCase().includes(q) ||
+            String(r.motherName || "").toLowerCase().includes(q) ||
+            String(r.stream || "").toLowerCase().includes(q)
+          );
+        });
+        list = [...list].sort((a, b) => {
+          if (boardSortOrder === "ROLL") {
+            const ra = parseInt(String(a.rollNo || "").replace(/\D/g, ""), 10) || 0;
+            const rb = parseInt(String(b.rollNo || "").replace(/\D/g, ""), 10) || 0;
+            if (ra !== rb) return ra - rb;
+            return String(a.rollNo || "").localeCompare(String(b.rollNo || ""));
+          }
+          const pa = Number(a.percentage || 0);
+          const pb = Number(b.percentage || 0);
+          if (Math.abs(pa - pb) > 0.0001) return boardSortOrder === "DESC" ? (pb - pa) : (pa - pb);
+          const oa = Number(a.obtainedMarks || 0);
+          const ob = Number(b.obtainedMarks || 0);
+          if (oa !== ob) return boardSortOrder === "DESC" ? (ob - oa) : (oa - ob);
+          return String(a.studentName || "").localeCompare(String(b.studentName || ""));
+        });
+        return list;
+      }
+
+      function renderBoardSchoolResults() {
+        const mount = document.getElementById("boardSchoolResultsMount");
+        const kpiStrip = document.getElementById("boardKpiStrip");
+        const searchBar = document.getElementById("boardSearchSortBar");
+        const syncBtn = document.getElementById("btnBoardSyncStudents");
+        const pdfBtn = document.getElementById("btnPrintBoardPdf");
+        const syncHint = document.getElementById("boardSyncHint");
+        const selSess = boardSessionByClass[boardSelectedClass] || "";
+
+        if (pdfBtn) pdfBtn.disabled = boardCurrentRecords.length === 0;
+        if (syncBtn) syncBtn.disabled = boardCurrentRecords.length === 0;
+        if (syncHint) {
+          syncHint.textContent = boardCurrentRecords.length > 0
+            ? `${boardSelectedClass} (${selSess}) — ${boardCurrentRecords.length} विद्यार्थियों का डेटा उपलब्ध`
+            : `${boardSelectedClass} (${selSess}) का डेटा अभी क्लाउड में नहीं है`;
+        }
+
+        if (boardCurrentRecords.length === 0) {
+          if (kpiStrip) kpiStrip.style.display = "none";
+          if (searchBar) searchBar.style.display = "none";
+          mount.innerHTML = `
+            <div class="empty-state" style="padding:26px 16px;">
+              <div style="font-size:28px;margin-bottom:8px;">📋</div>
+              <div style="font-weight:800;font-size:15px;color:var(--text);margin-bottom:6px;">
+                ${escapeHtml(boardSelectedClass)} — सत्र ${escapeHtml(selSess)} का सहेजा गया बोर्ड परिणाम उपलब्ध नहीं है
+              </div>
+              <div style="font-size:13px;color:var(--text-muted);max-width:520px;margin:0 auto 12px;line-height:1.5;">
+                ${isBoardStandardUser
+                  ? "ऊपर दिए गए <strong>📥 नया रिजल्ट डेटा लोड करें</strong> बटन से क्लाउड से ताज़ा डेटा रीलोड/इम्पोर्ट करें या <strong>🌐 Live Result देखें</strong> पर क्लिक कर RBSE पोर्टल व राजस्थान नक्शा देखें।"
+                  : "आप सत्र बदलकर पिछले वर्षों के परिणाम देख सकते हैं या ऊपर <strong>🌐 Live Result देखें</strong> पर क्लिक कर RBSE लाइव परिणाम व नक्शा देख सकते हैं।"}
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        const total = boardCurrentRecords.length;
+        const passed = boardCurrentRecords.filter(isBoardRecordPassed).length;
+        const firstDiv = boardCurrentRecords.filter(isBoardFirstDiv).length;
+        const topPct = Math.max(...boardCurrentRecords.map((r) => Number(r.percentage || 0)), 0);
+        const passPct = total > 0 ? ((passed / total) * 100).toFixed(1) : "0.0";
+
+        if (kpiStrip) {
+          kpiStrip.style.display = "grid";
+          kpiStrip.innerHTML = `
+            <div class="board-kpi-card"><div class="board-kpi-label">कुल प्रविष्ट विद्यार्थी</div><div class="board-kpi-val">${total}</div></div>
+            <div class="board-kpi-card"><div class="board-kpi-label">उत्तीर्ण (Pass %)</div><div class="board-kpi-val" style="color:#15803d;">${passed} (${passPct}%)</div></div>
+            <div class="board-kpi-card"><div class="board-kpi-label">प्रथम श्रेणी (1st Div)</div><div class="board-kpi-val" style="color:#1d4ed8;">${firstDiv}</div></div>
+            <div class="board-kpi-card"><div class="board-kpi-label">सर्वोच्च प्रतिशत</div><div class="board-kpi-val" style="color:#b45309;">${topPct.toFixed(2)}%</div></div>
+          `;
+        }
+        if (searchBar) searchBar.style.display = "flex";
+
+        const visible = getFilteredSortedBoardRecords();
+        if (visible.length === 0) {
+          mount.innerHTML = `<div class="empty-state">खोज के अनुसार कोई विद्यार्थी नहीं मिला।</div>`;
+          return;
+        }
+
+        const hasStreamCol = boardSelectedClass === BOARD_CLASS_12 || visible.some((r) => r.stream);
+        mount.innerHTML = `
+          <div style="font-size:12px;color:var(--text-muted);font-weight:700;margin-bottom:6px;">
+            💡 किसी भी विद्यार्थी की पंक्ति पर क्लिक कर विषयवार अंक व संपूर्ण रैंक विवरण देखें।
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:58px;text-align:center;">रैंक</th>
+                  <th style="width:96px;">रोल नं.</th>
+                  <th>विद्यार्थी व अभिभावक</th>
+                  ${hasStreamCol ? `<th>संकाय</th>` : ""}
+                  <th style="text-align:center;">प्राप्तांक</th>
+                  <th style="text-align:center;">प्रतिशत</th>
+                  <th style="text-align:center;">श्रेणी / स्थिति</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${visible.map((rec, idx) => {
+                  const rnk = rec.classRank || (idx + 1);
+                  const rnkCls = rnk === 1 ? "rank-1" : (rnk === 2 ? "rank-2" : (rnk === 3 ? "rank-3" : ""));
+                  const passedRec = isBoardRecordPassed(rec);
+                  const divText = [rec.division, rec.resultStatus].filter(Boolean).join(" • ") || (passedRec ? "PASS" : "-");
+                  return `
+                    <tr class="board-row-click" data-broll="${escapeHtml(rec.rollNo)}">
+                      <td style="text-align:center;"><span class="board-rank-pill ${rnkCls}">#${rnk}</span></td>
+                      <td style="font-weight:700;">${escapeHtml(rec.rollNo)}</td>
+                      <td>
+                        <strong>${escapeHtml(rec.studentName)}</strong>
+                        ${rec.fatherName || rec.motherName ? `<br><small style="color:var(--text-muted);">${rec.fatherName ? `पिता: ${escapeHtml(rec.fatherName)}` : ""}${rec.fatherName && rec.motherName ? " • " : ""}${rec.motherName ? `माता: ${escapeHtml(rec.motherName)}` : ""}</small>` : ""}
+                      </td>
+                      ${hasStreamCol ? `<td>${escapeHtml(rec.stream || "-")}</td>` : ""}
+                      <td style="text-align:center;font-weight:700;">${escapeHtml(rec.obtainedMarks)}${rec.maxMarks > 0 ? `<small style="color:var(--text-muted);">/${escapeHtml(rec.maxMarks)}</small>` : ""}</td>
+                      <td style="text-align:center;font-weight:800;color:var(--primary-dark);">${escapeHtml(rec.percentageText || `${Number(rec.percentage || 0).toFixed(2)}%`)}</td>
+                      <td style="text-align:center;"><span class="badge ${passedRec ? "badge-success" : "badge-danger"}">${escapeHtml(divText)}</span></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+
+        mount.querySelectorAll(".board-row-click").forEach((tr) => {
+          tr.addEventListener("click", () => {
+            const roll = tr.getAttribute("data-broll");
+            const found = visible.find((r) => String(r.rollNo) === String(roll));
+            if (found) openBoardDetailModal(found);
+          });
+        });
+      }
+
+      async function loadSelectedSchoolBoardResults() {
+        const mount = document.getElementById("boardSchoolResultsMount");
+        const selSess = boardSessionByClass[boardSelectedClass];
+        if (mount) mount.innerHTML = `<div class="loader-wrap">${escapeHtml(boardSelectedClass)} (${escapeHtml(selSess)}) के बोर्ड परिणाम लोड हो रहे हैं...</div>`;
+        try {
+          boardCurrentRecords = await fetchSchoolBoardResultsFromCloud(selSess, boardSelectedClass);
+          renderBoardSchoolResults();
+        } catch (err) {
+          if (mount) mount.innerHTML = `<div class="alert-box alert-danger">बोर्ड परिणाम लोड करने में त्रुटि: ${escapeHtml(err.message)}</div>`;
+        }
+      }
+
+      async function initBoardResultsTab() {
+        const defaultPrev = previousBoardSessionName(session.activeSessionName || session.sessionKey);
+        if (!boardSessionByClass[BOARD_CLASS_10]) boardSessionByClass[BOARD_CLASS_10] = defaultPrev;
+        if (!boardSessionByClass[BOARD_CLASS_12]) boardSessionByClass[BOARD_CLASS_12] = defaultPrev;
+
+        const sessionsOpts = buildAvailableBoardSessionsList(allSessionsList, session.activeSessionName || session.sessionKey);
+        const sessSel = document.getElementById("boardSessionSelect");
+        if (sessSel) {
+          sessSel.innerHTML = sessionsOpts.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)} (परीक्षा ${escapeHtml(extractBoardExamYear(s))})</option>`).join("");
+          sessSel.value = boardSessionByClass[boardSelectedClass] || defaultPrev;
+        }
+
+        const banner = document.getElementById("boardSchoolInfoBanner");
+        if (banner) {
+          const codeTxt = session.schoolCodeNumber ? ` • विद्यालय कोड: ${escapeHtml(session.schoolCodeNumber)}` : "";
+          banner.innerHTML = `🏫 <strong>${escapeHtml(session.schoolName || session.nodeName || "विद्यालय")}</strong>${codeTxt} — डिफ़ॉल्ट रूप से पिछले सत्र (${escapeHtml(defaultPrev)}) का बोर्ड परिणाम दिखाया जाता है।`;
+        }
+
+        const stdActions = document.getElementById("boardStandardActions");
+        if (stdActions) {
+          stdActions.style.display = isBoardStandardUser ? "flex" : "none";
+        }
+
+        await loadSelectedSchoolBoardResults();
+      }
+
+      // Class 10 / 12 tab clicks & Session change
+      const syncBoardClassTabButtons = () => {
+        const b10 = document.getElementById("boardClass10Tab");
+        const b12 = document.getElementById("boardClass12Tab");
+        if (b10) b10.className = `btn btn-sm ${boardSelectedClass === BOARD_CLASS_10 ? "btn-primary" : "btn-outline"}`;
+        if (b12) b12.className = `btn btn-sm ${boardSelectedClass === BOARD_CLASS_12 ? "btn-primary" : "btn-outline"}`;
+        const sessSel = document.getElementById("boardSessionSelect");
+        if (sessSel && boardSessionByClass[boardSelectedClass]) {
+          sessSel.value = boardSessionByClass[boardSelectedClass];
+        }
+      };
+
+      document.getElementById("boardClass10Tab")?.addEventListener("click", async () => {
+        if (boardSelectedClass === BOARD_CLASS_10) return;
+        boardSelectedClass = BOARD_CLASS_10;
+        syncBoardClassTabButtons();
+        await loadSelectedSchoolBoardResults();
+      });
+
+      document.getElementById("boardClass12Tab")?.addEventListener("click", async () => {
+        if (boardSelectedClass === BOARD_CLASS_12) return;
+        boardSelectedClass = BOARD_CLASS_12;
+        syncBoardClassTabButtons();
+        await loadSelectedSchoolBoardResults();
+      });
+
+      document.getElementById("boardSessionSelect")?.addEventListener("change", async (e) => {
+        boardSessionByClass[boardSelectedClass] = e.target.value;
+        await loadSelectedSchoolBoardResults();
+      });
+
+      document.getElementById("boardSearchInput")?.addEventListener("input", (e) => {
+        boardSearchQuery = e.target.value || "";
+        renderBoardSchoolResults();
+      });
+
+      document.querySelectorAll(".board-sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          boardSortOrder = btn.getAttribute("data-bsort") || "DESC";
+          document.querySelectorAll(".board-sort-btn").forEach((b) => {
+            b.className = `btn btn-sm board-sort-btn ${b.getAttribute("data-bsort") === boardSortOrder ? "btn-accent" : "btn-outline"}`;
+          });
+          renderBoardSchoolResults();
+        });
+      });
+
+      // Print School Board Results PDF
+      document.getElementById("btnPrintBoardPdf")?.addEventListener("click", () => {
+        if (boardCurrentRecords.length === 0) return;
+        const selSess = boardSessionByClass[boardSelectedClass] || "";
+        const visible = getFilteredSortedBoardRecords();
+        const hasStreamCol = boardSelectedClass === BOARD_CLASS_12 || visible.some((r) => r.stream);
+        const passed = boardCurrentRecords.filter(isBoardRecordPassed).length;
+        const firstDiv = boardCurrentRecords.filter(isBoardFirstDiv).length;
+        const bodyHtml = `
+          <table>
+            <thead>
+              <tr>
+                <th class="center" style="width:42px;">रैंक</th>
+                <th class="center" style="width:82px;">रोल नं.</th>
+                <th>विद्यार्थी का नाम</th>
+                <th>पिता का नाम</th>
+                <th>माता का नाम</th>
+                ${hasStreamCol ? `<th class="center">संकाय</th>` : ""}
+                <th class="center">प्राप्तांक</th>
+                <th class="center">%</th>
+                <th class="center">श्रेणी / परिणाम</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${visible.map((r, i) => `
+                <tr>
+                  <td class="center"><strong>#${r.classRank || (i + 1)}</strong></td>
+                  <td class="center">${escapeHtml(r.rollNo)}</td>
+                  <td><strong>${escapeHtml(r.studentName)}</strong></td>
+                  <td>${escapeHtml(r.fatherName || "-")}</td>
+                  <td>${escapeHtml(r.motherName || "-")}</td>
+                  ${hasStreamCol ? `<td class="center">${escapeHtml(r.stream || "-")}</td>` : ""}
+                  <td class="center"><strong>${escapeHtml(r.obtainedMarks)}</strong>${r.maxMarks > 0 ? `/${escapeHtml(r.maxMarks)}` : ""}</td>
+                  <td class="center"><strong>${escapeHtml(r.percentageText || `${Number(r.percentage || 0).toFixed(2)}%`)}</strong></td>
+                  <td class="center">${escapeHtml([r.division, r.resultStatus].filter(Boolean).join(" • ") || "-")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+          <div style="margin-top:10px;padding:7px 10px;border:1px solid #93c5fd;border-radius:8px;background:#f8fafc;font-size:11.5px;display:flex;flex-wrap:wrap;gap:14px;font-weight:700;">
+            <span>कुल विद्यार्थी: ${boardCurrentRecords.length}</span>
+            <span>उत्तीर्ण: ${passed} (${((passed / Math.max(1, boardCurrentRecords.length)) * 100).toFixed(1)}%)</span>
+            <span>प्रथम श्रेणी: ${firstDiv}</span>
+          </div>
+          <div class="pdf-sign-row">
+            <div class="pdf-sign-col">परीक्षा प्रभारी हस्ताक्षर</div>
+            <div class="pdf-sign-col">प्रधानाचार्य / संस्था प्रधान हस्ताक्षर व मोहर</div>
+          </div>
+        `;
+        openBrandedPrintDocument({
+          session,
+          title: `बोर्ड परीक्षा परिणाम मेरिट सूची — ${boardSelectedClass}`,
+          subtitle: `सत्र ${selSess} (बोर्ड परीक्षा वर्ष ${extractBoardExamYear(selSess)})`,
+          metaItems: [
+            `कक्षा: ${boardSelectedClass}`,
+            `सत्र: ${selSess}`,
+            `विद्यालय कोड: ${session.schoolCodeNumber || "-"}`,
+            `कुल विद्यार्थी: ${visible.length}`
+          ],
+          bodyHtml,
+          landscape: hasStreamCol,
+          activityLabel: `Board Result PDF | ${boardSelectedClass} | ${selSess}`
+        });
+      });
+
+      // Modal close buttons
+      document.getElementById("boardDetailModalCloseBtn")?.addEventListener("click", () => {
+        document.getElementById("boardDetailModalOverlay")?.classList.remove("open");
+      });
+      document.getElementById("boardImportModalCloseBtn")?.addEventListener("click", () => {
+        document.getElementById("boardImportModalOverlay")?.classList.remove("open");
+      });
+      document.getElementById("boardSyncModalCloseBtn")?.addEventListener("click", () => {
+        document.getElementById("boardSyncModalOverlay")?.classList.remove("open");
+      });
+
+      // STANDARD_USER ONLY: Open "Load New Result Data" modal
+      document.getElementById("btnBoardLoadNewData")?.addEventListener("click", () => {
+        if (!isBoardStandardUser) return;
+        const selSess = boardSessionByClass[boardSelectedClass] || "";
+        const codes = extractSchoolCodeCandidates(session.schoolCodeNumber);
+        const metaEl = document.getElementById("boardImportMetaInfo");
+        const statusEl = document.getElementById("boardImportStatusMsg");
+        if (metaEl) {
+          metaEl.innerHTML = `
+            🎯 लक्षित कक्षा: <strong>${escapeHtml(boardSelectedClass)}</strong> • सत्र: <strong>${escapeHtml(selSess)}</strong> (परीक्षा वर्ष ${escapeHtml(extractBoardExamYear(selSess))})<br>
+            🏫 विद्यालय कोड विकल्प: <strong>${escapeHtml(codes.join(" / ") || session.schoolCodeNumber || "-")}</strong>
+          `;
+        }
+        if (statusEl) statusEl.textContent = "";
+        document.getElementById("boardImportModalOverlay")?.classList.add("open");
+      });
+
+      document.getElementById("btnBoardCloudReloadNow")?.addEventListener("click", async () => {
+        if (!isBoardStandardUser) return;
+        const statusEl = document.getElementById("boardImportStatusMsg");
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary-dark);">🔄 Firebase क्लाउड से ताज़ा डेटा जांचा जा रहा है...</span>`;
+        await loadSelectedSchoolBoardResults();
+        if (statusEl) {
+          statusEl.innerHTML = boardCurrentRecords.length > 0
+            ? `<span style="color:#15803d;">✅ क्लाउड से ${boardCurrentRecords.length} विद्यार्थियों का बोर्ड परिणाम सफलतापूर्वक लोड हुआ!</span>`
+            : `<span style="color:#b45309;">⚠️ चुने गए सत्र व कक्षा के लिए क्लाउड में अभी कोई रिकॉर्ड नहीं मिला। आप नीचे JSON/CSV पेस्ट कर सीधे सेव कर सकते हैं।</span>`;
+        }
+      });
+
+      function parseImportedBoardDataText(rawText, sessionName, className) {
+        const text = String(rawText || "").trim();
+        if (!text) return [];
+        const examYear = extractBoardExamYear(sessionName);
+        const defaults = { schoolCode: session.schoolCodeNumber || "", schoolName: session.schoolName || "", examYear };
+
+        // 1. Try JSON first
+        if (text.startsWith("[") || text.startsWith("{")) {
+          const parsedJson = JSON.parse(text);
+          const arr = Array.isArray(parsedJson)
+            ? parsedJson
+            : (Array.isArray(parsedJson?.students) ? parsedJson.students : Object.values(parsedJson?.students || parsedJson || {}));
+          return arr.map((o) => parseBoardRecordFromFirebase(o, sessionName, className, defaults)).filter(Boolean);
+        }
+
+        // 2. CSV / TSV rows fallback
+        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const out = [];
+        lines.forEach((line, idx) => {
+          const sep = line.includes("\t") ? "\t" : ",";
+          const cols = line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ""));
+          if (idx === 0 && /roll/i.test(cols[0] || "") && /name/i.test(cols[1] || "")) return; // skip header row
+          if (cols.length < 2) return;
+          const obt = Number(cols[4] || 0);
+          const mx = Number(cols[5] || (className === BOARD_CLASS_12 ? 500 : 600));
+          const pctRaw = Number(String(cols[6] || "").replace(/%/g, ""));
+          const pct = Number.isFinite(pctRaw) && pctRaw > 0 ? pctRaw : (mx > 0 ? Number(((obt / mx) * 100).toFixed(2)) : 0);
+          const rec = parseBoardRecordFromFirebase({
+            rollNo: cols[0] || "",
+            studentName: cols[1] || "",
+            fatherName: cols[2] || "",
+            motherName: cols[3] || "",
+            obtainedMarks: Number.isFinite(obt) ? obt : 0,
+            maxMarks: Number.isFinite(mx) ? mx : 0,
+            percentage: pct,
+            division: cols[7] || "",
+            resultStatus: cols[8] || (pct >= 33 ? "PASS" : ""),
+            dob: cols[9] || "",
+            category: cols[10] || "",
+            stream: cols[11] || ""
+          }, sessionName, className, defaults);
+          if (rec) out.push(rec);
+        });
+        return out;
+      }
+
+      document.getElementById("btnBoardImportSaveCloud")?.addEventListener("click", async () => {
+        if (!isBoardStandardUser) return;
+        const txt = document.getElementById("boardImportTextArea")?.value || "";
+        const statusEl = document.getElementById("boardImportStatusMsg");
+        const selSess = boardSessionByClass[boardSelectedClass] || "";
+        try {
+          const parsed = parseImportedBoardDataText(txt, selSess, boardSelectedClass);
+          if (parsed.length === 0) {
+            if (statusEl) statusEl.innerHTML = `<span style="color:#b91c1c;">⚠️ कोई मान्य विद्यार्थी रिकॉर्ड नहीं मिला। कृपया सही JSON या CSV पेस्ट करें।</span>`;
+            return;
+          }
+          if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary-dark);">💾 ${parsed.length} रिकॉर्ड क्लाउड में सेव हो रहे हैं...</span>`;
+          boardCurrentRecords = await saveSchoolBoardResultsToCloud(selSess, boardSelectedClass, parsed);
+          renderBoardSchoolResults();
+          if (statusEl) statusEl.innerHTML = `<span style="color:#15803d;">✅ ${boardCurrentRecords.length} विद्यार्थियों का परिणाम सफलतापूर्वक क्लाउड में सेव व रैंक हो गया!</span>`;
+          document.getElementById("boardImportTextArea").value = "";
+          showToast(`${boardSelectedClass} (${selSess}) के ${boardCurrentRecords.length} बोर्ड परिणाम सेव किए गए।`);
+          await logWebActivity(session, "IMPORT_BOARD_RESULTS", `${boardSelectedClass} (${selSess}) के ${boardCurrentRecords.length} बोर्ड परिणाम क्लाउड में सेव किए गए`, `${boardSelectedClass} | ${selSess}`).catch(() => {});
+        } catch (err) {
+          if (statusEl) statusEl.innerHTML = `<span style="color:#b91c1c;">त्रुटि: ${escapeHtml(err.message)}</span>`;
+        }
+      });
+
+      // STANDARD_USER ONLY: Sync Board Students into Session Class (Exact Android 3-Name Matching!)
+      function findMatchingBoardGradeClasses(boardClassKey, classArr) {
+        const want10 = boardClassKey === BOARD_CLASS_10;
+        const regex = want10
+          ? /(?:^|\b)(?:10|10th|x|class\s*10|कक्षा\s*10|दसवीं)(?:\b|$)/i
+          : /(?:^|\b)(?:12|12th|xii|class\s*12|कक्षा\s*12|बारहवीं)(?:\b|$)/i;
+        return (classArr || []).filter((c) => regex.test(String(c.className || "").trim()));
+      }
+
+      function evaluateBoardThreeNameMatch(student, rec) {
+        const sName = normalizeBoardNameForMatch(student.fullName);
+        const rName = normalizeBoardNameForMatch(rec.studentName);
+        const sFather = normalizeBoardNameForMatch(student.fatherName);
+        const rFather = normalizeBoardNameForMatch(rec.fatherName);
+        const sMother = normalizeBoardNameForMatch(student.motherName);
+        const rMother = normalizeBoardNameForMatch(rec.motherName);
+        const nameMatched = Boolean(sName && rName && sName === rName);
+        const fatherMatched = Boolean(sFather && rFather && sFather === rFather);
+        const motherMatched = Boolean(sMother && rMother && sMother === rMother);
+        const matchCount = (nameMatched ? 1 : 0) + (fatherMatched ? 1 : 0) + (motherMatched ? 1 : 0);
+        return { student, nameMatched, fatherMatched, motherMatched, matchCount };
+      }
+
+      function buildBoardStudentPayload(studentId, rec, targetClassId, targetSessionId, totalInClass, startYear) {
+        const cleanRoll = String(rec.rollNo || "").trim();
+        const rankLabel = rec.classRank > 0 && totalInClass > 0 ? `${rec.classRank}/${totalInClass}` : "";
+        const normDob = normalizeBoardDob(rec.dob);
+        return {
+          id: studentId,
+          admissionNo: cleanRoll ? `RBSE-${cleanRoll}` : `RBSE-${rec.examYear || startYear}-${studentId}`,
+          rollNo: cleanRoll,
+          fullName: String(rec.studentName || "").trim(),
+          fatherName: String(rec.fatherName || "").trim(),
+          motherName: String(rec.motherName || "").trim(),
+          dob: normDob || rec.dob || "",
+          gender: "Boy",
+          classId: Number(targetClassId),
+          admissionDate: `01/04/${startYear}`,
+          caste: String(rec.category || "").trim(),
+          category: normalizeBoardCategory(rec.category),
+          permanentAddress: "",
+          currentSessionId: Number(targetSessionId || 0),
+          isActive: true,
+          resultClassRank: rankLabel
+        };
+      }
+
+      function mergeBoardIntoExistingStudent(existing, rec, totalInClass, copyAllNames = false) {
+        const cleanRoll = String(rec.rollNo || "").trim();
+        const normDob = normalizeBoardDob(rec.dob);
+        const rankLabel = rec.classRank > 0 && totalInClass > 0 ? `${rec.classRank}/${totalInClass}` : (existing.resultClassRank || "");
+        return {
+          ...existing,
+          fullName: copyAllNames && rec.studentName ? rec.studentName.trim() : existing.fullName,
+          fatherName: copyAllNames && rec.fatherName ? rec.fatherName.trim() : existing.fatherName,
+          motherName: copyAllNames && rec.motherName ? rec.motherName.trim() : existing.motherName,
+          rollNo: (!existing.rollNo && cleanRoll) || copyAllNames ? (cleanRoll || existing.rollNo || "") : existing.rollNo,
+          dob: ((!existing.dob || existing.dob === "-") && normDob) ? normDob : (existing.dob || ""),
+          category: ((!existing.category || existing.category === "General") && rec.category) ? normalizeBoardCategory(rec.category) : (existing.category || "General"),
+          caste: (!existing.caste && rec.category) ? rec.category.trim() : (existing.caste || ""),
+          resultClassRank: rankLabel || existing.resultClassRank || "",
+          isActive: true
+        };
+      }
+
+      document.getElementById("btnBoardSyncStudents")?.addEventListener("click", async () => {
+        if (!isBoardStandardUser || boardCurrentRecords.length === 0) return;
+        const overlay = document.getElementById("boardSyncModalOverlay");
+        const bodyEl = document.getElementById("boardSyncModalBody");
+        const selSess = normalizeBoardSessionLabel(boardSessionByClass[boardSelectedClass] || "");
+        const sessKey = sanitizeBoardSessionNodeKey(selSess);
+        const startYear = (selSess.match(/^(\d{4})/)?.[1]) || String(new Date().getFullYear() - 1);
+
+        if (!overlay || !bodyEl) return;
+        overlay.classList.add("open");
+        bodyEl.innerHTML = `<div class="loader-wrap">सत्र ${escapeHtml(selSess)} की कक्षा व विद्यार्थियों की जांच की जा रही है...</div>`;
+
+        try {
+          // Load classes & students for the target board session (fallback to active session classes if needed)
+          const [rawSessClasses, rawSessStudents] = await Promise.all([
+            rtdbGet(session.dataUrl, `${session.nodeName}/${sessKey}/classes`, session.webApiKey).catch(() => null),
+            rtdbGet(session.dataUrl, `${session.nodeName}/${sessKey}/students`, session.webApiKey).catch(() => null)
+          ]);
+          const targetSessionClasses = normalizeFirebaseCollection(rawSessClasses);
+          const effectiveClasses = targetSessionClasses.length > 0 ? targetSessionClasses : allClassesList;
+          const matchedClasses = findMatchingBoardGradeClasses(boardSelectedClass, effectiveClasses);
+
+          if (matchedClasses.length === 0) {
+            bodyEl.innerHTML = `<div class="alert-box alert-danger">सत्र ${escapeHtml(selSess)} में <strong>${escapeHtml(boardSelectedClass)}</strong> से मेल खाती कोई कक्षा नहीं मिली। कृपया पहले कक्षा सेट करें।</div>`;
+            return;
+          }
+
+          const targetClass = matchedClasses[0];
+          const targetClassIds = new Set(matchedClasses.map((c) => Number(c.id)));
+          const matchedSessionObj = allSessionsList.find((s) => normalizeBoardSessionLabel(s.sessionName || "") === selSess);
+          const targetSessionId = Number(matchedSessionObj?.id || session.activeSessionId || 0);
+          const sessStudents = normalizeFirebaseCollection(rawSessStudents);
+          const gradeStudents = sessStudents.filter((s) => targetClassIds.has(Number(s.classId)));
+
+          let maxStuId = sessStudents.reduce((mx, s) => Math.max(mx, Number(s.id || 0)), 0);
+          let updatedCount = 0;
+          let addedCount = 0;
+          const partialMatches = [];
+          const totalInClass = boardCurrentRecords.length;
+
+          for (const rec of boardCurrentRecords) {
+            const evals = gradeStudents.map((st) => evaluateBoardThreeNameMatch(st, rec));
+            const exact = evals.find((e) => e.matchCount === 3);
+            if (exact) {
+              const merged = mergeBoardIntoExistingStudent(exact.student, rec, totalInClass, false);
+              await rtdbPut(session.dataUrl, `${session.nodeName}/${sessKey}/students/${merged.id}`, merged, session.webApiKey);
+              Object.assign(exact.student, merged);
+              updatedCount++;
+              continue;
+            }
+
+            const partials = evals.filter((e) => e.matchCount >= 1 && e.matchCount <= 2).sort((a, b) => b.matchCount - a.matchCount);
+            if (partials.length > 0) {
+              partialMatches.push({ rec, partials });
+              continue;
+            }
+
+            // 0/3 match -> Auto-add new student to the matching class in that session!
+            maxStuId += 1;
+            const newStu = buildBoardStudentPayload(maxStuId, rec, targetClass.id, targetSessionId, totalInClass, startYear);
+            await rtdbPut(session.dataUrl, `${session.nodeName}/${sessKey}/students/${newStu.id}`, newStu, session.webApiKey);
+            gradeStudents.push(newStu);
+            addedCount++;
+          }
+
+          if (sessKey === session.sessionKey) {
+            clearEntityCache(session, "students");
+          }
+          await emitLiveSignal(session, "students", `${sessKey}/students`).catch(() => {});
+
+          const renderSyncSummary = () => {
+            bodyEl.innerHTML = `
+              <div class="alert-box alert-success" style="margin-bottom:12px;font-weight:700;">
+                ✅ <strong>सिंक पूर्ण (${escapeHtml(boardSelectedClass)} • सत्र ${escapeHtml(selSess)} • कक्षा: ${escapeHtml(targetClass.className || `Class ${targetClass.id}`)})</strong><br>
+                • 3-नाम मिलान से अपडेट विद्यार्थी: <strong>${updatedCount}</strong><br>
+                • नए जोड़े गए विद्यार्थी: <strong>${addedCount}</strong><br>
+                • आंशिक मिलान (1-2 नाम मैच — आपकी पुष्टि हेतु): <strong>${partialMatches.length}</strong>
+              </div>
+              ${partialMatches.length > 0 ? `
+                <div style="font-size:13px;font-weight:800;color:#9a3412;margin-bottom:8px;">⚠️ आंशिक मिलान (Partial Match) समीक्षा:</div>
+                ${partialMatches.map((pm, idx) => {
+                  const best = pm.partials[0];
+                  return `
+                    <div class="board-partial-card" data-pidx="${idx}">
+                      <div style="font-size:12.5px;margin-bottom:6px;">
+                        <strong>बोर्ड रिकॉर्ड:</strong> ${escapeHtml(pm.rec.studentName)} (रोल: ${escapeHtml(pm.rec.rollNo)}) • पिता: ${escapeHtml(pm.rec.fatherName || "-")} • माता: ${escapeHtml(pm.rec.motherName || "-")}
+                      </div>
+                      <div style="font-size:12.5px;color:#334155;margin-bottom:8px;">
+                        <strong>मौजूदा विद्यार्थी (${best.matchCount}/3 मैच):</strong> ${escapeHtml(best.student.fullName)} • पिता: ${escapeHtml(best.student.fatherName || "-")} • माता: ${escapeHtml(best.student.motherName || "-")}
+                      </div>
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm btn-partial-merge" data-pidx="${idx}">🔄 मौजूदा विद्यार्थी अपडेट करें</button>
+                        <button type="button" class="btn btn-outline btn-sm btn-partial-add" data-pidx="${idx}">➕ नए विद्यार्थी के रूप में जोड़ें</button>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              ` : `<p style="font-size:13px;color:var(--text-muted);margin:0;">सभी विद्यार्थियों का सिंक बिना किसी लंबित आंशिक मिलान के पूरा हो गया।</p>`}
+            `;
+
+            bodyEl.querySelectorAll(".btn-partial-merge").forEach((btn) => {
+              btn.addEventListener("click", async () => {
+                const idx = Number(btn.getAttribute("data-pidx"));
+                const item = partialMatches[idx];
+                if (!item) return;
+                btn.disabled = true;
+                const merged = mergeBoardIntoExistingStudent(item.partials[0].student, item.rec, totalInClass, true);
+                await rtdbPut(session.dataUrl, `${session.nodeName}/${sessKey}/students/${merged.id}`, merged, session.webApiKey);
+                updatedCount++;
+                partialMatches.splice(idx, 1);
+                renderSyncSummary();
+                showToast(`${merged.fullName} अपडेट हो गया।`);
+              });
+            });
+
+            bodyEl.querySelectorAll(".btn-partial-add").forEach((btn) => {
+              btn.addEventListener("click", async () => {
+                const idx = Number(btn.getAttribute("data-pidx"));
+                const item = partialMatches[idx];
+                if (!item) return;
+                btn.disabled = true;
+                maxStuId += 1;
+                const newStu = buildBoardStudentPayload(maxStuId, item.rec, targetClass.id, targetSessionId, totalInClass, startYear);
+                await rtdbPut(session.dataUrl, `${session.nodeName}/${sessKey}/students/${newStu.id}`, newStu, session.webApiKey);
+                addedCount++;
+                partialMatches.splice(idx, 1);
+                renderSyncSummary();
+                showToast(`${newStu.fullName} नया विद्यार्थी जोड़ा गया।`);
+              });
+            });
+          };
+
+          renderSyncSummary();
+          await logWebActivity(session, "SYNC_BOARD_STUDENTS", `${boardSelectedClass} (${selSess}) बोर्ड परिणाम से ${updatedCount} अपडेट, ${addedCount} नए विद्यार्थी सिंक किए गए`, `${boardSelectedClass} | ${selSess}`).catch(() => {});
+        } catch (err) {
+          bodyEl.innerHTML = `<div class="alert-box alert-danger">विद्यार्थी सिंक में त्रुटि: ${escapeHtml(err.message)}</div>`;
+        }
+      });
+
       initAppShell(session, "exams", "परीक्षा व बोर्ड परिणाम", async () => {
-        if (activeTab === "board" && boardMapController) {
-          await boardMapController.reload();
+        if (activeTab === "board") {
+          if (boardViewMode === "live" && boardMapController) {
+            await boardMapController.reload();
+          } else {
+            await loadSelectedSchoolBoardResults();
+          }
         } else {
           await loadExams(true);
         }
@@ -1644,10 +3020,13 @@
 
       await loadExams(false);
 
-      // Support deep link ?tab=board
+      // Support deep link ?tab=board (and optional &view=live)
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get("tab") === "board") {
         await switchTab("board");
+        if (urlParams.get("view") === "live") {
+          await setBoardViewMode("live");
+        }
       }
     }
   </script>
