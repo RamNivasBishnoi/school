@@ -221,6 +221,92 @@
       background: #ede7f6;
       color: #311b92;
     }
+    .staff-att-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .staff-att-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border, #e2e8f0);
+      background: var(--surface, #ffffff);
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+    .staff-att-avatar {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-weight: 800;
+      font-size: 18px;
+      border: 2.5px solid #cbd5e1;
+    }
+    .staff-att-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .staff-att-body {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .staff-att-row1 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--text, #0f172a);
+    }
+    .staff-att-row2 {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted, #475569);
+      min-height: 16px;
+    }
+    .staff-att-row3 {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: 2px;
+    }
+    .staff-att-hd-subrow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: 5px;
+      padding: 6px 8px;
+      border-radius: 9px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+    }
+    .att-btn-cl-active {
+      background: #ea580c !important;
+      color: #ffffff !important;
+      border-color: #ea580c !important;
+    }
+    .att-btn-hd-active {
+      background: #1d4ed8 !important;
+      color: #ffffff !important;
+      border-color: #1d4ed8 !important;
+    }
   </style>
 </head>
 <body>
@@ -246,11 +332,17 @@
             <div style="font-size:12px;color:var(--text-muted);" id="selfAttDateHint">चयनित दिनांक के लिए अपनी उपस्थिति दर्ज करें</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-st="PRESENT">✓ उपस्थित (P)</button>
-            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-st="ABSENT">✗ अनुपस्थित (A)</button>
-            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-st="LEAVE">🗓️ अवकाश (L)</button>
-            <button type="button" class="btn btn-primary btn-sm" id="saveSelfAttBtn" disabled>💾 मेरी हाजिरी सहेजें</button>
+            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="P" style="min-height:40px;">✓ P</button>
+            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="A" style="min-height:40px;">✗ A</button>
+            <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="CL" style="min-height:40px;">🟠 CL</button>
+            <button type="button" class="btn btn-sm btn-outline self-att-hd-toggle" id="selfAttHdToggleBtn" style="min-height:40px;">🌗 M1/M2</button>
+            <button type="button" class="btn btn-primary btn-sm" id="saveSelfAttBtn" disabled style="min-height:40px;">💾 मेरी हाजिरी सहेजें</button>
           </div>
+        </div>
+        <div id="selfAttHdPicker" class="staff-att-hd-subrow" style="display:none;margin-top:8px;">
+          <span style="font-size:11.5px;font-weight:800;color:#1e3a8a;">आधा दिन अवकाश चुनें:</span>
+          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M1" style="min-height:36px;">M1: CL • M2: P</button>
+          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M2" style="min-height:36px;">M1: P • M2: CL</button>
         </div>
       </section>
 
@@ -699,17 +791,71 @@
         };
       };
 
+      const normalizeMeetingToken = (raw) => {
+        const s = String(raw || "").trim().toUpperCase();
+        if (s === "PRESENT" || s === "P" || s === "LATE") return "PRESENT";
+        if (s === "ABSENT" || s === "A") return "ABSENT";
+        if (s === "LEAVE" || s === "L" || s === "CL" || s === "SICK_LEAVE") return "LEAVE";
+        if (s === "HOLIDAY" || s === "H") return "HOLIDAY";
+        return "";
+      };
+
+      const extractMeetingPair = (rec) => {
+        if (!rec) return { m1: "", m2: "" };
+        const rawM1 = normalizeMeetingToken(rec.meeting1Status || rec.status);
+        const rawM2 = normalizeMeetingToken(rec.meeting2Status || rec.meeting1Status || rec.status);
+        return { m1: rawM1, m2: rawM2 || rawM1 };
+      };
+
+      const classifyPairMode = (m1, m2) => {
+        if (!m1 && !m2) return "";
+        if (m1 === "PRESENT" && m2 === "PRESENT") return "P";
+        if (m1 === "ABSENT" && m2 === "ABSENT") return "A";
+        if (m1 === "LEAVE" && m2 === "LEAVE") return "CL";
+        if ((m1 === "LEAVE" || m1 === "ABSENT") && m2 === "PRESENT") return "HD_M1";
+        if (m1 === "PRESENT" && (m2 === "LEAVE" || m2 === "ABSENT")) return "HD_M2";
+        if (m1 === "PRESENT" || m2 === "PRESENT") return "HD_M2";
+        if (m1 === "LEAVE" || m2 === "LEAVE") return "CL";
+        if (m1 === "ABSENT" || m2 === "ABSENT") return "A";
+        return "";
+      };
+
+      const pairModeToMeetings = (mode) => {
+        if (mode === "P") return { m1: "PRESENT", m2: "PRESENT", status: "PRESENT" };
+        if (mode === "A") return { m1: "ABSENT", m2: "ABSENT", status: "ABSENT" };
+        if (mode === "CL") return { m1: "LEAVE", m2: "LEAVE", status: "LEAVE" };
+        if (mode === "HD_M1") return { m1: "LEAVE", m2: "PRESENT", status: "HALF_DAY" };
+        if (mode === "HD_M2") return { m1: "PRESENT", m2: "LEAVE", status: "HALF_DAY" };
+        return { m1: "", m2: "", status: "" };
+      };
+
+      const describePairModeHindi = (mode) => {
+        if (mode === "P") return { text: "उपस्थित (P)", cls: "badge-success", ring: "#16a34a" };
+        if (mode === "A") return { text: "अनुपस्थित (A)", cls: "badge-danger", ring: "#dc2626" };
+        if (mode === "CL") return { text: "अवकाश (CL)", cls: "badge-warn", ring: "#ea580c" };
+        if (mode === "HD_M1") return { text: "आधा दिन (M1: CL • M2: P)", cls: "badge-primary", ring: "#1d4ed8" };
+        if (mode === "HD_M2") return { text: "आधा दिन (M1: P • M2: CL)", cls: "badge-primary", ring: "#1d4ed8" };
+        return { text: "लंबित", cls: "badge-warn", ring: "#cbd5e1" };
+      };
+
       const getDirtyEntries = () => {
         const dirty = [];
         for (const [tid, entry] of draftMap.entries()) {
-          if (entry && entry.status && entry.status !== entry.origStatus) {
+          if (!entry) continue;
+          if (entryMode === "TEACHER" && session.role === "STANDARD_USER") {
+            if ((entry.m1 || entry.m2) && (entry.m1 !== entry.origM1 || entry.m2 !== entry.origM2)) {
+              dirty.push([tid, entry]);
+            }
+          } else if (entry.status && entry.status !== entry.origStatus) {
             dirty.push([tid, entry]);
           }
         }
         return dirty;
       };
 
-      // ================= TEACHER SELF ATTENDANCE =================
+      let selfHdPickerExpanded = false;
+
+      // ================= TEACHER SELF ATTENDANCE (DUAL-MEETING ANDROID PARITY) =================
       const renderTeacherSelfCard = () => {
         const card = document.getElementById("teacherSelfAttCard");
         if (session.role !== "TEACHER" || !myTeacherRecord) {
@@ -725,8 +871,18 @@
           normalizeDateMatches(a, isoDate)
         ) || null;
 
-        const savedSt = normalizeStatus(existing);
-        selfDraft = { status: savedSt, origStatus: savedSt, existingRecord: existing };
+        const pair = extractMeetingPair(existing);
+        const mode = classifyPairMode(pair.m1, pair.m2);
+        selfDraft = {
+          status: mode === "P" ? "PRESENT" : mode === "A" ? "ABSENT" : mode === "CL" ? "LEAVE" : (mode ? "HALF_DAY" : ""),
+          origStatus: mode === "P" ? "PRESENT" : mode === "A" ? "ABSENT" : mode === "CL" ? "LEAVE" : (mode ? "HALF_DAY" : ""),
+          m1: pair.m1,
+          m2: pair.m2,
+          origM1: pair.m1,
+          origM2: pair.m2,
+          existingRecord: existing
+        };
+        selfHdPickerExpanded = (mode === "HD_M1" || mode === "HD_M2");
 
         document.getElementById("selfTeacherNameLbl").textContent =
           `${myTeacherRecord.fullName || myTeacherRecord.name || session.displayName}${myTeacherRecord.employeeCode ? ` (${myTeacherRecord.employeeCode})` : ""}`;
@@ -741,34 +897,56 @@
         const bannerEl = document.getElementById("selfAttLockBanner");
         bannerEl.innerHTML = `<div class="att-banner ${lock.bannerClass}">${escapeHtml(lock.message)}</div>`;
 
+        const mode = classifyPairMode(selfDraft.m1, selfDraft.m2);
+        const meta = describePairModeHindi(mode);
         const badge = document.getElementById("selfAttStatusBadge");
-        const st = selfDraft.status;
-        badge.textContent = hindiStatusLabel(st);
-        badge.className = "badge " + (
-          st === "PRESENT" ? "badge-success"
-            : st === "ABSENT" ? "badge-danger"
-              : st === "LEAVE" ? "badge-primary"
-                : "badge-warn"
-        );
+        badge.textContent = meta.text;
+        badge.className = `badge ${meta.cls}`;
+
+        const hdToggle = document.getElementById("selfAttHdToggleBtn");
+        const hdPicker = document.getElementById("selfAttHdPicker");
+        const isHd = mode === "HD_M1" || mode === "HD_M2";
+        if (hdToggle) {
+          hdToggle.disabled = !lock.allowed;
+          hdToggle.textContent = mode === "HD_M1" ? "🌗 M1 अव." : mode === "HD_M2" ? "🌗 M2 अव." : "🌗 M1/M2";
+          hdToggle.className = "btn btn-sm self-att-hd-toggle " + (isHd ? "att-btn-hd-active" : "btn-outline");
+        }
+        if (hdPicker) {
+          hdPicker.style.display = (lock.allowed && (selfHdPickerExpanded || isHd)) ? "flex" : "none";
+        }
 
         document.querySelectorAll(".self-att-btn").forEach((b) => {
-          const bst = b.getAttribute("data-st");
+          const bmode = b.getAttribute("data-mode");
           b.disabled = !lock.allowed;
-          b.className = "btn btn-sm self-att-btn " + (
-            bst === st
-              ? (st === "PRESENT" ? "btn-accent" : st === "ABSENT" ? "btn-danger" : "btn-primary")
-              : "btn-outline"
-          );
+          let cls = "btn-outline";
+          if (bmode === mode) {
+            if (mode === "P") cls = "btn-accent";
+            else if (mode === "A") cls = "btn-danger";
+            else if (mode === "CL") cls = "att-btn-cl-active";
+            else cls = "att-btn-hd-active";
+          }
+          b.className = `btn btn-sm self-att-btn ${cls}`;
         });
 
         const saveBtn = document.getElementById("saveSelfAttBtn");
-        const isDirty = Boolean(selfDraft.status && selfDraft.status !== selfDraft.origStatus);
+        const isDirty = Boolean((selfDraft.m1 || selfDraft.m2) && (selfDraft.m1 !== selfDraft.origM1 || selfDraft.m2 !== selfDraft.origM2));
         saveBtn.style.display = lock.hideSaveActions ? "none" : "";
         saveBtn.disabled = !lock.allowed || !isDirty;
         saveBtn.textContent = !lock.allowed
           ? "🔒 हाजिरी बंद"
-          : (isDirty ? "💾 मेरी हाजिरी सहेजें" : (selfDraft.origStatus ? "✓ सहेजा गया" : "💾 मेरी हाजिरी सहेजें"));
+          : (isDirty ? "💾 मेरी हाजिरी सहेजें" : ((selfDraft.origM1 || selfDraft.origM2) ? "✓ सहेजा गया" : "💾 मेरी हाजिरी सहेजें"));
       };
+
+      document.getElementById("selfAttHdToggleBtn")?.addEventListener("click", () => {
+        const lock = evaluateEntryLock(true);
+        if (!lock.allowed) {
+          showToast(lock.message);
+          updateTeacherSelfUi();
+          return;
+        }
+        selfHdPickerExpanded = !selfHdPickerExpanded;
+        updateTeacherSelfUi();
+      });
 
       document.querySelectorAll(".self-att-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -778,7 +956,13 @@
             updateTeacherSelfUi();
             return;
           }
-          selfDraft.status = btn.getAttribute("data-st") || "";
+          const mode = btn.getAttribute("data-mode") || "";
+          const mapped = pairModeToMeetings(mode);
+          selfDraft.m1 = mapped.m1;
+          selfDraft.m2 = mapped.m2;
+          selfDraft.status = mapped.status;
+          if (mode !== "HD_M1" && mode !== "HD_M2") selfHdPickerExpanded = false;
+          else selfHdPickerExpanded = true;
           updateTeacherSelfUi();
         });
       });
@@ -790,7 +974,8 @@
           updateTeacherSelfUi();
           return;
         }
-        if (!myTeacherRecord || !selfDraft.status || selfDraft.status === selfDraft.origStatus) return;
+        const isDirty = Boolean((selfDraft.m1 || selfDraft.m2) && (selfDraft.m1 !== selfDraft.origM1 || selfDraft.m2 !== selfDraft.origM2));
+        if (!myTeacherRecord || !isDirty) return;
         const btn = document.getElementById("saveSelfAttBtn");
         const isoDate = toIsoDate(dateInput.value) || todayIso;
         const myId = Number(myTeacherRecord.id);
@@ -809,8 +994,8 @@
             targetType: "TEACHER",
             targetId: myId,
             classId: -1,
-            meeting1Status: selfDraft.status,
-            meeting2Status: selfDraft.status,
+            meeting1Status: selfDraft.m1,
+            meeting2Status: selfDraft.m2,
             remarks: buildWebRemarks(selfDraft.existingRecord?.remarks || "", true),
             updatedAt: Date.now()
           };
@@ -826,11 +1011,13 @@
           else attendanceList.push(stored);
 
           selfDraft.existingRecord = stored;
+          selfDraft.origM1 = selfDraft.m1;
+          selfDraft.origM2 = selfDraft.m2;
           selfDraft.origStatus = selfDraft.status;
           logWebActivity(
             session,
             "SAVE_TEACHER_SELF_ATTENDANCE",
-            `अध्यापक ${myTeacherRecord.fullName || session.displayName} ने दिनांक ${isoDate} हेतु स्वयं की उपस्थिति (${selfDraft.status}) सहेजी`,
+            `अध्यापक ${myTeacherRecord.fullName || session.displayName} ने दिनांक ${isoDate} हेतु स्वयं की उपस्थिति (${selfDraft.m1}/${selfDraft.m2}) सहेजी`,
             `${isoDate} | web self`
           ).catch(() => {});
           renderTeacherSelfCard();
@@ -858,15 +1045,23 @@
       const updateSummaryAndSaveState = () => {
         const lock = renderEntryLockBanner();
         let p = 0;
+        let hd = 0;
         let savedOrSelected = 0;
         const total = draftMap.size;
         for (const v of draftMap.values()) {
-          if (v.status) savedOrSelected++;
-          if (v.status === "PRESENT") p++;
+          if (entryMode === "TEACHER" && session.role === "STANDARD_USER") {
+            const m = classifyPairMode(v.m1, v.m2);
+            if (m) savedOrSelected++;
+            if (m === "P") p++;
+            else if (m === "HD_M1" || m === "HD_M2") hd++;
+          } else {
+            if (v.status) savedOrSelected++;
+            if (v.status === "PRESENT") p++;
+          }
         }
         const badgeText = savedOrSelected === 0
           ? `0 / ${total} चिह्नित (सहेजा नहीं गया)`
-          : `${p} / ${total} उपस्थित`;
+          : (hd > 0 ? `${p} P • ${hd} HD / ${total}` : `${p} / ${total} उपस्थित`);
         document.getElementById("summaryBadge").textContent = badgeText;
 
         const saveBtn = document.getElementById("saveAttBtn");
@@ -882,7 +1077,7 @@
           ? "🔒 हाजिरी बंद"
           : (dirtyCount > 0 ? `💾 उपस्थिति सहेजें (${dirtyCount})` : "💾 उपस्थिति सहेजें");
 
-        document.querySelectorAll("#attTableMount .att-btn").forEach((b) => {
+        document.querySelectorAll("#attTableMount .att-btn, #attTableMount .staff-att-btn, #attTableMount .staff-hd-toggle").forEach((b) => {
           b.disabled = !lock.allowed;
         });
       };
@@ -896,7 +1091,7 @@
         const lock = renderEntryLockBanner();
 
         if (entryMode === "TEACHER" && session.role === "STANDARD_USER") {
-          headingEl.textContent = "👩‍🏫 अध्यापक उपस्थिति";
+          headingEl.textContent = "👩‍🏫 कर्मचारी / अध्यापक उपस्थिति (M1 व M2)";
           clsSel.style.display = "none";
 
           const activeTeachers = [...teachersList]
@@ -909,6 +1104,24 @@
             return;
           }
 
+          // Build Class Teacher lookup map (teacherId -> Class Name) matching Android Staff tab
+          const classTeacherLabelByTeacher = new Map();
+          (allClassesList || classesList || []).forEach((c) => {
+            const ctId = Number(c.classTeacherId || 0);
+            if (ctId > 0 && !classTeacherLabelByTeacher.has(ctId)) {
+              classTeacherLabelByTeacher.set(ctId, `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`);
+            }
+          });
+          activeTeachers.forEach((t) => {
+            const tid = Number(t.id);
+            if (!classTeacherLabelByTeacher.has(tid) && Number(t.classTeacherOfClassId || 0) > 0) {
+              const found = (allClassesList || classesList || []).find((c) => Number(c.id) === Number(t.classTeacherOfClassId));
+              if (found) {
+                classTeacherLabelByTeacher.set(tid, `${found.className || `Class ${found.id}`}${found.section ? ` (${found.section})` : ""}`);
+              }
+            }
+          });
+
           const dateRecs = attendanceList.filter((a) =>
             String(a.targetType || "").toUpperCase() === "TEACHER" && normalizeDateMatches(a, isoDate)
           );
@@ -916,46 +1129,117 @@
           activeTeachers.forEach((t) => {
             const tid = Number(t.id);
             const rec = dateRecs.find((a) => Number(a.targetId) === tid) || null;
-            const savedStatus = normalizeStatus(rec);
-            draftMap.set(tid, { status: savedStatus, origStatus: savedStatus, existingRecord: rec });
+            const pair = extractMeetingPair(rec);
+            const mode = classifyPairMode(pair.m1, pair.m2);
+            const mapped = pairModeToMeetings(mode);
+            draftMap.set(tid, {
+              status: mapped.status,
+              origStatus: mapped.status,
+              m1: pair.m1,
+              m2: pair.m2,
+              origM1: pair.m1,
+              origM2: pair.m2,
+              hdOpen: mode === "HD_M1" || mode === "HD_M2",
+              existingRecord: rec
+            });
           });
 
+          const renderStaffCardInner = (t) => {
+            const tid = Number(t.id);
+            const d = draftMap.get(tid);
+            const mode = classifyPairMode(d.m1, d.m2);
+            const meta = describePairModeHindi(mode);
+            const isHd = mode === "HD_M1" || mode === "HD_M2";
+            const photo = String(t.photoUri || "").trim();
+            const initials = String(t.fullName || t.name || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
+            const avatarHtml = photo
+              ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(t.fullName || "")}" loading="lazy" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
+              : escapeHtml(initials);
+            const subj = String(t.teachingSubjects || "").trim();
+            const assignedCls = classTeacherLabelByTeacher.get(tid) || "";
+            const row2Text = [subj, assignedCls ? `कक्षा: ${assignedCls}` : ""].filter(Boolean).join(" • ");
+            const unsaved = !(d.origM1 || d.origM2);
+
+            return `
+              <div class="staff-att-avatar" style="border-color:${meta.ring};">${avatarHtml}</div>
+              <div class="staff-att-body">
+                <div class="staff-att-row1">
+                  <span>${escapeHtml(t.fullName || t.name || "-")}</span>
+                  ${t.employeeCode ? `<span style="font-size:11px;font-weight:700;color:var(--text-muted);">(${escapeHtml(t.employeeCode)})</span>` : ""}
+                  <span class="badge ${meta.cls}" style="font-size:10.5px;">${escapeHtml(meta.text)}</span>
+                  ${unsaved ? `<span class="badge badge-warn" style="font-size:10px;">सहेजा नहीं</span>` : ""}
+                </div>
+                <div class="staff-att-row2">${escapeHtml(row2Text)}</div>
+                <div class="staff-att-row3">
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "P" ? "btn-accent" : "btn-outline"}" data-tid="${tid}" data-mode="P" style="min-height:38px;min-width:44px;" ${!lock.allowed ? "disabled" : ""}>P</button>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "A" ? "btn-danger" : "btn-outline"}" data-tid="${tid}" data-mode="A" style="min-height:38px;min-width:44px;" ${!lock.allowed ? "disabled" : ""}>A</button>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "CL" ? "att-btn-cl-active" : "btn-outline"}" data-tid="${tid}" data-mode="CL" style="min-height:38px;min-width:48px;" ${!lock.allowed ? "disabled" : ""}>CL</button>
+                  <button type="button" class="btn btn-sm staff-hd-toggle ${isHd ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" style="min-height:38px;" ${!lock.allowed ? "disabled" : ""}>${mode === "HD_M1" ? "M1 अव." : mode === "HD_M2" ? "M2 अव." : "M1/M2"}</button>
+                </div>
+                <div class="staff-att-hd-subrow" data-hd-box="${tid}" style="display:${(d.hdOpen || isHd) ? "flex" : "none"};">
+                  <span style="font-size:11px;font-weight:800;color:#1e3a8a;">आधा दिन अवकाश:</span>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M1" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M1" style="min-height:34px;font-size:11.5px;" ${!lock.allowed ? "disabled" : ""}>M1: CL • M2: P</button>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M2" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M2" style="min-height:34px;font-size:11.5px;" ${!lock.allowed ? "disabled" : ""}>M1: P • M2: CL</button>
+                </div>
+              </div>
+            `;
+          };
+
           mount.innerHTML = `
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>कोड</th>
-                    <th>अध्यापक का नाम</th>
-                    <th>स्थिति (P / A / L)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${activeTeachers.map((t) => {
-                    const tid = Number(t.id);
-                    const d = draftMap.get(tid);
-                    return `
-                      <tr data-tid="${tid}">
-                        <td><strong>${escapeHtml(t.employeeCode || `#${tid}`)}</strong></td>
-                        <td>
-                          <strong>${escapeHtml(t.fullName || t.name || "-")}</strong>
-                          ${!d.origStatus ? `<span class="badge badge-warn" style="margin-left:4px;font-size:10px;">लंबित</span>` : ""}
-                          <br><small style="color:var(--text-muted);">${escapeHtml(t.mobileNumber || t.phone || "")}</small>
-                        </td>
-                        <td>
-                          <div style="display:flex;gap:6px;flex-wrap:nowrap;">
-                            <button type="button" class="btn btn-sm att-btn ${d.status === "PRESENT" ? "btn-accent" : "btn-outline"}" data-tid="${tid}" data-st="PRESENT" ${!lock.allowed ? "disabled" : ""}>P</button>
-                            <button type="button" class="btn btn-sm att-btn ${d.status === "ABSENT" ? "btn-danger" : "btn-outline"}" data-tid="${tid}" data-st="ABSENT" ${!lock.allowed ? "disabled" : ""}>A</button>
-                            <button type="button" class="btn btn-sm att-btn ${d.status === "LEAVE" ? "btn-primary" : "btn-outline"}" data-tid="${tid}" data-st="LEAVE" ${!lock.allowed ? "disabled" : ""}>L</button>
-                          </div>
-                        </td>
-                      </tr>
-                    `;
-                  }).join("")}
-                </tbody>
-              </table>
+            <div class="staff-att-list">
+              ${activeTeachers.map((t) => `<div class="staff-att-card" data-staff-tid="${Number(t.id)}">${renderStaffCardInner(t)}</div>`).join("")}
             </div>
           `;
+
+          const teacherById = new Map(activeTeachers.map((t) => [Number(t.id), t]));
+          const bindStaffCardEvents = (cardEl) => {
+            if (!cardEl) return;
+            cardEl.querySelectorAll(".staff-att-btn").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const curLock = evaluateEntryLock(false);
+                if (!curLock.allowed) {
+                  showToast(curLock.message);
+                  updateSummaryAndSaveState();
+                  return;
+                }
+                const tid = Number(btn.getAttribute("data-tid"));
+                const mode = btn.getAttribute("data-mode") || "";
+                const entry = draftMap.get(tid);
+                const tObj = teacherById.get(tid);
+                if (!entry || !tObj) return;
+                const mapped = pairModeToMeetings(mode);
+                entry.m1 = mapped.m1;
+                entry.m2 = mapped.m2;
+                entry.status = mapped.status;
+                entry.hdOpen = (mode === "HD_M1" || mode === "HD_M2");
+                cardEl.innerHTML = renderStaffCardInner(tObj);
+                bindStaffCardEvents(cardEl);
+                updateSummaryAndSaveState();
+              });
+            });
+            cardEl.querySelectorAll(".staff-hd-toggle").forEach((btn) => {
+              btn.addEventListener("click", () => {
+                const curLock = evaluateEntryLock(false);
+                if (!curLock.allowed) {
+                  showToast(curLock.message);
+                  updateSummaryAndSaveState();
+                  return;
+                }
+                const tid = Number(btn.getAttribute("data-tid"));
+                const entry = draftMap.get(tid);
+                const tObj = teacherById.get(tid);
+                if (!entry || !tObj) return;
+                entry.hdOpen = !entry.hdOpen;
+                cardEl.innerHTML = renderStaffCardInner(tObj);
+                bindStaffCardEvents(cardEl);
+                updateSummaryAndSaveState();
+              });
+            });
+          };
+
+          mount.querySelectorAll(".staff-att-card").forEach(bindStaffCardEvents);
+          updateSummaryAndSaveState();
+          return;
         } else {
           headingEl.textContent = "✅ विद्यार्थी उपस्थिति";
           clsSel.style.display = "";
@@ -991,7 +1275,7 @@
             const sid = Number(stu.id);
             const rec = dateRecs.find((a) => Number(a.targetId ?? a.studentId) === sid) || null;
             const savedStatus = normalizeStatus(rec);
-            draftMap.set(sid, { status: savedStatus, origStatus: savedStatus, existingRecord: rec });
+            draftMap.set(sid, { status: savedStatus, origStatus: savedStatus, m1: savedStatus, m2: savedStatus, origM1: savedStatus, origM2: savedStatus, existingRecord: rec });
           });
 
           mount.innerHTML = `
@@ -1045,6 +1329,8 @@
             const entry = draftMap.get(tid);
             if (!entry) return;
             entry.status = st;
+            entry.m1 = st;
+            entry.m2 = st;
             const row = mount.querySelector(`tr[data-tid="${tid}"]`);
             row?.querySelectorAll(".att-btn").forEach((b) => {
               const bst = b.getAttribute("data-st");
@@ -1068,7 +1354,36 @@
           updateSummaryAndSaveState();
           return;
         }
-        for (const v of draftMap.values()) v.status = "PRESENT";
+        if (entryMode === "TEACHER" && session.role === "STANDARD_USER") {
+          for (const v of draftMap.values()) {
+            v.status = "PRESENT";
+            v.m1 = "PRESENT";
+            v.m2 = "PRESENT";
+            v.hdOpen = false;
+          }
+          document.querySelectorAll("#attTableMount .staff-att-card").forEach((card) => {
+            card.querySelectorAll(".staff-att-btn").forEach((b) => {
+              b.className = "btn btn-sm staff-att-btn " + (b.getAttribute("data-mode") === "P" ? "btn-accent" : "btn-outline");
+            });
+            card.querySelectorAll(".staff-hd-toggle").forEach((b) => {
+              b.className = "btn btn-sm staff-hd-toggle btn-outline";
+              b.textContent = "M1/M2";
+            });
+            card.querySelectorAll(".staff-att-hd-subrow").forEach((box) => { box.style.display = "none"; });
+            const avatar = card.querySelector(".staff-att-avatar");
+            if (avatar) avatar.style.borderColor = "#16a34a";
+            const badge = card.querySelector(".staff-att-row1 .badge");
+            if (badge) { badge.className = "badge badge-success"; badge.textContent = "उपस्थित (P)"; }
+          });
+          updateSummaryAndSaveState();
+          showToast("सभी कर्मचारियों को दोनों मीटिंग उपस्थित (P) चिह्नित किया गया। अब सहेजें दबाएं।");
+          return;
+        }
+        for (const v of draftMap.values()) {
+          v.status = "PRESENT";
+          v.m1 = "PRESENT";
+          v.m2 = "PRESENT";
+        }
         document.querySelectorAll("#attTableMount .att-btn").forEach((b) => {
           const bst = b.getAttribute("data-st");
           b.className = "btn btn-sm att-btn " + (bst === "PRESENT" ? "btn-accent" : "btn-outline");
@@ -1102,6 +1417,9 @@
               ? Number(entry.existingRecord.id)
               : await allocateNextEntityId(session, "maxAttendanceId", attendanceList);
 
+            const m1Out = isTeacherEntry ? (entry.m1 || entry.status) : entry.status;
+            const m2Out = isTeacherEntry ? (entry.m2 || entry.status) : entry.status;
+
             const payload = {
               id: recId,
               date: entry.existingRecord?.date || isoDate,
@@ -1110,8 +1428,8 @@
               targetType: isTeacherEntry ? "TEACHER" : "STUDENT",
               targetId: targetEntityId,
               classId: cid,
-              meeting1Status: entry.status,
-              meeting2Status: entry.status,
+              meeting1Status: m1Out,
+              meeting2Status: m2Out,
               remarks: buildWebRemarks(entry.existingRecord?.remarks || "", false, isTeacherEntry),
               updatedAt: Date.now()
             };
@@ -1134,6 +1452,8 @@
 
             entry.existingRecord = stored;
             entry.origStatus = entry.status;
+            entry.origM1 = m1Out;
+            entry.origM2 = m2Out;
             saved++;
           }
 
