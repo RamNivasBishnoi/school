@@ -32,7 +32,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.0";
+export const WEB_PORTAL_VERSION = "2.1";
 
 const SESSION_KEY = "vt_web_session_v1";
 const REMEMBER_LOGIN_KEY = "vt_web_remember_login_v1";
@@ -1045,6 +1045,436 @@ export async function updateWebUserPassword(session, currentPasswordInput, newPa
   return true;
 }
 
+// ==================== USER PROFILE EDIT & MULTI-STEP PASSWORD RECOVERY (Exact Android Parity) ====================
+export const SECURITY_QUESTIONS_PRESET = [
+  "विद्यालय का नाम क्या है?",
+  "आपका जन्म स्थान (गाँव/शहर) क्या है?",
+  "आपके प्रिय विषय का नाम क्या है?",
+  "आपकी माता जी का नाम क्या है?",
+  "आपके पहले विद्यालय का नाम क्या है?"
+];
+
+export function validateSelfProfileMobileChange(newMobileRaw, currentMobileRaw, adminMobilesCsv) {
+  const clean = String(newMobileRaw || "").trim();
+  if (!clean) return null;
+  const digits = clean.replace(/\D/g, "");
+  const m10 = normalizeMobile10(clean);
+  if (digits.length > 0 && m10.length !== 10) {
+    return "कृपया सही 10 अंकों का मोबाइल नंबर दर्ज करें।";
+  }
+  const cur10 = normalizeMobile10(currentMobileRaw || "");
+  if (m10 && m10 !== cur10 && isMobileInAdminList(m10, adminMobilesCsv || "")) {
+    // Allow if user already owns an admin mobile or is STANDARD_USER; only block spoofing by non-admin teacher
+    return "ADMIN_MOBILE_CONFLICT";
+  }
+  return null;
+}
+
+async function resolveUserCredentialRecordByUsername(username, preferredCredKey = "") {
+  const cleanUser = String(username || "").trim();
+  const targetLower = cleanUser.toLowerCase();
+  const safeKey = String(preferredCredKey || cleanUser).trim().replace(/[.#$\[\]\/]/g, "_");
+  if (safeKey) {
+    const directRaw = await rtdbGet(PRIMARY_RTDB_URL, `Users_Credentials/${safeKey}`).catch(() => null);
+    if (directRaw && typeof directRaw === "object") {
+      const dec = await decodeCredentialRecord(directRaw, safeKey);
+      if (dec && (!targetLower || String(dec.username || "").trim().toLowerCase() === targetLower)) {
+        return { credKey: safeKey, record: dec };
+      }
+    }
+  }
+  const allCreds = await rtdbGet(PRIMARY_RTDB_URL, "Users_Credentials").catch(() => null);
+  if (allCreds && typeof allCreds === "object") {
+    for (const [k, v] of Object.entries(allCreds)) {
+      if (k === "All_Payments" || !v || typeof v !== "object") continue;
+      const dec = await decodeCredentialRecord(v, k);
+      if (dec && String(dec.username || "").trim().toLowerCase() === targetLower) {
+        return { credKey: k, record: dec };
+      }
+    }
+  }
+  return null;
+}
+
+export async function loadCurrentWebUserRecord(session) {
+  if (!session || !session.username) throw new Error("मान्य लॉगिन सत्र उपलब्ध नहीं है।");
+  const found = await resolveUserCredentialRecordByUsername(session.username, session.credKey || "");
+  if (!found || !found.record) {
+    throw new Error("क्लाउड पर आपका यूज़र खाता विवरण नहीं मिला।");
+  }
+  return found;
+}
+
+export async function saveCurrentWebUserProfile(session, { displayName = "", mobileNumber = "", securityQuestion = "", securityAnswer = "" } = {}) {
+  if (!session || !session.username) throw new Error("मान्य लॉगिन सत्र उपलब्ध नहीं है।");
+  const found = await resolveUserCredentialRecordByUsername(session.username, session.credKey || "");
+  if (!found || !found.record) {
+    throw new Error("क्लाउड पर आपका यूज़र खाता विवरण नहीं मिला।");
+  }
+  const { credKey, record } = found;
+  const cleanName = String(displayName || "").trim();
+  const cleanMobileRaw = String(mobileNumber || "").trim();
+  const cleanMobile10 = cleanMobileRaw ? normalizeMobile10(cleanMobileRaw) : "";
+  if (cleanMobileRaw && cleanMobile10.length !== 10) {
+    throw new Error("कृपया सही 10 अंकों का मोबाइल नंबर दर्ज करें।");
+  }
+  const curMobile10 = normalizeMobile10(record.mobileNumber || session.userProfileMobile || "");
+  if (
+    session.baseRole === "TEACHER" &&
+    cleanMobile10 &&
+    cleanMobile10 !== curMobile10 &&
+    isMobileInAdminList(cleanMobile10, session.adminMobileNumbers || "")
+  ) {
+    throw new Error("सुरक्षा कारणों से विद्यालय एडमिन मोबाइल नंबर को स्वयं की यूज़र प्रोफ़ाइल में सेट नहीं किया जा सकता। कृपया कार्यालय से संपर्क करें।");
+  }
+
+  const cleanSecQ = String(securityQuestion || "").trim() || String(record.securityQuestion || "विद्यालय का नाम क्या है?").trim();
+  const cleanSecA = String(securityAnswer || "").trim();
+
+  const merged = {
+    ...record,
+    username: record.username || session.username,
+    teacherName: cleanName || record.teacherName || session.displayName || session.username,
+    mobileNumber: cleanMobile10 || (cleanMobileRaw === "" ? "" : record.mobileNumber || ""),
+    securityQuestion: cleanSecQ,
+    securityAnswer: cleanSecA || record.securityAnswer || "",
+    updatedAt: Date.now()
+  };
+  delete merged._fbKey;
+  delete merged._credMobileNumber;
+
+  const encoded = await encodeCredentialRecord(merged);
+  await rtdbPut(PRIMARY_RTDB_URL, `Users_Credentials/${credKey}`, encoded);
+
+  if (!isWebAdminRole(merged.role, merged.username) && session.nodeName) {
+    try {
+      await rtdbPut(session.dataUrl || PRIMARY_RTDB_URL, `${session.nodeName}/users/${credKey}`, encoded, session.webApiKey || "");
+    } catch (_) {}
+  }
+
+  session.credKey = credKey;
+  session.displayName = merged.teacherName || session.displayName;
+  session.mobileNumber = merged.mobileNumber || session.mobileNumber;
+  session.userProfileMobile = merged.mobileNumber || "";
+  saveWebSession(session, session.rememberSession !== false);
+
+  logWebActivity(
+    session,
+    "UPDATE_USER_PROFILE",
+    `${session.displayName || session.username} ने अपनी यूज़र प्रोफ़ाइल व सुरक्षा विवरण अपडेट किए`,
+    `Role: ${getDisplayRoleLabel(session.role)}`
+  ).catch(() => {});
+
+  return { credKey, record: merged };
+}
+
+export async function findPasswordRecoveryCandidates(usernameOrMobileInput, preferredSchoolCode = "") {
+  const cleanInput = String(usernameOrMobileInput || "").trim();
+  if (!cleanInput) throw new Error("कृपया यूज़रनेम या 10 अंकों का मोबाइल नंबर दर्ज करें।");
+  const rawCreds = await rtdbGet(PRIMARY_RTDB_URL, "Users_Credentials");
+  if (!rawCreds || typeof rawCreds !== "object") {
+    throw new Error("यूज़र खाता डेटा उपलब्ध नहीं है। कृपया थोड़ी देर बाद पुनः प्रयास करें।");
+  }
+
+  const inputLower = cleanInput.toLowerCase();
+  const inputMob10 = normalizeMobile10(cleanInput);
+  const prefCode = String(preferredSchoolCode || "").trim();
+  const matches = [];
+  const seenKeys = new Set();
+
+  for (const [key, val] of Object.entries(rawCreds)) {
+    if (key === "All_Payments" || !val || typeof val !== "object") continue;
+    const dec = await decodeCredentialRecord(val, key);
+    if (!dec) continue;
+    if (isWebAdminRole(dec.role, dec.username)) continue;
+    if (dec.isLoginEnabled === false || String(dec.status || "ACTIVE").toUpperCase() === "INACTIVE") continue;
+
+    const uLower = String(dec.username || "").trim().toLowerCase();
+    const uMob10 = normalizeMobile10(dec.username || "");
+    const cMob10 = normalizeMobile10(dec.mobileNumber || dec.phone || dec.mobile || dec.contactNumber || "");
+    const isMatch =
+      uLower === inputLower ||
+      (inputMob10.length === 10 && (uMob10 === inputMob10 || cMob10 === inputMob10));
+    if (!isMatch) continue;
+
+    const codes = String(dec.schoolCodeNumber || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (prefCode && codes.length > 0 && !codes.includes(prefCode)) continue;
+
+    const dedupeKey = `${key}|${uLower}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const chosenCode = (prefCode && codes.includes(prefCode)) ? prefCode : (codes[0] || "");
+    let schoolMeta = null;
+    if (chosenCode) {
+      try {
+        schoolMeta = await rtdbGet(PRIMARY_RTDB_URL, `SCHOOLS/${chosenCode.replace(/[.#$\[\]\/]/g, "_")}`);
+      } catch (_) {}
+    }
+    const dataUrl = schoolMeta?.dataUrl && String(schoolMeta.dataUrl).startsWith("https://")
+      ? String(schoolMeta.dataUrl).replace(/\/+$/, "")
+      : PRIMARY_RTDB_URL;
+    const nodeName = String(schoolMeta?.nodeName || "School_Data").trim() || "School_Data";
+    const webApiKey = String(schoolMeta?.webApiKey || "").trim();
+
+    matches.push({
+      credKey: key,
+      record: dec,
+      username: dec.username || key,
+      displayName: dec.teacherName || dec.username || key,
+      role: normalizeRole(dec.role),
+      roleLabel: getDisplayRoleLabel(dec.role),
+      schoolCodeNumber: chosenCode,
+      schoolName: schoolMeta?.schoolName || (chosenCode ? `School ${chosenCode}` : "VidyaTrack School"),
+      securityQuestion: String(dec.securityQuestion || "").trim() || "विद्यालय का नाम क्या है?",
+      dataUrl,
+      nodeName,
+      webApiKey
+    });
+  }
+
+  if (matches.length === 0) {
+    throw new Error("इस यूज़रनेम या मोबाइल नंबर का कोई सक्रिय खाता नहीं मिला। कृपया सही विवरण जांचें।");
+  }
+  return matches;
+}
+
+export async function loadPasswordRecoveryContext(candidate) {
+  if (!candidate || !candidate.nodeName) throw new Error("अमान्य खाता चयन।");
+  const { dataUrl, nodeName, webApiKey, role, record } = candidate;
+  const [schoolInfo, rawSessions] = await Promise.all([
+    rtdbGet(dataUrl, `${nodeName}/school_info`, webApiKey).catch(() => null),
+    rtdbGet(dataUrl, `${nodeName}/sessions`, webApiKey).catch(() => null)
+  ]);
+  const sessions = normalizeFirebaseCollection(rawSessions);
+  const activeSession = sessions.find((s) => s.isCurrent === true) || sessions[sessions.length - 1] || { id: 1, sessionName: "2025-26" };
+  const sessionKey = String(activeSession.sessionName || "2025-26").trim().replace(/[.#$\[\]\/]/g, "_");
+
+  const [rawClasses, rawTeachers, rawStudents, rawPeriods, rawSubjects] = await Promise.all([
+    rtdbGet(dataUrl, `${nodeName}/${sessionKey}/classes`, webApiKey).catch(() => null),
+    role === "TEACHER" ? rtdbGet(dataUrl, `${nodeName}/${sessionKey}/teachers`, webApiKey).catch(() => null) : Promise.resolve(null),
+    (role === "TEACHER" || role === "PARENTS") ? rtdbGet(dataUrl, `${nodeName}/${sessionKey}/students`, webApiKey).catch(() => null) : Promise.resolve(null),
+    role === "TEACHER" ? rtdbGet(dataUrl, `${nodeName}/${sessionKey}/time_table`, webApiKey).catch(() => null) : Promise.resolve(null),
+    role === "TEACHER" ? rtdbGet(dataUrl, `${nodeName}/${sessionKey}/subjects`, webApiKey).catch(() => null) : Promise.resolve(null)
+  ]);
+
+  const classes = normalizeFirebaseCollection(rawClasses)
+    .sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+  const teachers = normalizeFirebaseCollection(rawTeachers);
+  const students = normalizeFirebaseCollection(rawStudents);
+  const periods = normalizeFirebaseCollection(rawPeriods);
+  const subjects = normalizeFirebaseCollection(rawSubjects);
+
+  let matchedTeacher = null;
+  let isClassTeacher = false;
+  let classTeacherClassId = -1;
+  let classHasStudents = false;
+  let hasTimetablePeriods = false;
+  let myPeriods = [];
+
+  if (role === "TEACHER") {
+    const recTid = Number(record.teacherId || 0);
+    const uLower = String(record.username || "").trim().toLowerCase();
+    const mob10 = normalizeMobile10(record.mobileNumber || record.username || "");
+    const tNameLower = String(record.teacherName || "").trim().toLowerCase();
+    matchedTeacher =
+      (recTid > 0 ? teachers.find((t) => Number(t.id) === recTid) : null) ||
+      teachers.find((t) => uLower && String(t.employeeCode || "").trim().toLowerCase() === uLower) ||
+      teachers.find((t) => mob10 && normalizeMobile10(t.mobileNumber || t.phone || "") === mob10) ||
+      teachers.find((t) => tNameLower && String(t.fullName || t.name || "").trim().toLowerCase() === tNameLower) ||
+      null;
+
+    const myTid = Number(matchedTeacher?.id || recTid || 0);
+    if (myTid > 0) {
+      const ctCls = classes.find((c) => Number(c.classTeacherId) === myTid);
+      if (ctCls) {
+        classTeacherClassId = Number(ctCls.id);
+      } else if (Number(matchedTeacher?.classTeacherOfClassId || 0) > 0) {
+        classTeacherClassId = Number(matchedTeacher.classTeacherOfClassId);
+      }
+      isClassTeacher = classTeacherClassId > 0;
+      if (isClassTeacher) {
+        classHasStudents = students.some((s) => Number(s.classId) === classTeacherClassId && s.isActive !== false);
+      }
+      myPeriods = periods.filter((p) => Number(p.teacherId) === myTid || Number(p.secondTeacherId) === myTid);
+      hasTimetablePeriods = myPeriods.length > 0;
+    }
+  }
+
+  return {
+    schoolInfo: schoolInfo && typeof schoolInfo === "object" ? schoolInfo : {},
+    sessionKey,
+    activeSessionName: activeSession.sessionName || "2025-26",
+    classes,
+    teachers,
+    students,
+    periods,
+    subjects,
+    matchedTeacher,
+    isClassTeacher,
+    classTeacherClassId,
+    classHasStudents,
+    hasTimetablePeriods,
+    myPeriods
+  };
+}
+
+export async function verifyAndResetWebPassword(candidate, ctx, payload = {}) {
+  if (!candidate || !candidate.record) throw new Error("अमान्य खाता विवरण।");
+  const rec = candidate.record;
+  const role = candidate.role;
+  const newPass = String(payload.newPassword || "").trim();
+  const confirmPass = String(payload.confirmPassword || "").trim();
+  if (newPass !== confirmPass) {
+    throw new Error("नया पासवर्ड और पुष्टि पासवर्ड आपस में मेल नहीं खाते!");
+  }
+  const pwErr = validateNewPassword(newPass, String(rec.password || ""), String(rec.previousPassword || ""));
+  if (pwErr) throw new Error(pwErr);
+
+  // Layer 1: Security Question Answer (Exact Android SchoolViewModel parity)
+  const storedAns = String(rec.securityAnswer || "").trim() || "New Adarsh School";
+  const givenAns = String(payload.securityAnswer || "").trim();
+  if (!givenAns || givenAns.toLowerCase() !== storedAns.toLowerCase()) {
+    throw new Error("सुरक्षा प्रश्न का उत्तर गलत है! कृपया सही उत्तर दर्ज करें।");
+  }
+
+  // Layer 2: Role-Specific Verification
+  const normTxt = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (role === "STANDARD_USER") {
+    const givenCode = String(payload.schoolCodeInput || "").trim();
+    const expectedCode = String(candidate.schoolCodeNumber || ctx?.schoolInfo?.schoolCodeNumber || "").trim();
+    if (!givenCode || (expectedCode && givenCode.toLowerCase() !== expectedCode.toLowerCase())) {
+      throw new Error("विद्यालय कोड (School Code) सही नहीं है!");
+    }
+    const givenDetail = normTxt(payload.schoolDetailInput || "");
+    if (!givenDetail) {
+      throw new Error("कृपया प्रधानाचार्य का नाम, विद्यालय फ़ोन, रजिस्टर्ड मोबाइल या मान्यता संख्या दर्ज करें।");
+    }
+    const sInfo = ctx?.schoolInfo || {};
+    const detailMatches = [
+      sInfo.principalName,
+      sInfo.phone,
+      sInfo.mobile,
+      sInfo.recognitionNo,
+      sInfo.affiliationNo,
+      rec.mobileNumber
+    ].some((field) => {
+      const f = normTxt(field);
+      if (!f) return false;
+      const fMob = normalizeMobile10(f);
+      const gMob = normalizeMobile10(givenDetail);
+      if (fMob && gMob && fMob === gMob) return true;
+      return f === givenDetail || (givenDetail.length >= 4 && f.includes(givenDetail));
+    });
+    if (!detailMatches) {
+      throw new Error("विद्यालय विवरण (प्रधानाचार्य नाम / फ़ोन / मोबाइल / मान्यता संख्या) रिकॉर्ड से मेल नहीं खाया!");
+    }
+  } else if (role === "TEACHER") {
+    const selectedCtId = Number(payload.classTeacherClassId ?? -1);
+    const expectedCtId = ctx?.isClassTeacher ? Number(ctx.classTeacherClassId || -1) : -1;
+    if (selectedCtId !== expectedCtId) {
+      throw new Error("कक्षाध्यापक (Class Teacher) का चयन रिकॉर्ड से मेल नहीं खाया!");
+    }
+    if (ctx?.isClassTeacher && ctx?.classHasStudents) {
+      const stuNameIn = normTxt(payload.studentNameInput || "");
+      const stuRollIn = String(payload.studentRollInput || "").trim().toLowerCase();
+      if (!stuNameIn || !stuRollIn) {
+        throw new Error("कृपया अपनी कक्षा के किसी एक विद्यार्थी का नाम और रोल नंबर दर्ज करें।");
+      }
+      const clsStudents = (ctx.students || []).filter((s) => Number(s.classId) === expectedCtId && s.isActive !== false);
+      const stuMatched = clsStudents.some((s) => {
+        const sNm = normTxt(s.fullName || s.name || "");
+        const sRoll = String(s.rollNo || "").trim().toLowerCase();
+        const nameOk = sNm === stuNameIn || (stuNameIn.length >= 3 && sNm.includes(stuNameIn));
+        return nameOk && sRoll && sRoll === stuRollIn;
+      });
+      if (!stuMatched) {
+        throw new Error("विद्यार्थी का नाम या रोल नंबर आपकी कक्षा की सूची से मेल नहीं खाया!");
+      }
+    }
+    if (ctx?.hasTimetablePeriods) {
+      const pNoIn = Number(payload.periodNumberInput || 0);
+      const pClsIn = Number(payload.periodClassIdInput || 0);
+      if (!pNoIn || !pClsIn) {
+        throw new Error("कृपया अपने टाइम-टेबल का कोई एक कालांश क्रमांक और संबंधित कक्षा चुनें।");
+      }
+      const periodOk = (ctx.myPeriods || []).some(
+        (p) => Number(p.periodNumber) === pNoIn && (Number(p.classId) === pClsIn || Number(p.mergedWithClassId) === pClsIn)
+      );
+      if (!periodOk) {
+        throw new Error("चयनित कालांश क्रमांक और कक्षा आपके टाइम-टेबल से मेल नहीं खाते!");
+      }
+    } else if (ctx?.matchedTeacher) {
+      const subIn = normTxt(payload.subjectInput || "");
+      const storedSub = normTxt(ctx.matchedTeacher.teachingSubjects || "");
+      if (storedSub && (!subIn || !storedSub.includes(subIn))) {
+        throw new Error("शिक्षण विषय रिकॉर्ड से मेल नहीं खाया!");
+      }
+    }
+  } else if (role === "PARENTS") {
+    const childNameIn = normTxt(payload.childNameInput || "");
+    const childClsIdIn = Number(payload.childClassIdInput || 0);
+    if (!childNameIn || !childClsIdIn) {
+      throw new Error("कृपया अपने बच्चे का नाम और कक्षा दोनों दर्ज करें।");
+    }
+    const parentMob10 = normalizeMobile10(rec.mobileNumber || rec.username || "");
+    const childOk = (ctx?.students || []).some((s) => {
+      if (Number(s.classId) !== childClsIdIn) return false;
+      const mobs = [s.fatherMobile, s.motherMobile, s.guardianMobile].map((m) => normalizeMobile10(m || "")).filter(Boolean);
+      if (parentMob10 && mobs.length > 0 && !mobs.includes(parentMob10)) return false;
+      const sNm = normTxt(s.fullName || s.name || "");
+      return sNm === childNameIn || (childNameIn.length >= 3 && sNm.includes(childNameIn));
+    });
+    if (!childOk) {
+      throw new Error("बच्चे का नाम या कक्षा हमारे रिकॉर्ड से मेल नहीं खाई!");
+    }
+  }
+
+  // All checks passed -> update encrypted credential in cloud
+  const now = Date.now();
+  const cleanMerged = {
+    ...rec,
+    username: rec.username || candidate.username,
+    password: newPass,
+    previousPassword: String(rec.password || ""),
+    mustChangePassword: false,
+    updatedAt: now
+  };
+  delete cleanMerged._fbKey;
+  delete cleanMerged._credMobileNumber;
+
+  const encoded = await encodeCredentialRecord(cleanMerged);
+  await rtdbPut(PRIMARY_RTDB_URL, `Users_Credentials/${candidate.credKey}`, encoded);
+  if (candidate.nodeName) {
+    try {
+      await rtdbPut(candidate.dataUrl || PRIMARY_RTDB_URL, `${candidate.nodeName}/users/${candidate.credKey}`, encoded, candidate.webApiKey || "");
+    } catch (_) {}
+  }
+
+  try {
+    const miniSess = {
+      dataUrl: candidate.dataUrl,
+      nodeName: candidate.nodeName,
+      webApiKey: candidate.webApiKey,
+      sessionKey: ctx?.sessionKey || "2025-26",
+      activeSessionName: ctx?.activeSessionName || "2025-26",
+      username: candidate.username,
+      displayName: candidate.displayName,
+      role: candidate.role,
+      schoolName: candidate.schoolName,
+      schoolCodeNumber: candidate.schoolCodeNumber
+    };
+    await logWebActivity(
+      miniSess,
+      "RESET_PASSWORD",
+      `${candidate.displayName} (${candidate.roleLabel}) ने पासवर्ड रिकवरी के माध्यम से नया पासवर्ड सेट किया`,
+      `Username: ${candidate.username}`
+    );
+  } catch (_) {}
+
+  return { username: candidate.username, displayName: candidate.displayName };
+}
+
 export function ensureMandatoryPasswordChangeModal(session) {
   if (!session || !session.mustChangePassword) return Promise.resolve(true);
   const existing = document.getElementById("vtMandatoryPwModal");
@@ -1184,6 +1614,9 @@ export async function fetchSchoolEntity(session, entityName, forceRefresh = fals
     if (!raw || (typeof raw === "object" && Object.keys(raw).length === 0)) {
       raw = await rtdbGet(session.dataUrl, `${session.nodeName}/School_Timing`, session.webApiKey).catch(() => null);
     }
+    if (!raw || (typeof raw === "object" && Object.keys(raw).length === 0)) {
+      raw = await rtdbGet(PRIMARY_RTDB_URL, "DEFAULTS/School_Timing").catch(() => null);
+    }
   } else {
     const path = resolveSchoolPath(session, entityName);
     raw = await rtdbGet(session.dataUrl, path, session.webApiKey);
@@ -1244,6 +1677,169 @@ export async function emitLiveSignal(session, entityKey, subPathRelative) {
       session.webApiKey
     );
   } catch (_) {}
+}
+
+// ==================== CLOUD SCHOOL MEDIA PHOTOS (Exact Android school_media Parity) ====================
+function normalizePhotoBase64ToDataUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith("data:image/") || s.startsWith("https://") || s.startsWith("http://")) return s;
+  return `data:image/jpeg;base64,${s.replace(/\s+/g, "")}`;
+}
+
+export function resolveEntityPhotoSrc(entityObj, photosMap = null) {
+  const id = Number(entityObj?.id || 0);
+  if (photosMap instanceof Map && id > 0) {
+    const cloudSrc = photosMap.get(id);
+    if (cloudSrc) return cloudSrc;
+  }
+  const uri = String(entityObj?.photoUri || "").trim();
+  if (uri && (uri.startsWith("https://") || uri.startsWith("http://") || uri.startsWith("data:image/"))) {
+    return uri;
+  }
+  return "";
+}
+
+async function fetchSchoolMediaPhotosMap(session, subFolder, forceRefresh = false) {
+  const cacheKey = `vt_cache_${session.nodeName}_school_media_${subFolder}`;
+  if (!forceRefresh) {
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Date.now() - parsed.ts < 120000 && Array.isArray(parsed.entries)) {
+          return new Map(parsed.entries);
+        }
+      }
+    } catch (_) {}
+  }
+  const map = new Map();
+  try {
+    const raw = await rtdbGet(session.dataUrl, `${session.nodeName}/school_media/${subFolder}`, session.webApiKey);
+    if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) {
+        if (!v || typeof v !== "object") continue;
+        const id = Number(v.teacherId ?? v.studentId ?? k);
+        const src = normalizePhotoBase64ToDataUrl(v.photoBase64 || v.base64 || v.photoUrl || "");
+        if (id > 0 && src) map.set(id, src);
+      }
+    }
+  } catch (_) {}
+  try {
+    // Only cache in sessionStorage if compact (<1.5MB) so quota is never exceeded
+    const entries = Array.from(map.entries());
+    const serialized = JSON.stringify({ ts: Date.now(), entries });
+    if (serialized.length < 1500000) {
+      sessionStorage.setItem(cacheKey, serialized);
+    }
+  } catch (_) {}
+  return map;
+}
+
+export async function fetchTeacherPhotosMap(session, forceRefresh = false) {
+  return fetchSchoolMediaPhotosMap(session, "teacher_photos", forceRefresh);
+}
+
+export async function fetchStudentPhotosMap(session, forceRefresh = false) {
+  return fetchSchoolMediaPhotosMap(session, "student_photos", forceRefresh);
+}
+
+export async function uploadTeacherPhotoWeb(session, teacherId, pureBase64) {
+  const id = Number(teacherId || 0);
+  if (id <= 0) throw new Error("अमान्य अध्यापक ID।");
+  const cleanB64 = String(pureBase64 || "").replace(/^data:image\/[^;]+;base64,/, "").replace(/\s+/g, "");
+  if (!cleanB64) throw new Error("अमान्य फोटो डेटा।");
+  const subPath = `school_media/teacher_photos/${id}`;
+  await rtdbPut(
+    session.dataUrl,
+    `${session.nodeName}/${subPath}`,
+    {
+      teacherId: id,
+      currentSessionId: Number(session.activeSessionId || 1),
+      photoBase64: cleanB64,
+      updatedAt: Date.now()
+    },
+    session.webApiKey
+  );
+  try { sessionStorage.removeItem(`vt_cache_${session.nodeName}_school_media_teacher_photos`); } catch (_) {}
+  await emitLiveSignal(session, "school_media", subPath);
+  return `data:image/jpeg;base64,${cleanB64}`;
+}
+
+export async function deleteTeacherPhotoWeb(session, teacherId) {
+  const id = Number(teacherId || 0);
+  if (id <= 0) return;
+  const subPath = `school_media/teacher_photos/${id}`;
+  await rtdbPut(session.dataUrl, `${session.nodeName}/${subPath}`, null, session.webApiKey);
+  try { sessionStorage.removeItem(`vt_cache_${session.nodeName}_school_media_teacher_photos`); } catch (_) {}
+  await emitLiveSignal(session, "school_media", subPath);
+}
+
+export async function uploadStudentPhotoWeb(session, studentId, pureBase64) {
+  const id = Number(studentId || 0);
+  if (id <= 0) throw new Error("अमान्य विद्यार्थी ID।");
+  const cleanB64 = String(pureBase64 || "").replace(/^data:image\/[^;]+;base64,/, "").replace(/\s+/g, "");
+  if (!cleanB64) throw new Error("अमान्य फोटो डेटा।");
+  const subPath = `school_media/student_photos/${id}`;
+  await rtdbPut(
+    session.dataUrl,
+    `${session.nodeName}/${subPath}`,
+    {
+      studentId: id,
+      currentSessionId: Number(session.activeSessionId || 1),
+      photoBase64: cleanB64,
+      updatedAt: Date.now()
+    },
+    session.webApiKey
+  );
+  try { sessionStorage.removeItem(`vt_cache_${session.nodeName}_school_media_student_photos`); } catch (_) {}
+  await emitLiveSignal(session, "school_media", subPath);
+  return `data:image/jpeg;base64,${cleanB64}`;
+}
+
+export async function deleteStudentPhotoWeb(session, studentId) {
+  const id = Number(studentId || 0);
+  if (id <= 0) return;
+  const subPath = `school_media/student_photos/${id}`;
+  await rtdbPut(session.dataUrl, `${session.nodeName}/${subPath}`, null, session.webApiKey);
+  try { sessionStorage.removeItem(`vt_cache_${session.nodeName}_school_media_student_photos`); } catch (_) {}
+  await emitLiveSignal(session, "school_media", subPath);
+}
+
+export function compressImageFileToJpegBase64(file, maxDim = 480, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type || !file.type.startsWith("image/")) {
+      reject(new Error("कृपया एक मान्य इमेज फ़ाइल (JPG/PNG/WebP) चुनें।"));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("फोटो पढ़ने में त्रुटि आई।"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("फोटो लोड करने में त्रुटि आई।"));
+      img.onload = () => {
+        let w = img.naturalWidth || img.width || maxDim;
+        let h = img.naturalHeight || img.height || maxDim;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.max(1, Math.round(w * ratio));
+          h = Math.max(1, Math.round(h * ratio));
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        const base64 = dataUrl.replace(/^data:image\/jpeg;base64,/, "");
+        resolve({ base64, dataUrl, width: w, height: h });
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export async function saveSchoolInfoProfile(session, patch = {}) {
@@ -2590,7 +3186,8 @@ export function buildNavigationItems(role) {
       { key: "parentsPortal", href: "./parentsPortal.html", icon: "👨‍👩‍👧", label: "अभिभावक पोर्टल" },
       { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
       { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड रिज़ल्ट" },
-      { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" }
+      { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
+      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" }
     ];
   }
   if (role === "TEACHER") {
@@ -2602,7 +3199,8 @@ export function buildNavigationItems(role) {
       { key: "periods", href: "./periods.html", icon: "🕒", label: "कालांश" },
       { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड" },
       { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
-      { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" }
+      { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
+      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" }
     ];
   }
   return [
@@ -2616,7 +3214,8 @@ export function buildNavigationItems(role) {
     { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड" },
     { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
     { key: "periods", href: "./periods.html", icon: "🕒", label: "कालांश" },
-    { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" }
+    { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
+    { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" }
   ];
 }
 
@@ -2700,6 +3299,54 @@ export function resolveActiveTimingSlots(timingNode) {
     ];
   }
   return { activeProfile, isWinter, slots };
+}
+
+export function resolvePeriodTimingsFromSchoolTiming(timingNode) {
+  const { activeProfile, isWinter, slots } = resolveActiveTimingSlots(timingNode);
+  const activeTimingLabel = isWinter ? "शीतकालीन समय-सारणी (Winter)" : "ग्रीष्मकालीन समय-सारणी (Summer)";
+  const periodMap = new Map();
+
+  const nonPeriodRe = /(प्रार्थना|मध्यान्ह|मध्यांतर|अन्तराल|अंतराल|विश्राम|छुट्टी|prayer|interval|recess|lunch|break|assembly|dismissal)/i;
+  const hindiOrdinals = [
+    { re: /(प्रथम|पहला|1st)/i, num: 1 },
+    { re: /(द्वितीय|दूसरा|2nd)/i, num: 2 },
+    { re: /(तृतीय|तीसरा|3rd)/i, num: 3 },
+    { re: /(चतुर्थ|चौथा|4th)/i, num: 4 },
+    { re: /(पंचम|पांचवां|पाँचवाँ|पांचवा|5th)/i, num: 5 },
+    { re: /(षष्ठ|छठा|छठवां|छठवाँ|6th)/i, num: 6 },
+    { re: /(सप्तम|सातवां|सातवाँ|सातवा|7th)/i, num: 7 },
+    { re: /(अष्टम|आठवां|आठवाँ|आठवा|8th)/i, num: 8 },
+    { re: /(नवम|नौवां|नौवाँ|नौवा|9th)/i, num: 9 },
+    { re: /(दशम|दसवां|दसवाँ|दसवा|10th)/i, num: 10 },
+    { re: /(ग्यारहवां|ग्यारहवाँ|11th)/i, num: 11 },
+    { re: /(बारहवां|बारहवाँ|12th)/i, num: 12 }
+  ];
+
+  let seq = 0;
+  (slots || []).forEach((slot) => {
+    if (!slot || typeof slot !== "object") return;
+    const nm = String(slot.name || slot.label || slot.title || "").trim();
+    if (nm && nonPeriodRe.test(nm)) return;
+    const explicitNo = Number(slot.periodNumber ?? slot.period_number ?? 0);
+    let pNo = explicitNo > 0 ? explicitNo : 0;
+    if (pNo <= 0 && nm) {
+      const digitMatch = nm.match(/\b(\d{1,2})\b/);
+      if (digitMatch) pNo = Number(digitMatch[1]);
+    }
+    if (pNo <= 0 && nm) {
+      const ordHit = hindiOrdinals.find((o) => o.re.test(nm));
+      if (ordHit) pNo = ordHit.num;
+    }
+    if (pNo <= 0) pNo = seq + 1;
+    seq = Math.max(seq + 1, pNo);
+    const startTime = String(slot.startTime || slot.start_time || slot.from || "").trim();
+    const endTime = String(slot.endTime || slot.end_time || slot.to || "").trim();
+    if (startTime || endTime) {
+      periodMap.set(pNo, { startTime, endTime, name: nm });
+    }
+  });
+
+  return { activeProfile, isWinter, activeTimingLabel, periodMap, slots };
 }
 
 export function computeAttendanceTimeWindow(timingNode, now = new Date()) {
