@@ -330,6 +330,10 @@
       openBrandedPrintDocument,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
+      computeAttendanceTimeWindow,
+      evaluateWebTeacherDayStatus,
+      isTeacherRecordLockedByManagement,
+      TEACHER_ATT_REMARKS,
       refreshVidyaTrackBellEngine,
       logWebActivity,
       showToast,
@@ -410,119 +414,7 @@
         return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "");
       };
 
-      // ================= ANDROID-PARITY ATTENDANCE TIME WINDOW =================
-      const parseTimeToMinutesOfDay = (raw) => {
-        const cleaned = String(raw || "").trim().toUpperCase();
-        if (!cleaned) return null;
-        const m = cleaned.match(/^(\d{1,2})\s*:\s*(\d{2})(?:\s*(AM|PM))?$/);
-        if (!m) return null;
-        let hour = Number(m[1]);
-        const minute = Number(m[2]);
-        const amPm = m[3] || "";
-        if (!Number.isFinite(hour) || !Number.isFinite(minute) || minute < 0 || minute > 59) return null;
-        if (amPm) {
-          if (hour < 1 || hour > 12) return null;
-          if (amPm === "AM") {
-            if (hour === 12) hour = 0;
-          } else if (hour !== 12) {
-            hour += 12;
-          }
-        } else if (hour < 0 || hour > 23) {
-          return null;
-        }
-        return hour * 60 + minute;
-      };
-
-      const formatMinutesTo12Hour = (minutesOfDay) => {
-        const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(minutesOfDay)));
-        const hour24 = Math.floor(clamped / 60);
-        const minute = clamped % 60;
-        const amPm = hour24 < 12 ? "AM" : "PM";
-        const hour12 = hour24 === 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
-        return `${String(hour12).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${amPm}`;
-      };
-
-      const extractTimingArray = (rawList) => {
-        if (!rawList) return [];
-        if (Array.isArray(rawList)) return rawList.filter((x) => x && typeof x === "object");
-        if (typeof rawList === "object") {
-          return Object.keys(rawList)
-            .sort((a, b) => (Number(a) || 999999) - (Number(b) || 999999))
-            .map((k) => rawList[k])
-            .filter((x) => x && typeof x === "object");
-        }
-        return [];
-      };
-
-      const computeAttendanceTimeWindow = (timingNode, now = new Date()) => {
-        const node = timingNode && typeof timingNode === "object" ? timingNode : {};
-        const rawProf = String(
-          node.active_profile || node.activeProfile || node.school_timing_active_profile || "SUMMER"
-        ).replace(/"/g, "").trim().toUpperCase();
-        const activeProfile = rawProf === "WINTER" ? "WINTER" : "SUMMER";
-        const isWinter = activeProfile === "WINTER";
-
-        // Exact Android defaults from SchoolTimingManager.kt
-        const fallbackStart = isWinter ? (9 * 60 + 30) : (7 * 60 + 30);
-        const fallbackEnd = isWinter ? (15 * 60 + 50) : (13 * 60 + 50);
-
-        const profileListRaw = isWinter
-          ? (node.winter || node.school_timings_winter || node.winterTimings || node.timings)
-          : (node.summer || node.school_timings_summer || node.summerTimings || node.timings);
-        const slots = extractTimingArray(profileListRaw);
-
-        const parsedStarts = [];
-        const parsedEnds = [];
-        slots.forEach((slot) => {
-          const st = parseTimeToMinutesOfDay(slot.startTime);
-          const en = parseTimeToMinutesOfDay(slot.endTime);
-          if (st !== null) parsedStarts.push(st);
-          if (en !== null) parsedEnds.push(en);
-        });
-
-        const startMinutes = parsedStarts.length > 0 ? Math.min(...parsedStarts) : fallbackStart;
-        const defaultEndMinutes = Math.max(
-          parsedEnds.length > 0 ? Math.max(...parsedEnds) : fallbackEnd,
-          startMinutes
-        );
-
-        const rawCutoff = Number(node.attendanceCutoffMinutes);
-        const customCutoff = Number.isFinite(rawCutoff) && rawCutoff >= 0 && rawCutoff <= (23 * 60 + 59) && rawCutoff >= startMinutes
-          ? Math.floor(rawCutoff)
-          : null;
-        const effectiveEndMinutes = customCutoff !== null ? customCutoff : defaultEndMinutes;
-        const currentMinutes = now.getHours() * 60 + now.getMinutes();
-
-        const isBeforeStart = currentMinutes < startMinutes;
-        const isAfterEnd = currentMinutes > effectiveEndMinutes;
-        const isAllowedNow = !isBeforeStart && !isAfterEnd;
-        const profileHindiName = isWinter ? "शीतकालीन" : "ग्रीष्मकालीन";
-        const startFormatted = formatMinutesTo12Hour(startMinutes);
-        const defaultEndFormatted = formatMinutesTo12Hour(defaultEndMinutes);
-        const effectiveEndFormatted = formatMinutesTo12Hour(effectiveEndMinutes);
-        const windowLabel = `${startFormatted} से ${effectiveEndFormatted}`;
-
-        const blockedHindiMessage = isBeforeStart
-          ? `स्कूल समय से पहले हाजिरी बंद है! ${profileHindiName} टाइम-टेबल के अनुसार हाजिरी ${windowLabel} तक ही सेव या अपडेट की जा सकती है।`
-          : `हाजिरी का निर्धारित समय (${effectiveEndFormatted}) समाप्त हो गया है! ${profileHindiName} टाइम-टेबल के अनुसार हाजिरी केवल ${windowLabel} तक ही सेव या अपडेट की जा सकती है।`;
-
-        return {
-          activeProfile,
-          profileHindiName,
-          startMinutes,
-          defaultEndMinutes,
-          effectiveEndMinutes,
-          isCustomCutoff: customCutoff !== null,
-          currentMinutes,
-          isBeforeStart,
-          isAfterEnd,
-          isAllowedNow,
-          startFormatted,
-          defaultEndFormatted,
-          effectiveEndFormatted,
-          blockedHindiMessage
-        };
-      };
+      // Attendance time window & teacher attendance policy imported from vidyatrack-core.js
 
       // ================= STATUS & RECORD NORMALIZATION =================
       const LEAVE_CODES = new Set(["LEAVE", "L", "CL", "SL", "ML", "PL"]);
@@ -576,16 +468,14 @@
         return Array.from(byKey.values());
       };
 
-      // Tag remarks cleanly with "web" or "web self" while keeping any pre-existing note intact
-      const buildWebRemarks = (existingRemarks, isSelfTeacher = false) => {
-        const tag = isSelfTeacher ? "web self" : "web";
-        const raw = String(existingRemarks || "").trim();
-        if (!raw) return tag;
-        if (isSelfTeacher) {
-          if (/\bweb\s+self\b/i.test(raw)) return raw;
-          if (/^web$/i.test(raw)) return "web self";
-          return `${raw} | web self`;
+      // Tag remarks cleanly matching Android TeacherAttendancePolicy tags
+      const buildWebRemarks = (existingRemarks, isSelfTeacher = false, isTeacherTarget = false) => {
+        if (isSelfTeacher) return TEACHER_ATT_REMARKS.ATT_SELF;
+        if (isTeacherTarget && session.role === "STANDARD_USER") {
+          return session.isAdminModeOn ? TEACHER_ATT_REMARKS.ADMIN : TEACHER_ATT_REMARKS.STANDARD;
         }
+        const raw = String(existingRemarks || "").trim();
+        if (!raw) return "web";
         if (/\bweb\b/i.test(raw)) return raw;
         return `${raw} | web`;
       };
@@ -637,9 +527,10 @@
 
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
+      const initialTabParam = String(params.get("tab") || "").trim().toLowerCase();
 
       let activeTopTab = "ENTRY"; // ENTRY | REPORT
-      let entryMode = "STUDENT";  // STUDENT | TEACHER (STANDARD_USER only)
+      let entryMode = (session.role === "STANDARD_USER" && initialTabParam === "teacher") ? "TEACHER" : "STUDENT"; // STUDENT | TEACHER (STANDARD_USER only)
       let reportMode = "DAILY";   // DAILY | MONTHLY
 
       let classesList = [];
@@ -713,6 +604,16 @@
         return { cleanIso, isFuture, isSunday, isHoliday, holidayTitle, isToday };
       };
 
+      const getTeacherTodayRecord = () => {
+        if (session.role !== "TEACHER" || !myTeacherRecord) return null;
+        const myId = Number(myTeacherRecord.id);
+        return attendanceList.find((a) =>
+          String(a.targetType || "").toUpperCase() === "TEACHER" &&
+          Number(a.targetId) === myId &&
+          normalizeDateMatches(a, getLocalIsoDate())
+        ) || null;
+      };
+
       const evaluateEntryLock = (isSelfTeacher = false) => {
         attendanceTimeWindow = computeAttendanceTimeWindow(schoolTimingNode, new Date());
         const dInfo = getDateRestrictionInfo(dateInput.value || todayIso);
@@ -721,6 +622,7 @@
         if (dInfo.isFuture) {
           return {
             allowed: false,
+            hideSaveActions: false,
             bannerClass: "att-banner-closed",
             message: "🔒 भविष्य की तिथि के लिए उपस्थिति दर्ज या अपडेट नहीं की जा सकती।",
             dInfo
@@ -732,6 +634,7 @@
             : (dInfo.isSunday ? "रविवार (Sunday)" : `अवकाश (${dInfo.holidayTitle})`);
           return {
             allowed: false,
+            hideSaveActions: false,
             bannerClass: isTeacherEntry ? "att-banner-warn" : "att-banner-closed",
             message: isTeacherEntry
               ? `🔒 अवकाश/रविवार सूचना (${reasonLabel}): रविवार एवं राजकीय अवकाश की शिक्षक हाजिरी मैन्युअल एडिट या अपडेट नहीं की जा सकती।`
@@ -742,14 +645,44 @@
         if (isSelfTeacher && !dInfo.isToday) {
           return {
             allowed: false,
+            hideSaveActions: false,
             bannerClass: "att-banner-closed",
             message: "🔒 सुरक्षा नीति: शिक्षक केवल आज (Today) की अपनी उपस्थिति दर्ज/संशोधित कर सकते हैं।",
             dInfo
           };
         }
+        if (isSelfTeacher && isTeacherRecordLockedByManagement(selfDraft.existingRecord)) {
+          return {
+            allowed: false,
+            hideSaveActions: true,
+            bannerClass: "att-banner-closed",
+            message: "🔒 आपकी आज की उपस्थिति Admin द्वारा सहेजी व लॉक की गई है। इसे आप स्वयं अपडेट नहीं कर सकते।",
+            dInfo
+          };
+        }
+        // Teacher must be effectively Present today (incl. Half-Day window) before saving Student attendance
+        if (!isSelfTeacher && session.role === "TEACHER" && entryMode === "STUDENT" && myTeacherRecord) {
+          const todayHolInfo = getDateRestrictionInfo(getLocalIsoDate());
+          const tEval = evaluateWebTeacherDayStatus(
+            getTeacherTodayRecord(),
+            schoolTimingNode,
+            todayHolInfo.isSunday || todayHolInfo.isHoliday,
+            new Date()
+          );
+          if (!tEval.isEffectivePresentNow) {
+            return {
+              allowed: false,
+              hideSaveActions: true,
+              bannerClass: "att-banner-closed",
+              message: `🔒 ${tEval.studentAttendanceBlockMessage || tEval.portalMessage}`,
+              dInfo
+            };
+          }
+        }
         if (!attendanceTimeWindow.isAllowedNow) {
           return {
             allowed: false,
+            hideSaveActions: false,
             bannerClass: "att-banner-closed",
             message: `🔒 ${attendanceTimeWindow.blockedHindiMessage}`,
             dInfo
@@ -759,6 +692,7 @@
         const customSuffix = attendanceTimeWindow.isCustomCutoff ? " (कस्टम समय)" : "";
         return {
           allowed: true,
+          hideSaveActions: false,
           bannerClass: "att-banner-open",
           message: `🕒 हाजिरी समय (${attendanceTimeWindow.profileHindiName}): ${attendanceTimeWindow.startFormatted} – ${attendanceTimeWindow.effectiveEndFormatted}${customSuffix}`,
           dInfo
@@ -829,6 +763,7 @@
 
         const saveBtn = document.getElementById("saveSelfAttBtn");
         const isDirty = Boolean(selfDraft.status && selfDraft.status !== selfDraft.origStatus);
+        saveBtn.style.display = lock.hideSaveActions ? "none" : "";
         saveBtn.disabled = !lock.allowed || !isDirty;
         saveBtn.textContent = !lock.allowed
           ? "🔒 हाजिरी बंद"
@@ -899,6 +834,7 @@
             `${isoDate} | web self`
           ).catch(() => {});
           renderTeacherSelfCard();
+          renderEntryTable();
           refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true }).catch(() => {});
           showToast("आपकी स्वयं की उपस्थिति सहेजी गई ✓");
         } catch (err) {
@@ -938,6 +874,8 @@
         const dirtyCount = getDirtyEntries().length;
         const noItems = entryMode === "STUDENT" ? classesList.length === 0 : teachersList.length === 0;
 
+        markAllBtn.style.display = lock.hideSaveActions ? "none" : "";
+        saveBtn.style.display = lock.hideSaveActions ? "none" : "";
         markAllBtn.disabled = !lock.allowed || noItems || total === 0;
         saveBtn.disabled = !lock.allowed || noItems || dirtyCount === 0;
         saveBtn.textContent = !lock.allowed
@@ -1174,7 +1112,7 @@
               classId: cid,
               meeting1Status: entry.status,
               meeting2Status: entry.status,
-              remarks: buildWebRemarks(entry.existingRecord?.remarks || "", false),
+              remarks: buildWebRemarks(entry.existingRecord?.remarks || "", false, isTeacherEntry),
               updatedAt: Date.now()
             };
 
@@ -2251,6 +2189,12 @@
             : null;
 
           document.getElementById("stdEntryModeRow").style.display = session.role === "STANDARD_USER" ? "flex" : "none";
+          if (session.role === "STANDARD_USER" && initialTabParam === "teacher") {
+            document.querySelectorAll("#stdEntryModeRow .att-mode-btn, #stdEntryModeRow button[data-mode]").forEach((b) => {
+              const m = String(b.getAttribute("data-mode") || "").toUpperCase();
+              if (m) b.classList.toggle("active", m === "TEACHER");
+            });
+          }
 
           const sel = document.getElementById("classSelect");
           const prev = sel.value || initialClassId;
@@ -2263,6 +2207,10 @@
           renderTeacherSelfCard();
           renderEntryTable();
           if (activeTopTab === "REPORT") renderActiveReport();
+          if (session.role === "TEACHER" && initialTabParam === "teacher") {
+            const selfCard = document.getElementById("teacherSelfAttCard");
+            selfCard?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
         } catch (err) {
           document.getElementById("attTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
