@@ -31,6 +31,9 @@ import {
 export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
+// Single source of truth for VidyaTrack Web Portal version (increment on every web update)
+export const WEB_PORTAL_VERSION = "2.0";
+
 const SESSION_KEY = "vt_web_session_v1";
 const REMEMBER_LOGIN_KEY = "vt_web_remember_login_v1";
 const CUSTOM_TOKEN_KEY = "vt_web_custom_tokens_v1";
@@ -213,6 +216,7 @@ export async function fullLogout() {
   stopVidyaTrackBellEngine();
   const cur = getWebSession();
   if (cur) {
+    try { await stopWebTeacherPresence(cur); } catch (_) {}
     try {
       await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से पूर्ण लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
     } catch (_) {}
@@ -228,6 +232,7 @@ export async function logoutSchoolUserOnly() {
   stopVidyaTrackBellEngine();
   const cur = getWebSession();
   if (cur) {
+    try { await stopWebTeacherPresence(cur); } catch (_) {}
     try {
       await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से यूज़र लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
     } catch (_) {}
@@ -1192,9 +1197,13 @@ export async function fetchSchoolEntity(session, entityName, forceRefresh = fals
   } else if (entityName === "exam_marks") {
     const list = normalizeFirebaseCollection(raw);
     const decoded = [];
-    for (const item of list) {
-      const d = await decodeExamMarkRecord(item);
-      if (d) decoded.push(d);
+    const CHUNK = 50;
+    for (let i = 0; i < list.length; i += CHUNK) {
+      const slice = list.slice(i, i + CHUNK);
+      const batch = await Promise.all(slice.map((item) => decodeExamMarkRecord(item).catch(() => null)));
+      for (const d of batch) {
+        if (d) decoded.push(d);
+      }
     }
     data = decoded;
   } else if (entityName === "School_Timing") {
@@ -2654,7 +2663,7 @@ function extractTimingArrayShared(rawList) {
   return [];
 }
 
-function resolveActiveTimingSlots(timingNode) {
+export function resolveActiveTimingSlots(timingNode) {
   const node = timingNode && typeof timingNode === "object" ? timingNode : {};
   const rawProf = String(
     node.active_profile || node.activeProfile || node.school_timing_active_profile || "SUMMER"
@@ -4377,6 +4386,159 @@ export function initWebSchoolBellEngine(session) {
   }, 12000);
 }
 
+// ================= REAL-TIME TEACHER ONLINE/OFFLINE PRESENCE (ANDROID PARITY) =================
+const WEB_PRESENCE_GRACE_MS = 120000;
+const WEB_PRESENCE_HEARTBEAT_MS = 45000;
+const _webPresenceState = {
+  timerId: null,
+  activeTeacherId: 0,
+  activeSession: null,
+  lastOwnWriteMs: 0,
+  boundUnload: false
+};
+
+export function isWebTeacherOnline(info, nowMs = Date.now()) {
+  if (!info || !info.isOnline) return false;
+  const lastSeen = Number(info.lastSeenMs || 0);
+  if (lastSeen <= 0) return false;
+  const ageMs = nowMs - lastSeen;
+  return ageMs >= -90000 && ageMs <= WEB_PRESENCE_GRACE_MS;
+}
+
+export function formatWebTeacherLastSeen(lastSeenMs, nowMs = Date.now()) {
+  const ts = Number(lastSeenMs || 0);
+  if (ts <= 0) return "";
+  const diffMs = Math.max(0, nowMs - ts);
+  const totalMin = Math.floor(diffMs / 60000);
+  if (totalMin < 1) return "Just now";
+  if (totalMin < 60) return `${totalMin}m ago`;
+  if (totalMin < 600) {
+    const hours = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    return mins === 0 ? `${hours}h ago` : `${hours}h ${mins}m ago`;
+  }
+  if (totalMin < 1440) {
+    const hours = Math.floor(totalMin / 60);
+    const quantizedMins = Math.floor((totalMin % 60) / 5) * 5;
+    return quantizedMins === 0 ? `${hours}h ago` : `${hours}h ${quantizedMins}m ago`;
+  }
+  if (totalMin < 10080) {
+    const totalHours = Math.floor(totalMin / 60);
+    const days = Math.floor(totalHours / 24);
+    const remHours = totalHours % 24;
+    return remHours === 0 ? `${days}d ago` : `${days}d ${remHours}h ago`;
+  }
+  const totalDays = Math.floor(totalMin / 1440);
+  const weeks = Math.floor(totalDays / 7);
+  const remDays = totalDays % 7;
+  return remDays === 0 ? `${weeks}w ago` : `${weeks}w ${remDays}d ago`;
+}
+
+export async function pushWebTeacherPresence(session, teacherId, isOnline, useKeepalive = false) {
+  const tid = Number(teacherId || 0);
+  if (!session || !session.nodeName || tid <= 0) return;
+  const nowMs = Date.now();
+  if (isOnline) _webPresenceState.lastOwnWriteMs = nowMs;
+  const payload = { teacherId: tid, isOnline: Boolean(isOnline), lastSeenMs: nowMs };
+  const cleanBase = (session.dataUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
+  const cleanPath = `${String(session.nodeName).replace(/^\/+|\/+$/g, "")}/teacher_presence/${tid}`;
+  try {
+    const token = await getAuthTokenForUrl(cleanBase, session.webApiKey || "");
+    const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
+    await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify(payload),
+      keepalive: Boolean(useKeepalive)
+    });
+  } catch (_) {}
+}
+
+export async function fetchTeacherPresenceMap(session) {
+  const map = new Map();
+  if (!session || !session.nodeName) return map;
+  try {
+    const cleanNode = String(session.nodeName).replace(/^\/+|\/+$/g, "");
+    const raw = await rtdbGet(session.dataUrl, `${cleanNode}/teacher_presence`, session.webApiKey).catch(() => null);
+    if (raw && typeof raw === "object") {
+      Object.entries(raw).forEach(([k, v]) => {
+        if (!v || typeof v !== "object") return;
+        const tid = Number(v.teacherId || k || 0);
+        if (tid <= 0) return;
+        map.set(tid, {
+          teacherId: tid,
+          isOnline: Boolean(v.isOnline),
+          lastSeenMs: Number(v.lastSeenMs || 0)
+        });
+      });
+    }
+  } catch (_) {}
+  if (_webPresenceState.activeTeacherId > 0 && _webPresenceState.lastOwnWriteMs > 0) {
+    const ownId = _webPresenceState.activeTeacherId;
+    const remote = map.get(ownId);
+    if (!remote || Number(remote.lastSeenMs || 0) < _webPresenceState.lastOwnWriteMs) {
+      map.set(ownId, {
+        teacherId: ownId,
+        isOnline: true,
+        lastSeenMs: _webPresenceState.lastOwnWriteMs
+      });
+    }
+  }
+  return map;
+}
+
+export function startWebTeacherPresence(session) {
+  const tid = Number(session?.teacherId || 0);
+  if (!session || tid <= 0) return;
+  _webPresenceState.activeSession = session;
+  _webPresenceState.activeTeacherId = tid;
+  if (_webPresenceState.timerId) {
+    clearInterval(_webPresenceState.timerId);
+    _webPresenceState.timerId = null;
+  }
+  pushWebTeacherPresence(session, tid, true, false).catch(() => {});
+  _webPresenceState.timerId = setInterval(() => {
+    if (document.visibilityState !== "hidden" && _webPresenceState.activeTeacherId > 0) {
+      pushWebTeacherPresence(_webPresenceState.activeSession, _webPresenceState.activeTeacherId, true, false).catch(() => {});
+    }
+  }, WEB_PRESENCE_HEARTBEAT_MS);
+
+  if (!_webPresenceState.boundUnload) {
+    _webPresenceState.boundUnload = true;
+    const markOfflineBestEffort = () => {
+      const s = _webPresenceState.activeSession;
+      const id = _webPresenceState.activeTeacherId;
+      if (s && id > 0) {
+        pushWebTeacherPresence(s, id, false, true).catch(() => {});
+      }
+    };
+    window.addEventListener("pagehide", markOfflineBestEffort);
+    window.addEventListener("beforeunload", markOfflineBestEffort);
+    document.addEventListener("visibilitychange", () => {
+      const s = _webPresenceState.activeSession;
+      const id = _webPresenceState.activeTeacherId;
+      if (!s || id <= 0) return;
+      if (document.visibilityState === "visible") {
+        pushWebTeacherPresence(s, id, true, false).catch(() => {});
+      }
+    });
+  }
+}
+
+export async function stopWebTeacherPresence(session = null) {
+  const targetSession = session || _webPresenceState.activeSession;
+  const targetId = Number(session?.teacherId || _webPresenceState.activeTeacherId || 0);
+  if (_webPresenceState.timerId) {
+    clearInterval(_webPresenceState.timerId);
+    _webPresenceState.timerId = null;
+  }
+  _webPresenceState.activeTeacherId = 0;
+  _webPresenceState.lastOwnWriteMs = 0;
+  if (targetSession && targetId > 0) {
+    await pushWebTeacherPresence(targetSession, targetId, false, true).catch(() => {});
+  }
+}
+
 export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   const navItems = buildNavigationItems(session.role);
   const bottomItems = navItems.slice(0, 5);
@@ -4436,6 +4598,9 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         </a>
       </nav>
       <div class="drawer-footer">
+        <div id="drawerWebVersionLabel" style="text-align:center;font-size:11.5px;font-weight:800;color:var(--text-muted);margin-bottom:8px;padding:4px 8px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);letter-spacing:0.2px;">
+          Version ${escapeHtml(WEB_PORTAL_VERSION)}
+        </div>
         <button type="button" class="btn btn-outline btn-block btn-sm" id="switchUserBtn" style="margin-bottom:6px;">
           🔄 यूज़र बदलें (Step 2)
         </button>
@@ -4509,6 +4674,9 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   }
   if (session.role === "TEACHER") {
     startTeacherLiveNotificationWatcher(session);
+  }
+  if (Number(session.teacherId || 0) > 0) {
+    startWebTeacherPresence(session);
   }
   checkWebSubscriptionStatus(session).then((subStatus) => {
     if (subStatus && subStatus.expired) {
