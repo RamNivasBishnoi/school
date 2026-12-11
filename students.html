@@ -181,6 +181,8 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      fetchStudentPhotosMap,
+      resolveEntityPhotoSrc,
       allocateNextEntityId,
       saveSchoolEntityItem,
       resolveTeacherScope,
@@ -193,7 +195,7 @@
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "विद्यार्थी फोटो कैमरा अपलोड, TC/CC/Bonafide PDF, और Bulk Excel Import केवल Android App में उपलब्ध हैं।"
+        "TC/CC/Bonafide PDF और Bulk Excel Import Android App में उपलब्ध हैं। विद्यार्थी प्रोफ़ाइल जोड़ना/एडिट करना व फोटो अपलोड अब वेब पोर्टल पर भी उपलब्ध है।"
       ]);
 
       let studentsList = [];
@@ -201,6 +203,7 @@
       let visibleClassesList = [];
       let editableClassesList = [];
       let classMap = new Map();
+      let studentPhotosMap = new Map();
       let teacherScope = {
         isTeacher: session.role === "TEACHER",
         classTeacherClassIds: new Set(),
@@ -231,7 +234,7 @@
         const target = activeProfileStudent;
         if (!target || !canEditOrAddStudents()) return;
         closeProfileModal();
-        openStudentModal(target);
+        window.location.href = `./studentEdit.html?id=${encodeURIComponent(target.id)}`;
       });
 
       const populateClassDropdowns = () => {
@@ -294,7 +297,22 @@
             <div style="font-size:11px;color:var(--text-muted);font-weight:700;">${escapeHtml(lbl)}</div>
             <div style="font-size:13.5px;color:var(--text);font-weight:600;margin-top:2px;">${escapeHtml(val || "-")}</div>
           </div>`;
+        const stuPhotoSrc = resolveEntityPhotoSrc(student, studentPhotosMap);
+        const stuInit = String(student.fullName || "S").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
+        const stuPhotoHtml = stuPhotoSrc
+          ? `<img src="${escapeHtml(stuPhotoSrc)}" alt="${escapeHtml(student.fullName || "")}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(stuInit)}';" />`
+          : escapeHtml(stuInit);
         document.getElementById("studentProfileBody").innerHTML = `
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:10px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;">
+            <div style="width:68px;height:68px;border-radius:14px;overflow:hidden;border:2px solid #93c5fd;background:#ffffff;color:#1e3a8a;font-weight:800;font-size:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              ${stuPhotoHtml}
+            </div>
+            <div style="min-width:0;">
+              <div style="font-size:16px;font-weight:800;color:#0f172a;">${escapeHtml(student.fullName || "-")}</div>
+              <div style="font-size:12.5px;color:#334155;font-weight:600;margin-top:2px;">कक्षा: ${escapeHtml(clsName)} • SR: ${escapeHtml(student.admissionNo || "-")} • रोल: ${escapeHtml(student.rollNo || "-")}</div>
+              <div style="font-size:12px;color:#475569;margin-top:2px;">पिता: ${escapeHtml(student.fatherName || "-")}</div>
+            </div>
+          </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
             ${row("कक्षा", clsName)}
             ${row("SR / प्रवेश सं.", student.admissionNo || "-")}
@@ -369,7 +387,16 @@
         modal.classList.add("open");
       };
 
-      addStudentBtn.addEventListener("click", () => openStudentModal(null));
+      addStudentBtn.addEventListener("click", () => {
+        if (!canEditOrAddStudents()) {
+          showToast("विद्यार्थी विवरण जोड़ने या एडिट करने की अनुमति केवल स्कूल कार्यालय (Standard User) को है।");
+          return;
+        }
+        const curFilter = document.getElementById("classFilter").value;
+        window.location.href = curFilter
+          ? `./studentEdit.html?mode=add&classId=${encodeURIComponent(curFilter)}`
+          : "./studentEdit.html?mode=add";
+      });
 
       const renderTable = () => {
         const q = document.getElementById("searchInput").value.trim().toLowerCase();
@@ -421,13 +448,25 @@
               <tbody>
                 ${filtered.map((s) => {
                   const canViewProfile = teacherScope.canViewOrEditStudentProfile(s.classId);
+                  const photoSrc = resolveEntityPhotoSrc(s, studentPhotosMap);
+                  const initials = String(s.fullName || "S").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
+                  const avatarHtml = photoSrc
+                    ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(s.fullName || "")}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
+                    : escapeHtml(initials);
                   return `
                   <tr class="${canViewProfile ? "clickable-stu-row" : ""}" data-id="${s.id}" title="${canViewProfile ? "प्रोफाइल देखने के लिए क्लिक करें" : "प्रोफाइल केवल कक्षाध्यापक देख सकते हैं"}">
                     <td><strong>${escapeHtml(s.admissionNo || "-")}</strong>${s.rollNo ? `<br><small style="color:var(--text-muted);">Roll: ${escapeHtml(s.rollNo)}</small>` : ""}</td>
                     <td>
-                      <strong>${escapeHtml(s.fullName || "-")}</strong>
-                      ${s.isRte ? ` <span class="badge badge-warn">RTE</span>` : ""}
-                      <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(s.gender || "")}${canViewProfile && s.category ? ` • ${escapeHtml(s.category)}` : ""}${canViewProfile && s.dob ? ` • DOB: ${escapeHtml(s.dob)}` : ""}</div>
+                      <div style="display:flex;align-items:center;gap:9px;">
+                        <div style="width:40px;height:40px;border-radius:10px;overflow:hidden;border:1.5px solid #cbd5e1;background:#eff6ff;color:#1e3a8a;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                          ${avatarHtml}
+                        </div>
+                        <div style="min-width:0;">
+                          <strong>${escapeHtml(s.fullName || "-")}</strong>
+                          ${s.isRte ? ` <span class="badge badge-warn">RTE</span>` : ""}
+                          <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(s.gender || "")}${canViewProfile && s.category ? ` • ${escapeHtml(s.category)}` : ""}${canViewProfile && s.dob ? ` • DOB: ${escapeHtml(s.dob)}` : ""}</div>
+                        </div>
+                      </div>
                     </td>
                     <td><span class="badge badge-primary">${escapeHtml(classMap.get(Number(s.classId)) || `Class ${s.classId}`)}</span></td>
                     <td>${escapeHtml(s.fatherName || "-")}</td>
@@ -457,8 +496,7 @@
           btn.addEventListener("click", (e) => {
             e.stopPropagation();
             const id = Number(btn.getAttribute("data-id"));
-            const target = studentsList.find((x) => Number(x.id) === id);
-            if (target) openStudentModal(target);
+            if (id > 0) window.location.href = `./studentEdit.html?id=${encodeURIComponent(id)}`;
           });
         });
       };
@@ -583,15 +621,17 @@
 
       const loadStudents = async (force = false) => {
         try {
-          const [students, classes, teachers, periods, assignments] = await Promise.all([
+          const [students, classes, teachers, periods, assignments, stuPhotos] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
-            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([])
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
+            fetchStudentPhotosMap(session, force).catch(() => new Map())
           ]);
           studentsList = students;
           classesList = classes;
+          studentPhotosMap = stuPhotos instanceof Map ? stuPhotos : new Map();
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           populateClassDropdowns();
           renderTable();
