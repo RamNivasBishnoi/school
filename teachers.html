@@ -161,6 +161,8 @@
       initAppShell,
       fetchSchoolEntity,
       fetchTeacherPresenceMap,
+      fetchTeacherPhotosMap,
+      resolveEntityPhotoSrc,
       isWebTeacherOnline,
       formatWebTeacherLastSeen,
       allocateNextEntityId,
@@ -174,13 +176,14 @@
     const session = await requireWebAuth(["STANDARD_USER"]);
     if (session) {
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "अध्यापक लॉगिन पासवर्ड (Users_Credentials) बनाना, फोटो अपलोड व वेतन स्लिप PDF जनरेशन केवल Android App में उपलब्ध है।"
+        "अध्यापक लॉगिन पासवर्ड (Users_Credentials) नया बनाना व वेतन स्लिप PDF जनरेशन Android App में उपलब्ध है। पूर्ण अध्यापक प्रोफ़ाइल एडिट, फोटो अपलोड व 10वीं/12वीं बोर्ड वेरिफिकेशन अब वेब पोर्टल पर उपलब्ध हैं।"
       ]);
 
       let teachersList = [];
       let classesList = [];
       let classMap = new Map();
       let presenceMap = new Map();
+      let teacherPhotosMap = new Map();
       let presencePollTimer = null;
       let presenceTickTimer = null;
 
@@ -241,7 +244,9 @@
         modal.classList.add("open");
       };
 
-      document.getElementById("addTeacherBtn").addEventListener("click", () => openTeacherModal(null));
+      document.getElementById("addTeacherBtn").addEventListener("click", () => {
+        window.location.href = "./teacherEdit.html?mode=add";
+      });
 
       const renderTable = () => {
         const q = document.getElementById("searchInput").value.trim().toLowerCase();
@@ -289,7 +294,7 @@
                   const lastSeenText = (!online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
                     ? formatWebTeacherLastSeen(pInfo.lastSeenMs, nowMs)
                     : "";
-                  const photo = String(t.photoUri || "").trim();
+                  const photo = resolveEntityPhotoSrc(t, teacherPhotosMap);
                   const initials = String(t.fullName || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
                   const avatarImgHtml = photo
                     ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(t.fullName || "")}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
@@ -334,8 +339,7 @@
         mount.querySelectorAll(".edit-tch-btn").forEach((btn) => {
           btn.addEventListener("click", () => {
             const id = Number(btn.getAttribute("data-id"));
-            const target = teachersList.find((x) => Number(x.id) === id);
-            if (target) openTeacherModal(target);
+            if (id > 0) window.location.href = `./teacherEdit.html?id=${encodeURIComponent(id)}`;
           });
         });
       };
@@ -433,14 +437,16 @@
 
       const loadTeachers = async (force = false) => {
         try {
-          const [teachers, classes, pMap] = await Promise.all([
+          const [teachers, classes, pMap, photosMap] = await Promise.all([
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
-            fetchTeacherPresenceMap(session).catch(() => new Map())
+            fetchTeacherPresenceMap(session).catch(() => new Map()),
+            fetchTeacherPhotosMap(session, force).catch(() => new Map())
           ]);
           teachersList = teachers;
           classesList = classes;
           presenceMap = pMap;
+          teacherPhotosMap = photosMap instanceof Map ? photosMap : new Map();
           populateClassDropdown();
           renderTable();
           if (presencePollTimer) clearInterval(presencePollTimer);
