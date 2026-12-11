@@ -143,7 +143,8 @@
       <div class="card-title">
         <span id="teacherHeader">👩‍🏫 अध्यापक पोर्टल</span>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <button type="button" class="btn btn-soft btn-sm" id="editOwnProfileBtn" style="display:none;">✏️ मेरी प्रोफाइल एडिट करें</button>
+          <a href="./teacherEdit.html?self=1" class="btn btn-primary btn-sm" id="editOwnProfileBtn" style="display:none;">✏️ मेरी प्रोफाइल एडिट करें</a>
+          <a href="./userProfile.html" class="btn btn-soft btn-sm">🔐 पासवर्ड व खाता</a>
           <span class="badge badge-primary">TEACHER</span>
         </div>
       </div>
@@ -441,6 +442,9 @@
       getEffectiveBusRouteEveningDepartureMinutes,
       formatMinutesTo12Hour,
       resolveActiveTimingSlots,
+      resolvePeriodTimingsFromSchoolTiming,
+      fetchTeacherPhotosMap,
+      resolveEntityPhotoSrc,
       parseTimeToMinutesOfDay,
       renderAppOnlyNoticeBox,
       logWebActivity,
@@ -591,7 +595,10 @@
         ownModal.classList.add("open");
       };
 
-      editOwnBtn.addEventListener("click", openOwnProfileModal);
+      // Navigate directly to dedicated teacherEdit.html page for smooth scrolling & 10th/12th Board Verification
+      if (editOwnBtn && editOwnBtn.tagName === "BUTTON") {
+        editOwnBtn.addEventListener("click", () => { window.location.href = "./teacherEdit.html?self=1"; });
+      }
 
       ownForm.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -675,6 +682,7 @@
       let fellowResumeTimer = null;
       let latestFellowTeachersData = [];
       let latestPresenceMap = new Map();
+      let teacherPhotosMap = new Map();
 
       const stopFellowCarousel = () => {
         if (fellowCarouselRaf) {
@@ -702,7 +710,7 @@
 
         const buildCardHtml = (f) => {
           const isOnline = isWebTeacherOnline(presenceMap.get(Number(f.id)), nowMs);
-          const photo = String(f.photoUri || "").trim();
+          const photo = resolveEntityPhotoSrc(f, teacherPhotosMap);
           const initials = String(f.fullName || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
           const imgHtml = photo
             ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(f.fullName)}" loading="lazy" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
@@ -849,7 +857,7 @@
           const [
             teachers, classes, subjects, periods,
             holidays, teacherAssignments, sessionsList, schoolTimingNode,
-            quickSelfAttRec, initialPresenceMap
+            quickSelfAttRec, initialPresenceMap, loadedTeacherPhotosMap
           ] = await Promise.all([
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
@@ -860,11 +868,15 @@
             fetchSchoolEntity(session, "sessions", force).catch(() => []),
             fetchSchoolEntity(session, "School_Timing", force).catch(() => null),
             quickSelfAttPath ? rtdbGet(session.dataUrl, quickSelfAttPath, session.webApiKey).catch(() => null) : Promise.resolve(null),
-            fetchTeacherPresenceMap(session).catch(() => new Map())
+            fetchTeacherPresenceMap(session).catch(() => new Map()),
+            fetchTeacherPhotosMap(session, force).catch(() => new Map())
           ]);
           if (myLoadSeq !== portalLoadSeq) return;
           allClassesCache = classes;
           latestPresenceMap = initialPresenceMap;
+          teacherPhotosMap = loadedTeacherPhotosMap instanceof Map ? loadedTeacherPhotosMap : new Map();
+          const periodTimingResolved = resolvePeriodTimingsFromSchoolTiming(schoolTimingNode);
+          const dbPeriodTimingMap = periodTimingResolved.periodMap;
 
           const activeSessId = Number(session.activeSessionId || 0);
           const belongsToActiveSession = (rec) => {
@@ -940,12 +952,24 @@
 
           if (myTeacher) {
             document.getElementById("teacherHeader").textContent = `👩‍🏫 ${myTeacher.fullName || myTeacher.name || session.displayName}`;
+            const myPhotoSrc = resolveEntityPhotoSrc(myTeacher, teacherPhotosMap);
+            const myInit = String(myTeacher.fullName || myTeacher.name || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
+            const myAvatarHtml = myPhotoSrc
+              ? `<img src="${escapeHtml(myPhotoSrc)}" alt="${escapeHtml(myTeacher.fullName || "")}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(myInit)}';" />`
+              : escapeHtml(myInit);
             document.getElementById("teacherProfileBox").innerHTML = `
-              <div><strong>कर्मचारी कोड:</strong> ${escapeHtml(myTeacher.employeeCode || "-")} &nbsp;|&nbsp;
-              <strong>विषय:</strong> ${escapeHtml(myTeacher.teachingSubjects || "-")}</div>
-              <div style="margin-top:6px;"><strong>मोबाइल:</strong> ${escapeHtml(myTeacher.mobileNumber || myTeacher.phone || "-")} &nbsp;|&nbsp;
-              <strong>मूल वेतन:</strong> ${makeMaskedSalaryHtml(myTeacher.baseSalary || 0, true)}</div>
-              ${myTeacher.address ? `<div style="margin-top:4px;"><strong>पता:</strong> ${escapeHtml(myTeacher.address)}</div>` : ""}
+              <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;">
+                <div style="width:64px;height:64px;border-radius:14px;overflow:hidden;border:2px solid #93c5fd;background:linear-gradient(135deg,#dbeafe,#eff6ff);color:#1e3a8a;font-weight:800;font-size:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  ${myAvatarHtml}
+                </div>
+                <div style="flex:1 1 200px;min-width:0;">
+                  <div><strong>कर्मचारी कोड:</strong> ${escapeHtml(myTeacher.employeeCode || "-")} &nbsp;|&nbsp;
+                  <strong>विषय:</strong> ${escapeHtml(myTeacher.teachingSubjects || "-")}</div>
+                  <div style="margin-top:6px;"><strong>मोबाइल:</strong> ${escapeHtml(myTeacher.mobileNumber || myTeacher.phone || "-")} &nbsp;|&nbsp;
+                  <strong>मूल वेतन:</strong> ${makeMaskedSalaryHtml(myTeacher.baseSalary || 0, true)}</div>
+                  ${myTeacher.address ? `<div style="margin-top:4px;"><strong>पता:</strong> ${escapeHtml(myTeacher.address)}</div>` : ""}
+                </div>
+              </div>
             `;
             bindSalaryMaskToggles(document.getElementById("teacherProfileBox"));
           } else {
@@ -1161,15 +1185,22 @@
                   <table>
                     <thead><tr><th>कालांश</th><th>समय</th><th>कक्षा</th><th>विषय</th><th>भूमिका</th></tr></thead>
                     <tbody>
-                      ${todayMyPeriodsCore.map((p) => `
+                      ${todayMyPeriodsCore.map((p) => {
+                        const pNo = Number(p.periodNumber || 0);
+                        const dbSlot = dbPeriodTimingMap.get(pNo);
+                        const stT = String(dbSlot?.startTime || p.startTime || "").trim();
+                        const enT = String(dbSlot?.endTime || p.endTime || "").trim();
+                        const timeStr = stT ? (enT ? `${stT} - ${enT}` : stT) : "-";
+                        return `
                         <tr>
-                          <td><strong>P-${escapeHtml(p.periodNumber)}</strong></td>
-                          <td>${escapeHtml(p.startTime || "")}${p.endTime ? ` - ${escapeHtml(p.endTime)}` : ""}</td>
+                          <td><strong>P-${escapeHtml(pNo || "-")}</strong></td>
+                          <td style="white-space:nowrap;">${escapeHtml(timeStr)}</td>
                           <td>${escapeHtml(classMap.get(Number(p.classId)) || p.classId)}</td>
                           <td>${escapeHtml(subjectMap.get(Number(p.subjectId)) || p.subjectName || "-")}</td>
                           <td><span class="badge badge-primary">${Number(p.teacherId) === myTeacherId ? escapeHtml(p.primaryTeacherRole || "मुख्य") : escapeHtml(p.secondTeacherRole || "सहायक")}</span></td>
                         </tr>
-                      `).join("")}
+                      `;
+                      }).join("")}
                     </tbody>
                   </table>
                 </div>
