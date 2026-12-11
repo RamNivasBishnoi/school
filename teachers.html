@@ -160,6 +160,9 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      fetchTeacherPresenceMap,
+      isWebTeacherOnline,
+      formatWebTeacherLastSeen,
       allocateNextEntityId,
       saveSchoolEntityItem,
       renderAppOnlyNoticeBox,
@@ -177,6 +180,9 @@
       let teachersList = [];
       let classesList = [];
       let classMap = new Map();
+      let presenceMap = new Map();
+      let presencePollTimer = null;
+      let presenceTickTimer = null;
 
       const modal = document.getElementById("teacherModal");
       const form = document.getElementById("teacherForm");
@@ -259,6 +265,7 @@
           return;
         }
 
+        const nowMs = Date.now();
         mount.innerHTML = `
           <div class="table-wrap">
             <table>
@@ -277,12 +284,36 @@
                 ${filtered.map((t) => {
                   const active = t.isActive !== false && String(t.status || "ACTIVE").toUpperCase() === "ACTIVE";
                   const ctName = Number(t.classTeacherOfClassId) > 0 ? classMap.get(Number(t.classTeacherOfClassId)) : "";
+                  const pInfo = presenceMap.get(Number(t.id)) || null;
+                  const online = isWebTeacherOnline(pInfo, nowMs);
+                  const lastSeenText = (!online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
+                    ? formatWebTeacherLastSeen(pInfo.lastSeenMs, nowMs)
+                    : "";
+                  const photo = String(t.photoUri || "").trim();
+                  const initials = String(t.fullName || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
+                  const avatarImgHtml = photo
+                    ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(t.fullName || "")}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
+                    : escapeHtml(initials);
                   return `
                     <tr>
                       <td><strong>${escapeHtml(t.employeeCode || `#${t.id}`)}</strong></td>
                       <td>
-                        <strong>${escapeHtml(t.fullName || "-")}</strong>
-                        <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(t.qualGraduation || "")}${t.qualOther ? ` • ${escapeHtml(t.qualOther)}` : ""}</div>
+                        <div style="display:flex;align-items:flex-start;gap:10px;">
+                          <div style="display:flex;flex-direction:column;align-items:center;flex-shrink:0;width:48px;">
+                            <div style="position:relative;width:44px;height:44px;">
+                              <div style="width:44px;height:44px;border-radius:11px;overflow:hidden;border:1.5px solid ${online ? "#22c55e" : "#cbd5e1"};background:#eff6ff;color:#1e3a8a;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;">
+                                ${avatarImgHtml}
+                              </div>
+                              ${online ? `<span title="ऑनलाइन" style="position:absolute;top:-3px;right:-3px;width:13px;height:13px;border-radius:50%;background:#22c55e;border:2px solid #ffffff;box-shadow:0 1px 3px rgba(22,163,74,0.45);"></span>` : ""}
+                            </div>
+                            ${lastSeenText ? `<div style="font-size:9.5px;color:#64748b;font-weight:700;margin-top:3px;line-height:1.15;text-align:center;white-space:nowrap;">${escapeHtml(lastSeenText)}</div>` : ""}
+                          </div>
+                          <div style="min-width:0;">
+                            <strong>${escapeHtml(t.fullName || "-")}</strong>
+                            ${online ? `<span style="display:inline-block;margin-left:5px;font-size:10px;font-weight:800;color:#15803d;">● Online</span>` : ""}
+                            <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(t.qualGraduation || "")}${t.qualOther ? ` • ${escapeHtml(t.qualOther)}` : ""}</div>
+                          </div>
+                        </div>
                       </td>
                       <td>
                         <div>${escapeHtml(t.teachingSubjects || "-")}</div>
@@ -402,14 +433,31 @@
 
       const loadTeachers = async (force = false) => {
         try {
-          const [teachers, classes] = await Promise.all([
+          const [teachers, classes, pMap] = await Promise.all([
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
-            fetchSchoolEntity(session, "classes", force).catch(() => [])
+            fetchSchoolEntity(session, "classes", force).catch(() => []),
+            fetchTeacherPresenceMap(session).catch(() => new Map())
           ]);
           teachersList = teachers;
           classesList = classes;
+          presenceMap = pMap;
           populateClassDropdown();
           renderTable();
+          if (presencePollTimer) clearInterval(presencePollTimer);
+          if (presenceTickTimer) clearInterval(presenceTickTimer);
+          presencePollTimer = setInterval(async () => {
+            if (document.visibilityState === "hidden") return;
+            const fresh = await fetchTeacherPresenceMap(session).catch(() => null);
+            if (fresh) {
+              presenceMap = fresh;
+              renderTable();
+            }
+          }, 25000);
+          presenceTickTimer = setInterval(() => {
+            if (document.visibilityState !== "hidden" && teachersList.length > 0) {
+              renderTable();
+            }
+          }, 30000);
         } catch (err) {
           document.getElementById("teachersTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
