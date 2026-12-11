@@ -9,6 +9,133 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
   <title>अध्यापक पोर्टल — VidyaTrack Web</title>
+  <style>
+    .fellow-teachers-wrap {
+      position: relative;
+      margin: 18px 0 14px 0;
+      padding: 18px 12px 14px 12px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 16px;
+      background: var(--surface, #ffffff);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .fellow-teachers-notch {
+      position: absolute;
+      top: -12px;
+      left: 16px;
+      background: var(--surface, #ffffff);
+      padding: 1px 10px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--primary-dark, #123666);
+      letter-spacing: 0.2px;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .fellow-track {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      scroll-behavior: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding: 4px 2px 6px 2px;
+      user-select: none;
+      cursor: grab;
+    }
+    .fellow-track:active { cursor: grabbing; }
+    .fellow-track::-webkit-scrollbar { display: none; }
+    .fellow-card {
+      flex: 0 0 116px;
+      width: 116px;
+      background: var(--surface-alt, #f8fafc);
+      border: 1px solid var(--border, #e2e8f0);
+      border-radius: 13px;
+      padding: 8px 7px 9px 7px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 4px;
+    }
+    .fellow-photo-box {
+      position: relative;
+      width: 72px;
+      height: 72px;
+      border-radius: 12px;
+      background: #e2e8f0;
+      overflow: visible;
+      flex-shrink: 0;
+    }
+    .fellow-photo-inner {
+      width: 72px;
+      height: 72px;
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #dbeafe, #eff6ff);
+      color: #1e3a8a;
+      font-weight: 800;
+      font-size: 22px;
+      border: 1.5px solid #cbd5e1;
+    }
+    .fellow-photo-inner img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .fellow-online-dot {
+      position: absolute;
+      top: -3px;
+      right: -3px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #22c55e;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(22, 163, 74, 0.45);
+    }
+    .fellow-name {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--text, #0f172a);
+      line-height: 1.25;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+    .fellow-sub {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-muted, #475569);
+      line-height: 1.2;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .fellow-cls {
+      font-size: 10px;
+      font-weight: 700;
+      color: #1d4ed8;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 1px 6px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  </style>
 </head>
 <body>
   <main class="page-container">
@@ -31,10 +158,16 @@
       <div id="selfPortalTimeWindowBanner" class="alert-box alert-info" style="font-size:12.5px;margin-bottom:10px;">
         समय जांच हो रही है...
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-        <button type="button" class="btn btn-accent btn-sm" id="selfPortalMarkPresentBtn" style="min-height:44px;">✓ आज की Present दर्ज करें</button>
-        <button type="button" class="btn btn-outline btn-sm" id="selfPortalMarkHalfBtn" style="min-height:44px;">🌗 Half-Day दर्ज करें</button>
-        <a href="./attendance.html" class="btn btn-soft btn-sm" style="min-height:44px;">📅 पूरा हाजिरी पेज खोलें</a>
+      <div id="selfPortalActionRow" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <button type="button" class="btn btn-accent btn-sm" id="selfPortalMarkPresentBtn" style="min-height:44px;">✓ P (दोनों मीटिंग)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="selfPortalMarkClBtn" style="min-height:44px;border-color:#ea580c;color:#c2410c;">🟠 CL (पूर्ण अवकाश)</button>
+        <button type="button" class="btn btn-outline btn-sm" id="selfPortalMarkHalfBtn" style="min-height:44px;border-color:#1d4ed8;color:#1d4ed8;">🌗 आधा दिन (M1/M2)</button>
+        <a href="./attendance.html?tab=teacher" class="btn btn-soft btn-sm" style="min-height:44px;">📅 पूरा हाजिरी पेज खोलें</a>
+      </div>
+      <div id="selfPortalHalfDayPicker" style="display:none;margin-top:8px;padding:8px 10px;border-radius:10px;background:#eff6ff;border:1px solid #93c5fd;flex-wrap:wrap;gap:8px;align-items:center;">
+        <span style="font-size:12px;font-weight:800;color:#1e3a8a;">आधा दिन अवकाश चुनें:</span>
+        <button type="button" class="btn btn-sm" id="selfPortalHalfM1Btn" style="min-height:40px;background:#1d4ed8;color:#ffffff;font-weight:700;">M1: CL • M2: P</button>
+        <button type="button" class="btn btn-sm" id="selfPortalHalfM2Btn" style="min-height:40px;background:#0f766e;color:#ffffff;font-weight:700;">M1: P • M2: CL</button>
       </div>
     </section>
 
@@ -54,6 +187,14 @@
         <div class="kpi-value" id="kpiSalaryPaid">*****</div>
         <div class="kpi-sub" id="kpiSalaryCount">भुगतान रिकॉर्ड (देखने हेतु क्लिक करें)</div>
       </div>
+    </section>
+
+    <section class="fellow-teachers-wrap" id="fellowTeachersSection" style="display:none;" aria-label="साथी अध्यापक">
+      <div class="fellow-teachers-notch">
+        <span>👥 साथी अध्यापक</span>
+        <span id="fellowTeachersCountBadge" style="font-size:11px;font-weight:700;color:#1d4ed8;"></span>
+      </div>
+      <div class="fellow-track" id="fellowTeachersTrack"></div>
     </section>
 
     <section class="card" id="teacherAlertsCard">
@@ -281,7 +422,10 @@
       initAppShell,
       fetchSchoolEntity,
       saveSchoolEntityItem,
+      rtdbGet,
       resolveTeacherScope,
+      fetchTeacherPresenceMap,
+      isWebTeacherOnline,
       fetchTeacherLiveNotifications,
       filterActiveNotificationsForTeacher,
       markTeacherNotificationSeen,
@@ -524,37 +668,203 @@
         }
       });
 
+      let portalLoadSeq = 0;
+      let fellowCarouselRaf = 0;
+      let fellowPresencePollTimer = null;
+      let fellowCarouselPaused = false;
+      let fellowResumeTimer = null;
+      let latestFellowTeachersData = [];
+      let latestPresenceMap = new Map();
+
+      const stopFellowCarousel = () => {
+        if (fellowCarouselRaf) {
+          cancelAnimationFrame(fellowCarouselRaf);
+          fellowCarouselRaf = 0;
+        }
+      };
+
+      const renderFellowTeachersStrip = (fellows, presenceMap) => {
+        const sec = document.getElementById("fellowTeachersSection");
+        const track = document.getElementById("fellowTeachersTrack");
+        const cntBadge = document.getElementById("fellowTeachersCountBadge");
+        if (!sec || !track) return;
+        if (!Array.isArray(fellows) || fellows.length === 0) {
+          stopFellowCarousel();
+          sec.style.display = "none";
+          return;
+        }
+        sec.style.display = "";
+        const nowMs = Date.now();
+        const onlineCount = fellows.filter((f) => isWebTeacherOnline(presenceMap.get(Number(f.id)), nowMs)).length;
+        if (cntBadge) {
+          cntBadge.textContent = onlineCount > 0 ? `(${fellows.length} • ${onlineCount} ऑनलाइन)` : `(${fellows.length})`;
+        }
+
+        const buildCardHtml = (f) => {
+          const isOnline = isWebTeacherOnline(presenceMap.get(Number(f.id)), nowMs);
+          const photo = String(f.photoUri || "").trim();
+          const initials = String(f.fullName || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
+          const imgHtml = photo
+            ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(f.fullName)}" loading="lazy" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
+            : escapeHtml(initials);
+          return `
+            <div class="fellow-card" title="${escapeHtml(f.fullName)}${f.subjectLabel ? ` • ${escapeHtml(f.subjectLabel)}` : ""}${f.classTeacherLabel ? ` • कक्षाध्यापक: ${escapeHtml(f.classTeacherLabel)}` : ""}">
+              <div class="fellow-photo-box">
+                <div class="fellow-photo-inner">${imgHtml}</div>
+                ${isOnline ? `<span class="fellow-online-dot" title="ऑनलाइन"></span>` : ""}
+              </div>
+              <div class="fellow-name">${escapeHtml(f.fullName)}</div>
+              <div class="fellow-sub">${escapeHtml(f.subjectLabel || "अध्यापक")}</div>
+              ${f.classTeacherLabel ? `<div class="fellow-cls">${escapeHtml(f.classTeacherLabel)}</div>` : ""}
+            </div>
+          `;
+        };
+
+        const shouldLoop = fellows.length >= 3;
+        const prevScroll = track.scrollLeft;
+        track.innerHTML = (shouldLoop ? [...fellows, ...fellows] : fellows).map(buildCardHtml).join("");
+        if (prevScroll > 0) track.scrollLeft = prevScroll;
+
+        if (!track.dataset.carouselBound) {
+          track.dataset.carouselBound = "1";
+          const pauseTemporarily = () => {
+            fellowCarouselPaused = true;
+            if (fellowResumeTimer) clearTimeout(fellowResumeTimer);
+          };
+          const scheduleResume = () => {
+            if (fellowResumeTimer) clearTimeout(fellowResumeTimer);
+            fellowResumeTimer = setTimeout(() => { fellowCarouselPaused = false; }, 1600);
+          };
+          track.addEventListener("mouseenter", pauseTemporarily);
+          track.addEventListener("mouseleave", scheduleResume);
+          track.addEventListener("touchstart", pauseTemporarily, { passive: true });
+          track.addEventListener("touchend", scheduleResume, { passive: true });
+          track.addEventListener("pointerdown", pauseTemporarily);
+          track.addEventListener("pointerup", scheduleResume);
+        }
+
+        stopFellowCarousel();
+        if (shouldLoop) {
+          let lastTs = 0;
+          const step = (ts) => {
+            if (!lastTs) lastTs = ts;
+            const dt = Math.min(48, ts - lastTs);
+            lastTs = ts;
+            if (!fellowCarouselPaused && track.scrollWidth > track.clientWidth + 8) {
+              const half = track.scrollWidth / 2;
+              track.scrollLeft += (dt * 0.032);
+              if (track.scrollLeft >= half) {
+                track.scrollLeft -= half;
+              }
+            }
+            fellowCarouselRaf = requestAnimationFrame(step);
+          };
+          fellowCarouselRaf = requestAnimationFrame(step);
+        }
+      };
+
+      const computeFellowTeachersList = (myTeacherId, teachers, classes, periods, teacherAssignments, classMap) => {
+        if (!myTeacherId || !Array.isArray(teachers) || teachers.length <= 1) return [];
+        const activeClassIdsByTeacher = new Map();
+        const addClassForTeacher = (tid, cid) => {
+          const t = Number(tid || 0);
+          const c = Number(cid || 0);
+          if (t <= 0 || c <= 0) return;
+          if (!activeClassIdsByTeacher.has(t)) activeClassIdsByTeacher.set(t, new Set());
+          activeClassIdsByTeacher.get(t).add(c);
+        };
+        const classTeacherNameByTeacher = new Map();
+        (classes || []).forEach((c) => {
+          const cid = Number(c.id || 0);
+          const cname = classMap.get(cid) || c.className || "";
+          if (Number(c.classTeacherId || 0) > 0) {
+            addClassForTeacher(c.classTeacherId, cid);
+            if (!classTeacherNameByTeacher.has(Number(c.classTeacherId))) {
+              classTeacherNameByTeacher.set(Number(c.classTeacherId), cname);
+            }
+          }
+          if (Number(c.secondTeacherId || 0) > 0) {
+            addClassForTeacher(c.secondTeacherId, cid);
+          }
+        });
+        (teacherAssignments || []).forEach((a) => {
+          addClassForTeacher(a.teacherId, a.classId);
+        });
+        (periods || []).forEach((p) => {
+          addClassForTeacher(p.teacherId, p.classId);
+          addClassForTeacher(p.secondTeacherId, p.classId);
+        });
+        (teachers || []).forEach((t) => {
+          const tid = Number(t.id || 0);
+          if (Number(t.classTeacherOfClassId || 0) > 0) {
+            addClassForTeacher(tid, t.classTeacherOfClassId);
+            if (!classTeacherNameByTeacher.has(tid)) {
+              classTeacherNameByTeacher.set(tid, classMap.get(Number(t.classTeacherOfClassId)) || "");
+            }
+          }
+          const rawTeaching = String(t.teachingClassIds || "").trim();
+          if (rawTeaching) {
+            rawTeaching.split(",").forEach((tok) => {
+              const cid = Number(tok.trim());
+              if (cid > 0) addClassForTeacher(tid, cid);
+            });
+          }
+        });
+
+        const myClasses = activeClassIdsByTeacher.get(myTeacherId) || new Set();
+        if (myClasses.size === 0) return [];
+        return teachers
+          .filter((t) => {
+            const tid = Number(t.id || 0);
+            if (tid <= 0 || tid === myTeacherId) return false;
+            if (t.isActive === false) return false;
+            const rel = String(t.relievingDate || "").trim();
+            if (rel && toIsoDate(rel) && toIsoDate(rel) <= getLocalIsoDate()) return false;
+            const tClasses = activeClassIdsByTeacher.get(tid);
+            if (!tClasses || tClasses.size === 0) return false;
+            for (const cid of tClasses) {
+              if (myClasses.has(cid)) return true;
+            }
+            return false;
+          })
+          .map((t) => ({
+            id: Number(t.id),
+            fullName: String(t.fullName || t.name || `Teacher #${t.id}`).trim(),
+            photoUri: t.photoUri || "",
+            subjectLabel: String(t.teachingSubjects || "").trim(),
+            classTeacherLabel: classTeacherNameByTeacher.get(Number(t.id)) || ""
+          }))
+          .sort((a, b) => a.fullName.localeCompare(b.fullName));
+      };
+
       const loadPortal = async (force = false) => {
+        const myLoadSeq = ++portalLoadSeq;
         try {
+          const todayIso = getLocalIsoDate();
+          const quickSelfAttPath = (session.role === "TEACHER" && Number(session.teacherId || 0) > 0)
+            ? `${session.nodeName}/${session.sessionKey}/attendance/teacher_attendance/TEACHER_${Number(session.teacherId)}_${todayIso}`
+            : "";
+
+          // ==================== STAGE 1: FAST CORE FETCH (Instant First Paint) ====================
           const [
-            teachers, classes, subjects, periods, salaries,
-            students, attendance, holidays, homework,
-            rawExams, rawExamDefs, rawExamTimeTables, rawMarks,
-            teacherAssignments, sessionsList, liveNotifs, schoolTimingNode,
-            busRoutes, feeStructures, feePayments
+            teachers, classes, subjects, periods,
+            holidays, teacherAssignments, sessionsList, schoolTimingNode,
+            quickSelfAttRec, initialPresenceMap
           ] = await Promise.all([
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
             fetchSchoolEntity(session, "time_table", force).catch(() => []),
-            fetchSchoolEntity(session, "salary_payments", force).catch(() => []),
-            fetchSchoolEntity(session, "students", force).catch(() => []),
-            fetchSchoolEntity(session, "attendance", force).catch(() => []),
             fetchSchoolEntity(session, "holidays", force).catch(() => []),
-            fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
-            fetchSchoolEntity(session, "exams", true).catch(() => []),
-            fetchSchoolEntity(session, "exam_definitions", true).catch(() => []),
-            fetchSchoolEntity(session, "exam_time_tables", true).catch(() => []),
-            fetchSchoolEntity(session, "exam_marks", true).catch(() => []),
             fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []),
             fetchSchoolEntity(session, "sessions", force).catch(() => []),
-            fetchTeacherLiveNotifications(session, force).catch(() => []),
             fetchSchoolEntity(session, "School_Timing", force).catch(() => null),
-            fetchSchoolEntity(session, "bus_routes", force).catch(() => []),
-            fetchSchoolEntity(session, "fee_structures", force).catch(() => []),
-            fetchSchoolEntity(session, "fee_payments", force).catch(() => [])
+            quickSelfAttPath ? rtdbGet(session.dataUrl, quickSelfAttPath, session.webApiKey).catch(() => null) : Promise.resolve(null),
+            fetchTeacherPresenceMap(session).catch(() => new Map())
           ]);
+          if (myLoadSeq !== portalLoadSeq) return;
           allClassesCache = classes;
+          latestPresenceMap = initialPresenceMap;
 
           const activeSessId = Number(session.activeSessionId || 0);
           const belongsToActiveSession = (rec) => {
@@ -594,11 +904,6 @@
             return { startIso: "", endIso: "" };
           };
           const sessionBounds = resolveSessionBounds();
-
-          const exams = (Array.isArray(rawExams) ? rawExams : []).filter(belongsToActiveSession);
-          const examDefinitions = (Array.isArray(rawExamDefs) ? rawExamDefs : []).filter(belongsToActiveSession);
-          const examTimeTables = (Array.isArray(rawExamTimeTables) ? rawExamTimeTables : []).filter(belongsToActiveSession);
-          const marks = (Array.isArray(rawMarks) ? rawMarks : []).filter(belongsToActiveSession);
 
           const cleanMob = (v) => String(v || "").replace(/\D/g, "").slice(-10);
           const myTeacher =
@@ -670,12 +975,294 @@
           myPeriods.forEach((p) => { if (p.classId) myClassSet.add(Number(p.classId)); });
           document.getElementById("kpiMyClasses").textContent = myClassSet.size;
 
-          // ===== Evaluate Teacher Present Today & Dashboard Self-Attendance Box =====
-          const todayIso = getLocalIsoDate();
+          // Render Fellow Teachers immediately in Stage 1 + start 25s presence polling
+          latestFellowTeachersData = computeFellowTeachersList(myTeacherId, teachers, classes, periods, teacherAssignments, classMap);
+          renderFellowTeachersStrip(latestFellowTeachersData, latestPresenceMap);
+          if (fellowPresencePollTimer) clearInterval(fellowPresencePollTimer);
+          if (latestFellowTeachersData.length > 0) {
+            fellowPresencePollTimer = setInterval(async () => {
+              if (document.visibilityState === "hidden") return;
+              const freshP = await fetchTeacherPresenceMap(session).catch(() => null);
+              if (freshP) {
+                latestPresenceMap = freshP;
+                renderFellowTeachersStrip(latestFellowTeachersData, latestPresenceMap);
+              }
+            }, 25000);
+          }
+
           const holidaySet = buildHolidaySet(holidays);
           const isTodaySunday = new Date().getDay() === 0;
           const isTodayHoliday = holidaySet.has(todayIso);
           const isTodayHolidayOrSunday = isTodaySunday || isTodayHoliday;
+
+          const teacherScopeCore = resolveTeacherScope(session, { teachers, classes, periods, assignments: teacherAssignments });
+          const todayMyPeriodsCore = myPeriods
+            .filter((p) => {
+              const d = String(p.dayOfWeek || "").trim().toLowerCase();
+              return !d || d === todayEng.toLowerCase() || d === "all" || d === "daily" || d === "everyday" || d === todayEng.slice(0, 3).toLowerCase() || d.includes(todayEng.toLowerCase());
+            })
+            .sort((a, b) => Number(a.periodNumber || 0) - Number(b.periodNumber || 0));
+
+          const renderSelfAttAndPeriods = (todaySelfAttRecord, fullAttListForIdAlloc = []) => {
+            const teacherDayEval = evaluateWebTeacherDayStatus(
+              todaySelfAttRecord,
+              schoolTimingNode,
+              isTodayHolidayOrSunday,
+              new Date()
+            );
+            const isPresentNow = session.role === "STANDARD_USER" || teacherDayEval.isEffectivePresentNow;
+
+            const selfAttCardEl = document.getElementById("teacherSelfAttCard");
+            if (session.role === "TEACHER" && myTeacherId > 0) {
+              selfAttCardEl.style.display = "";
+              const timeWindow = computeAttendanceTimeWindow(schoolTimingNode, new Date());
+              const badgeEl = document.getElementById("selfPortalAttBadge");
+              const bannerEl = document.getElementById("selfPortalTimeWindowBanner");
+              const btnPresent = document.getElementById("selfPortalMarkPresentBtn");
+              const btnCl = document.getElementById("selfPortalMarkClBtn");
+              const btnHalf = document.getElementById("selfPortalMarkHalfBtn");
+              const halfPicker = document.getElementById("selfPortalHalfDayPicker");
+              const btnHalfM1 = document.getElementById("selfPortalHalfM1Btn");
+              const btnHalfM2 = document.getElementById("selfPortalHalfM2Btn");
+              if (halfPicker) halfPicker.style.display = "none";
+
+              if (isTodayHolidayOrSunday) {
+                badgeEl.className = "badge badge-warn";
+                badgeEl.textContent = isTodaySunday ? "रविवार (अवकाश)" : "राजकीय अवकाश";
+                bannerEl.className = "alert-box alert-warn";
+                bannerEl.textContent = "🔒 रविवार व अन्य राजकीय अवकाश के दिन शिक्षक हाजिरी मैनुअल रूप से दर्ज नहीं की जाती है।";
+                btnPresent.style.display = "none";
+                if (btnCl) btnCl.style.display = "none";
+                btnHalf.style.display = "none";
+              } else {
+                const m1Now = String(todaySelfAttRecord?.meeting1Status || "").trim().toUpperCase();
+                const m2Now = String(todaySelfAttRecord?.meeting2Status || "").trim().toUpperCase();
+                let prettyStatus = teacherDayEval.statusLabel;
+                if (m1Now === "LEAVE" && m2Now === "PRESENT") prettyStatus = "आधा दिन (M1: CL • M2: P)";
+                else if (m1Now === "PRESENT" && m2Now === "LEAVE") prettyStatus = "आधा दिन (M1: P • M2: CL)";
+                else if (m1Now === "LEAVE" && m2Now === "LEAVE") prettyStatus = "अवकाश (CL)";
+                else if (m1Now === "PRESENT" && m2Now === "PRESENT") prettyStatus = "उपस्थित (P)";
+                badgeEl.textContent = prettyStatus;
+                badgeEl.className = "badge " + (
+                  teacherDayEval.isEffectivePresentNow
+                    ? "badge-success"
+                    : (m1Now === "LEAVE" || m2Now === "LEAVE" ? "badge-primary" : "badge-danger")
+                );
+
+                if (teacherDayEval.isLockedByAdmin) {
+                  bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-danger";
+                  bannerEl.textContent = `🔒 ${teacherDayEval.portalMessage}`;
+                  btnPresent.style.display = "none";
+                  if (btnCl) btnCl.style.display = "none";
+                  btnHalf.style.display = "none";
+                } else if (teacherDayEval.shouldRedirectToStaffAttendance) {
+                  bannerEl.className = "alert-box alert-danger";
+                  bannerEl.textContent = `⚠️ ${teacherDayEval.portalMessage}`;
+                  btnPresent.style.display = "";
+                  btnPresent.disabled = false;
+                  btnPresent.textContent = "📋 हाजिरी अपडेट करें (Staff Tab)";
+                  if (btnCl) btnCl.style.display = "none";
+                  btnHalf.style.display = "none";
+                  btnPresent.onclick = () => { window.location.href = "./attendance.html?tab=teacher"; };
+                } else if (!timeWindow.isAllowedNow) {
+                  bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-danger";
+                  bannerEl.textContent = teacherDayEval.isEffectivePresentNow
+                    ? `✓ ${teacherDayEval.portalMessage}`
+                    : `🔒 ${timeWindow.blockedHindiMessage}`;
+                  btnPresent.style.display = teacherDayEval.isEffectivePresentNow ? "none" : "";
+                  if (btnCl) btnCl.style.display = "none";
+                  btnHalf.style.display = "none";
+                  btnPresent.disabled = true;
+                } else {
+                  const suffix = timeWindow.isCustomCutoff ? " (कस्टम समय)" : "";
+                  bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-info";
+                  bannerEl.textContent = teacherDayEval.isEffectivePresentNow
+                    ? `✓ ${teacherDayEval.portalMessage} (समय: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`
+                    : `🕒 ${teacherDayEval.portalMessage} (${timeWindow.profileHindiName}: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`;
+                  btnPresent.style.display = "";
+                  if (btnCl) btnCl.style.display = "";
+                  btnHalf.style.display = "";
+                  btnPresent.disabled = false;
+                  if (btnCl) btnCl.disabled = false;
+                  btnHalf.disabled = false;
+                  btnPresent.textContent = "✓ P (दोनों मीटिंग)";
+
+                  const saveSelfPortalPair = async (m1Val, m2Val, labelText) => {
+                    const liveWin = computeAttendanceTimeWindow(schoolTimingNode, new Date());
+                    if (isTodayHolidayOrSunday || !liveWin.isAllowedNow) {
+                      showToast(liveWin.blockedHindiMessage);
+                      return;
+                    }
+                    btnPresent.disabled = true;
+                    if (btnCl) btnCl.disabled = true;
+                    btnHalf.disabled = true;
+                    if (btnHalfM1) btnHalfM1.disabled = true;
+                    if (btnHalfM2) btnHalfM2.disabled = true;
+                    try {
+                      const targetRecId = todaySelfAttRecord?.id
+                        ? Number(todaySelfAttRecord.id)
+                        : await allocateNextEntityId(session, "maxAttendanceId", fullAttListForIdAlloc);
+                      const payload = {
+                        id: targetRecId,
+                        date: todaySelfAttRecord?.date || todayIso,
+                        sessionId: Number(session.activeSessionId || 1),
+                        currentSessionId: Number(session.activeSessionId || 1),
+                        targetType: "TEACHER",
+                        targetId: myTeacherId,
+                        classId: -1,
+                        meeting1Status: m1Val,
+                        meeting2Status: m2Val,
+                        remarks: TEACHER_ATT_REMARKS.DB_SELF,
+                        updatedAt: Date.now()
+                      };
+                      await saveTeacherAttendanceItem(session, payload);
+                      logWebActivity(
+                        session,
+                        "SAVE_TEACHER_SELF_ATTENDANCE",
+                        `अध्यापक ${myTeacher?.fullName || session.displayName} ने पोर्टल से स्वयं की उपस्थिति (${m1Val}/${m2Val}) सहेजी`,
+                        `${todayIso} | ${TEACHER_ATT_REMARKS.DB_SELF}`
+                      ).catch(() => {});
+                      showToast(`${labelText} दर्ज की गई ✓`);
+                      refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true }).catch(() => {});
+                      await loadPortal(true);
+                    } catch (err) {
+                      showToast(`त्रुटि: ${err?.message || "हाजिरी सहेजने में समस्या"}`);
+                      btnPresent.disabled = false;
+                      if (btnCl) btnCl.disabled = false;
+                      btnHalf.disabled = false;
+                      if (btnHalfM1) btnHalfM1.disabled = false;
+                      if (btnHalfM2) btnHalfM2.disabled = false;
+                    }
+                  };
+                  btnPresent.onclick = () => saveSelfPortalPair("PRESENT", "PRESENT", "उपस्थित (P — दोनों मीटिंग)");
+                  if (btnCl) btnCl.onclick = () => saveSelfPortalPair("LEAVE", "LEAVE", "अवकाश (CL — दोनों मीटिंग)");
+                  btnHalf.onclick = () => {
+                    if (halfPicker) {
+                      halfPicker.style.display = halfPicker.style.display === "flex" ? "none" : "flex";
+                    }
+                  };
+                  if (btnHalfM1) btnHalfM1.onclick = () => saveSelfPortalPair("LEAVE", "PRESENT", "आधा दिन (M1: CL • M2: P)");
+                  if (btnHalfM2) btnHalfM2.onclick = () => saveSelfPortalPair("PRESENT", "LEAVE", "आधा दिन (M1: P • M2: CL)");
+                }
+              }
+            } else {
+              selfAttCardEl.style.display = "none";
+            }
+
+            // Paint Today's Periods immediately in Stage 1
+            const hasAssignedPeriodsStage1 = myPeriods.length > 0 && todayMyPeriodsCore.length > 0;
+            document.getElementById("kpiTodayPeriods").textContent = (isPresentNow && hasAssignedPeriodsStage1) ? todayMyPeriodsCore.length : "--";
+            const periodsCardEl = document.getElementById("todayPeriodsCard");
+            const periodsBox = document.getElementById("todayPeriodsList");
+            periodsCardEl.style.display = (isPresentNow && hasAssignedPeriodsStage1) ? "" : "none";
+            if (isPresentNow && hasAssignedPeriodsStage1) {
+              periodsBox.innerHTML = `
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>कालांश</th><th>समय</th><th>कक्षा</th><th>विषय</th><th>भूमिका</th></tr></thead>
+                    <tbody>
+                      ${todayMyPeriodsCore.map((p) => `
+                        <tr>
+                          <td><strong>P-${escapeHtml(p.periodNumber)}</strong></td>
+                          <td>${escapeHtml(p.startTime || "")}${p.endTime ? ` - ${escapeHtml(p.endTime)}` : ""}</td>
+                          <td>${escapeHtml(classMap.get(Number(p.classId)) || p.classId)}</td>
+                          <td>${escapeHtml(subjectMap.get(Number(p.subjectId)) || p.subjectName || "-")}</td>
+                          <td><span class="badge badge-primary">${Number(p.teacherId) === myTeacherId ? escapeHtml(p.primaryTeacherRole || "मुख्य") : escapeHtml(p.secondTeacherRole || "सहायक")}</span></td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              `;
+            }
+            return { teacherDayEval, isTeacherPresentToday: isPresentNow };
+          };
+
+          renderSelfAttAndPeriods(quickSelfAttRec && typeof quickSelfAttRec === "object" ? quickSelfAttRec : null, []);
+
+          // ==================== STAGE 2A: SALARY HISTORY (Fast Independent Load) ====================
+          fetchSchoolEntity(session, "salary_payments", force).catch(() => []).then((salaries) => {
+            if (myLoadSeq !== portalLoadSeq) return;
+            try {
+              const mySalaries = (salaries || [])
+                .filter((s) => myTeacherId && Number(s.teacherId) === myTeacherId)
+                .sort((a, b) => String(b.paymentDate || "").localeCompare(String(a.paymentDate || "")));
+              const totalSal = mySalaries.reduce((sum, s) => sum + Number(s.netPaid ?? s.amount ?? 0), 0);
+              const kpiSalEl = document.getElementById("kpiSalaryPaid");
+              kpiSalEl.innerHTML = makeMaskedSalaryHtml(totalSal, false);
+              bindSalaryMaskToggles(kpiSalEl);
+              document.getElementById("kpiSalaryCount").textContent = session.role === "TEACHER"
+                ? `${mySalaries.length} भुगतान (देखने हेतु क्लिक करें)`
+                : `${mySalaries.length} भुगतान`;
+
+              const salBox = document.getElementById("salaryHistoryWrap");
+              const toggleAllBtn = document.getElementById("toggleAllSalariesBtn");
+              if (mySalaries.length === 0) {
+                toggleAllBtn.style.display = "none";
+                salBox.innerHTML = `<div class="empty-state">इस सत्र का कोई वेतन भुगतान रिकॉर्ड नहीं मिला।</div>`;
+              } else {
+                toggleAllBtn.style.display = session.role === "TEACHER" ? "" : "none";
+                toggleAllBtn.dataset.allShown = "0";
+                toggleAllBtn.textContent = "👁️ वेतन दिखाएं";
+                salBox.innerHTML = `
+                  <div class="table-wrap">
+                    <table>
+                      <thead><tr><th>दिनांक</th><th>माह</th><th>शुद्ध भुगतान</th><th>माध्यम</th><th>टिप्पणी</th></tr></thead>
+                      <tbody>
+                        ${mySalaries.slice(0, 12).map((s) => `
+                          <tr>
+                            <td>${escapeHtml(s.paymentDate || "-")}</td>
+                            <td>${escapeHtml(s.monthYear || "-")}</td>
+                            <td>${makeMaskedSalaryHtml(s.netPaid ?? s.amount ?? 0, true)}</td>
+                            <td><span class="badge badge-success">${escapeHtml(s.paymentMode || "CASH")}</span></td>
+                            <td>${escapeHtml(s.remarks || "-")}</td>
+                          </tr>
+                        `).join("")}
+                      </tbody>
+                    </table>
+                  </div>
+                `;
+                bindSalaryMaskToggles(salBox);
+                toggleAllBtn.onclick = () => {
+                  const showAll = toggleAllBtn.dataset.allShown !== "1";
+                  toggleAllBtn.dataset.allShown = showAll ? "1" : "0";
+                  toggleAllBtn.textContent = showAll ? "🙈 वेतन छुपाएं" : "👁️ वेतन दिखाएं";
+                  salBox.querySelectorAll(".salary-mask-btn").forEach((b) => {
+                    b.setAttribute("data-revealed", showAll ? "1" : "0");
+                    const valEl = b.querySelector(".sal-val");
+                    const eyeEl = b.querySelector(".sal-eye");
+                    if (valEl) valEl.textContent = showAll ? (b.getAttribute("data-real") || "₹0") : "*****";
+                    if (eyeEl) eyeEl.textContent = showAll ? "🙈" : "👁️";
+                  });
+                };
+              }
+            } catch (_) {}
+          });
+
+          // ==================== STAGE 2B: HEAVY DATA (Students, Attendance, Homework, Exams, Bus) ====================
+          const [
+            students, attendance, homework,
+            rawExams, rawExamDefs, rawExamTimeTables, rawMarks,
+            liveNotifs, busRoutes, feeStructures, feePayments
+          ] = await Promise.all([
+            fetchSchoolEntity(session, "students", force).catch(() => []),
+            fetchSchoolEntity(session, "attendance", force).catch(() => []),
+            fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
+            fetchSchoolEntity(session, "exams", force).catch(() => []),
+            fetchSchoolEntity(session, "exam_definitions", force).catch(() => []),
+            fetchSchoolEntity(session, "exam_time_tables", force).catch(() => []),
+            fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
+            fetchTeacherLiveNotifications(session, force).catch(() => []),
+            fetchSchoolEntity(session, "bus_routes", force).catch(() => []),
+            fetchSchoolEntity(session, "fee_structures", force).catch(() => []),
+            fetchSchoolEntity(session, "fee_payments", force).catch(() => [])
+          ]);
+          if (myLoadSeq !== portalLoadSeq) return;
+
+          const exams = (Array.isArray(rawExams) ? rawExams : []).filter(belongsToActiveSession);
+          const examDefinitions = (Array.isArray(rawExamDefs) ? rawExamDefs : []).filter(belongsToActiveSession);
+          const examTimeTables = (Array.isArray(rawExamTimeTables) ? rawExamTimeTables : []).filter(belongsToActiveSession);
+          const marks = (Array.isArray(rawMarks) ? rawMarks : []).filter(belongsToActiveSession);
 
           const todaySelfAttRecord = (myTeacherId > 0)
             ? (attendance || [])
@@ -684,125 +1271,10 @@
                   Number(a.targetId) === myTeacherId &&
                   toIsoDate(a.date) === todayIso
                 )
-                .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0] || null
+                .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0] || (quickSelfAttRec && typeof quickSelfAttRec === "object" ? quickSelfAttRec : null)
             : null;
 
-          const teacherDayEval = evaluateWebTeacherDayStatus(
-            todaySelfAttRecord,
-            schoolTimingNode,
-            isTodayHolidayOrSunday,
-            new Date()
-          );
-          const isTeacherPresentToday =
-            session.role === "STANDARD_USER" || teacherDayEval.isEffectivePresentNow;
-
-          const selfAttCardEl = document.getElementById("teacherSelfAttCard");
-          if (session.role === "TEACHER" && myTeacherId > 0) {
-            selfAttCardEl.style.display = "";
-            const timeWindow = computeAttendanceTimeWindow(schoolTimingNode, new Date());
-            const badgeEl = document.getElementById("selfPortalAttBadge");
-            const bannerEl = document.getElementById("selfPortalTimeWindowBanner");
-            const btnPresent = document.getElementById("selfPortalMarkPresentBtn");
-            const btnHalf = document.getElementById("selfPortalMarkHalfBtn");
-            const fullPageLink = selfAttCardEl.querySelector('a[href^="./attendance.html"]');
-            if (fullPageLink) fullPageLink.setAttribute("href", "./attendance.html?tab=teacher");
-
-            if (isTodayHolidayOrSunday) {
-              badgeEl.className = "badge badge-warn";
-              badgeEl.textContent = isTodaySunday ? "रविवार (अवकाश)" : "राजकीय अवकाश";
-              bannerEl.className = "alert-box alert-warn";
-              bannerEl.textContent = "🔒 रविवार व अन्य राजकीय अवकाश के दिन शिक्षक हाजिरी मैनुअल रूप से दर्ज नहीं की जाती है।";
-              btnPresent.style.display = "none";
-              btnHalf.style.display = "none";
-            } else {
-              badgeEl.textContent = teacherDayEval.statusLabel;
-              badgeEl.className = "badge " + (
-                teacherDayEval.isEffectivePresentNow
-                  ? "badge-success"
-                  : (teacherDayEval.m1 === "LEAVE" ? "badge-primary" : "badge-danger")
-              );
-
-              if (teacherDayEval.isLockedByAdmin) {
-                bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-danger";
-                bannerEl.textContent = `🔒 ${teacherDayEval.portalMessage}`;
-                btnPresent.style.display = "none";
-                btnHalf.style.display = "none";
-              } else if (teacherDayEval.shouldRedirectToStaffAttendance) {
-                bannerEl.className = "alert-box alert-danger";
-                bannerEl.textContent = `⚠️ ${teacherDayEval.portalMessage}`;
-                btnPresent.style.display = "";
-                btnPresent.disabled = false;
-                btnPresent.textContent = "📋 हाजिरी अपडेट करें (Staff Tab)";
-                btnHalf.style.display = "none";
-                btnPresent.onclick = () => { window.location.href = "./attendance.html?tab=teacher"; };
-              } else if (!timeWindow.isAllowedNow) {
-                bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-danger";
-                bannerEl.textContent = teacherDayEval.isEffectivePresentNow
-                  ? `✓ ${teacherDayEval.portalMessage}`
-                  : `🔒 ${timeWindow.blockedHindiMessage}`;
-                btnPresent.style.display = teacherDayEval.isEffectivePresentNow ? "none" : "";
-                btnHalf.style.display = "none";
-                btnPresent.disabled = true;
-              } else {
-                const suffix = timeWindow.isCustomCutoff ? " (कस्टम समय)" : "";
-                bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-info";
-                bannerEl.textContent = teacherDayEval.isEffectivePresentNow
-                  ? `✓ ${teacherDayEval.portalMessage} (समय: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`
-                  : `🕒 ${teacherDayEval.portalMessage} (${timeWindow.profileHindiName}: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`;
-                btnPresent.style.display = teacherDayEval.isEffectivePresentNow ? "none" : "";
-                btnHalf.style.display = teacherDayEval.isEffectivePresentNow ? "none" : "";
-                btnPresent.disabled = false;
-                btnHalf.disabled = false;
-                btnPresent.textContent = "✓ आज की Present दर्ज करें";
-
-                const saveSelfPortalStatus = async (statusCode) => {
-                  const liveWin = computeAttendanceTimeWindow(schoolTimingNode, new Date());
-                  if (isTodayHolidayOrSunday || !liveWin.isAllowedNow) {
-                    showToast(liveWin.blockedHindiMessage);
-                    return;
-                  }
-                  btnPresent.disabled = true;
-                  btnHalf.disabled = true;
-                  try {
-                    const targetRecId = todaySelfAttRecord?.id
-                      ? Number(todaySelfAttRecord.id)
-                      : await allocateNextEntityId(session, "maxAttendanceId", attendance);
-                    const payload = {
-                      id: targetRecId,
-                      date: todaySelfAttRecord?.date || todayIso,
-                      sessionId: Number(session.activeSessionId || 1),
-                      currentSessionId: Number(session.activeSessionId || 1),
-                      targetType: "TEACHER",
-                      targetId: myTeacherId,
-                      classId: -1,
-                      meeting1Status: statusCode === "HALF_DAY" ? "PRESENT" : statusCode,
-                      meeting2Status: statusCode === "HALF_DAY" ? "ABSENT" : statusCode,
-                      remarks: TEACHER_ATT_REMARKS.DB_SELF,
-                      updatedAt: Date.now()
-                    };
-                    await saveTeacherAttendanceItem(session, payload);
-                    logWebActivity(
-                      session,
-                      "SAVE_TEACHER_SELF_ATTENDANCE",
-                      `अध्यापक ${myTeacher?.fullName || session.displayName} ने पोर्टल से स्वयं की उपस्थिति (${statusCode}) सहेजी`,
-                      `${todayIso} | ${TEACHER_ATT_REMARKS.DB_SELF}`
-                    ).catch(() => {});
-                    showToast(statusCode === "HALF_DAY" ? "हाफ-डे उपस्थिति दर्ज की गई ✓" : "आज की Present उपस्थिति दर्ज की गई ✓");
-                    refreshVidyaTrackBellEngine({ forceRefresh: true, triggerOfflineDownload: true }).catch(() => {});
-                    await loadPortal(true);
-                  } catch (err) {
-                    showToast(`त्रुटि: ${err?.message || "हाजिरी सहेजने में समस्या"}`);
-                    btnPresent.disabled = false;
-                    btnHalf.disabled = false;
-                  }
-                };
-                btnPresent.onclick = () => saveSelfPortalStatus("PRESENT");
-                btnHalf.onclick = () => saveSelfPortalStatus("HALF_DAY");
-              }
-            }
-          } else {
-            selfAttCardEl.style.display = "none";
-          }
+          const { isTeacherPresentToday } = renderSelfAttAndPeriods(todaySelfAttRecord, attendance);
 
           // ===== Compute Teacher Pending Notifications (Attendance, Chronological Exams, >7 Working Days Homework, Live Alerts) =====
           const alertsHtml = [];
@@ -1616,59 +2088,6 @@
               `);
             }
             dutyGraphBodyEl.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">${blocks.join("")}</div>`;
-          }
-
-          const mySalaries = salaries
-            .filter((s) => myTeacherId && Number(s.teacherId) === myTeacherId)
-            .sort((a, b) => String(b.paymentDate || "").localeCompare(String(a.paymentDate || "")));
-          const totalSal = mySalaries.reduce((sum, s) => sum + Number(s.netPaid ?? s.amount ?? 0), 0);
-          const kpiSalEl = document.getElementById("kpiSalaryPaid");
-          kpiSalEl.innerHTML = makeMaskedSalaryHtml(totalSal, false);
-          bindSalaryMaskToggles(kpiSalEl);
-          document.getElementById("kpiSalaryCount").textContent = session.role === "TEACHER"
-            ? `${mySalaries.length} भुगतान (देखने हेतु क्लिक करें)`
-            : `${mySalaries.length} भुगतान`;
-
-          const salBox = document.getElementById("salaryHistoryWrap");
-          const toggleAllBtn = document.getElementById("toggleAllSalariesBtn");
-          if (mySalaries.length === 0) {
-            toggleAllBtn.style.display = "none";
-            salBox.innerHTML = `<div class="empty-state">इस सत्र का कोई वेतन भुगतान रिकॉर्ड नहीं मिला।</div>`;
-          } else {
-            toggleAllBtn.style.display = session.role === "TEACHER" ? "" : "none";
-            toggleAllBtn.dataset.allShown = "0";
-            toggleAllBtn.textContent = "👁️ वेतन दिखाएं";
-            salBox.innerHTML = `
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>दिनांक</th><th>माह</th><th>शुद्ध भुगतान</th><th>माध्यम</th><th>टिप्पणी</th></tr></thead>
-                  <tbody>
-                    ${mySalaries.slice(0, 12).map((s) => `
-                      <tr>
-                        <td>${escapeHtml(s.paymentDate || "-")}</td>
-                        <td>${escapeHtml(s.monthYear || "-")}</td>
-                        <td>${makeMaskedSalaryHtml(s.netPaid ?? s.amount ?? 0, true)}</td>
-                        <td><span class="badge badge-success">${escapeHtml(s.paymentMode || "CASH")}</span></td>
-                        <td>${escapeHtml(s.remarks || "-")}</td>
-                      </tr>
-                    `).join("")}
-                  </tbody>
-                </table>
-              </div>
-            `;
-            bindSalaryMaskToggles(salBox);
-            toggleAllBtn.onclick = () => {
-              const showAll = toggleAllBtn.dataset.allShown !== "1";
-              toggleAllBtn.dataset.allShown = showAll ? "1" : "0";
-              toggleAllBtn.textContent = showAll ? "🙈 वेतन छुपाएं" : "👁️ वेतन दिखाएं";
-              salBox.querySelectorAll(".salary-mask-btn").forEach((b) => {
-                b.setAttribute("data-revealed", showAll ? "1" : "0");
-                const valEl = b.querySelector(".sal-val");
-                const eyeEl = b.querySelector(".sal-eye");
-                if (valEl) valEl.textContent = showAll ? (b.getAttribute("data-real") || "₹0") : "*****";
-                if (eyeEl) eyeEl.textContent = showAll ? "🙈" : "👁️";
-              });
-            };
           }
         } catch (err) {
           document.getElementById("teacherProfileBox").innerHTML = `<span style="color:var(--danger);">त्रुटि: ${escapeHtml(err.message)}</span>`;
