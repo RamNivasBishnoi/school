@@ -189,6 +189,22 @@
     @media (min-width: 900px) {
       .sticky-save-bar { bottom: 16px; }
     }
+    html, body {
+      overflow-x: clip !important;
+      overflow-y: auto !important;
+      height: auto !important;
+      -webkit-overflow-scrolling: touch;
+    }
+    .page-container {
+      padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+    .subj-filter-hint {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #1e3a8a;
+      margin-top: 6px;
+      margin-bottom: 2px;
+    }
   </style>
 </head>
 <body>
@@ -695,6 +711,24 @@
       return sqlJsInitPromise;
     }
 
+    const DEFAULT_RBSE_REPO_RULES = [
+      { year: 2026, cls: 10, repo: "R26-10" }, { year: 2026, cls: 12, repo: "R26-12" },
+      { year: 2025, cls: 10, repo: "R25-10" }, { year: 2025, cls: 12, repo: "R25-12" },
+      { year: 2024, cls: 10, repo: "R24-10" }, { year: 2024, cls: 12, repo: "R24-12" },
+      { year: 2023, cls: 10, repo: "R23-10" }, { year: 2023, cls: 12, repo: "R23-12" },
+      { year: 2022, cls: 10, repo: "R22-10" }, { year: 2022, cls: 12, repo: "R22-12" },
+      { year: 2021, cls: 10, repo: "R21-10" }, { year: 2021, cls: 12, repo: "R21-12" },
+      { year: 2020, cls: 10, repo: "R20-10" }, { year: 2020, cls: 12, repo: "R20-12" },
+      { year: 2019, cls: 10, repo: "R19-10" }, { year: 2019, cls: 12, repo: "R19-12" },
+      { year: 2018, cls: 10, repo: "R18-10" }, { year: 2018, cls: 12, repo: "R18-12" },
+      { year: 2017, cls: 10, repo: "R17-10" }, { year: 2017, cls: 12, repo: "R17-12" },
+      { year: 2016, cls: 10, repo: "R16-10" }, { year: 2016, cls: 12, repo: "R16-12" },
+      { year: 2015, cls: 10, repo: "R15-10" }, { year: 2015, cls: 12, repo: "R15-12" },
+      { year: 2014, cls: 10, repo: "R14-10" }, { year: 2014, cls: 12, repo: "R14-12" },
+      { year: 2013, cls: 10, repo: "R13-10" }, { year: 2013, cls: 12, repo: "R13-12" },
+      { fromYear: 2001, toYear: 2012, repo: "R01" }
+    ];
+
     async function fetchArchiveConfig() {
       if (archiveConfigCache) return archiveConfigCache;
       try {
@@ -704,15 +738,40 @@
           return archiveConfigCache;
         }
       } catch (_) {}
-      archiveConfigCache = { default_base_url: RBSE_DEFAULT_BASE_URL, rules: [] };
+      archiveConfigCache = {
+        githubUser: "ramnivasbishnoi",
+        fallbackRepo: "R29",
+        repoRules: DEFAULT_RBSE_REPO_RULES
+      };
       return archiveConfigCache;
     }
 
     function resolveArchiveBaseUrl(cfg, year, clsNum) {
       const yr = Number(year);
       const c = Number(clsNum);
-      const rules = Array.isArray(cfg?.rules) ? cfg.rules : [];
-      for (const r of rules) {
+      const ghUser = String(cfg?.githubUser || "ramnivasbishnoi").trim();
+      const repoRules = (Array.isArray(cfg?.repoRules) && cfg.repoRules.length > 0)
+        ? cfg.repoRules
+        : DEFAULT_RBSE_REPO_RULES;
+
+      for (const r of repoRules) {
+        if (r.year !== undefined && Number(r.year) === yr && (r.cls === undefined || r.cls === null || Number(r.cls) === c)) {
+          const repo = String(r.repo || "").trim();
+          if (repo) return `https://${ghUser}.github.io/${repo}/`;
+        }
+        if (r.fromYear !== undefined || r.toYear !== undefined) {
+          const fy = Number(r.fromYear ?? 0);
+          const ty = Number(r.toYear ?? 9999);
+          if (yr >= fy && yr <= ty && (r.cls === undefined || r.cls === null || Number(r.cls) === c)) {
+            const repo = String(r.repo || "").trim();
+            if (repo) return `https://${ghUser}.github.io/${repo}/`;
+          }
+        }
+      }
+
+      // Backward compatibility for legacy {rules:[{min_year,max_year,base_url}]}
+      const legacyRules = Array.isArray(cfg?.rules) ? cfg.rules : [];
+      for (const r of legacyRules) {
         const minY = Number(r.min_year ?? r.minYear ?? 0);
         const maxY = Number(r.max_year ?? r.maxYear ?? 9999);
         const rCls = r.class_num ?? r.classNum ?? null;
@@ -721,6 +780,9 @@
           if (u) return u.endsWith("/") ? u : `${u}/`;
         }
       }
+
+      const fallbackRepo = String(cfg?.fallbackRepo || "").trim();
+      if (fallbackRepo) return `https://${ghUser}.github.io/${fallbackRepo}/`;
       const def = String(cfg?.default_base_url || cfg?.defaultBaseUrl || RBSE_DEFAULT_BASE_URL).trim();
       return def.endsWith("/") ? def : `${def}/`;
     }
@@ -1044,11 +1106,20 @@
           const [SQL, cfg] = await Promise.all([getSqlJs(), fetchArchiveConfig()]);
           const baseUrl = resolveArchiveBaseUrl(cfg, year, clsNum);
           const dbUrls = [];
+          const dNum = Number(distCode || 0);
+          const legacyDistCode = (dNum >= 101 && dNum <= 199) ? String(dNum - 100) : "";
+          const appendDistUrls = () => {
+            if (!distCode) return;
+            dbUrls.push({ label: `District ${distCode} DB`, url: `${baseUrl}AllResult${year}-${clsNum}-${distCode}.db` });
+            if (legacyDistCode) {
+              dbUrls.push({ label: `District ${legacyDistCode} DB`, url: `${baseUrl}AllResult${year}-${clsNum}-${legacyDistCode}.db` });
+            }
+          };
           if (roll) {
+            appendDistUrls();
             dbUrls.push({ label: "Master DB", url: `${baseUrl}AllResult${year}-${clsNum}-master.db` });
-            if (distCode) dbUrls.push({ label: `District ${distCode} DB`, url: `${baseUrl}AllResult${year}-${clsNum}-${distCode}.db` });
           } else {
-            if (distCode) dbUrls.push({ label: `District ${distCode} DB`, url: `${baseUrl}AllResult${year}-${clsNum}-${distCode}.db` });
+            appendDistUrls();
             dbUrls.push({ label: "Master DB", url: `${baseUrl}AllResult${year}-${clsNum}-master.db` });
           }
 
@@ -1067,7 +1138,7 @@
               continue;
             }
             if (!resp.ok) {
-              lastFetchStatus = `HTTP ${resp.status}`;
+              lastFetchStatus = `HTTP ${resp.status} (${target.label})`;
               continue;
             }
             const buf = await resp.arrayBuffer();
@@ -1085,8 +1156,13 @@
 
               let qRes = null;
               if (roll && colRoll) {
-                const stmt = db.prepare(`SELECT * FROM ${tableName} WHERE CAST(${colRoll} AS TEXT) = ? LIMIT 5`);
-                stmt.bind([roll]);
+                const rollInt = Number(roll);
+                const useInt = /^\d+$/.test(roll) && Number.isSafeInteger(rollInt);
+                const sql = useInt
+                  ? `SELECT * FROM ${tableName} WHERE CAST(${colRoll} AS TEXT) = ? OR CAST(${colRoll} AS INTEGER) = ? LIMIT 5`
+                  : `SELECT * FROM ${tableName} WHERE CAST(${colRoll} AS TEXT) = ? LIMIT 5`;
+                const stmt = db.prepare(sql);
+                stmt.bind(useInt ? [roll, rollInt] : [roll]);
                 const rows = [];
                 while (stmt.step()) rows.push(stmt.getAsObject());
                 stmt.free();
@@ -1241,6 +1317,15 @@
           "शिक्षण कक्षाएं (आप नई कक्षा जोड़ सकते हैं; पहले से आवंटित कक्षा केवल कार्यालय हटा सकता है)";
       };
 
+      const getSelectedTeachingClassIds = () => {
+        const ids = new Set(isSelfTeacherOnly ? lockedClassIdsForTeacher : []);
+        document.querySelectorAll(".tch-cls-chk:checked").forEach((chk) => {
+          const v = Number(chk.value || 0);
+          if (v > 0) ids.add(v);
+        });
+        return ids;
+      };
+
       const renderClassChips = (selectedIdsSet) => {
         const mount = document.getElementById("classChipsMount");
         const sorted = [...classesList].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
@@ -1263,6 +1348,7 @@
         mount.querySelectorAll(".tch-cls-chk").forEach((chk) => {
           chk.addEventListener("change", () => {
             chk.closest(".chip-label")?.classList.toggle("checked", chk.checked);
+            renderSubjectChipsForAdmin(document.getElementById("tSubjects").value);
           });
         });
       };
@@ -1273,22 +1359,53 @@
           mount.style.display = "none";
           return;
         }
-        const uniqueNames = Array.from(new Set(subjectsList.map((s) => String(s.subjectName || "").trim()).filter(Boolean))).sort();
+        const selectedClsIds = getSelectedTeachingClassIds();
+        const clsMap = new Map(classesList.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+        const matchingSubjects = selectedClsIds.size > 0
+          ? subjectsList.filter((s) => selectedClsIds.has(Number(s.classId || 0)))
+          : subjectsList;
+
+        const uniqueNames = Array.from(
+          new Set(matchingSubjects.map((s) => String(s.subjectName || "").trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b));
+
+        // Keep any pre-selected subjects visible if user switches class filter
+        const rawTokens = String(selectedSubNamesRaw || "").split(",").map((s) => s.trim()).filter(Boolean);
+        const curTokensLow = new Set(rawTokens.map((s) => s.toLowerCase()));
+        const uniqueLow = new Set(uniqueNames.map((n) => n.toLowerCase()));
+        rawTokens.forEach((tok) => {
+          if (!uniqueLow.has(tok.toLowerCase())) {
+            uniqueNames.push(tok);
+            uniqueLow.add(tok.toLowerCase());
+          }
+        });
+
         if (uniqueNames.length === 0) {
-          mount.style.display = "none";
+          mount.style.display = "block";
+          mount.innerHTML = `<span style="font-size:12px;color:#64748b;font-weight:700;">चयनित कक्षाओं के लिए कोई विषय पंजीकृत नहीं है — आप ऊपर सीधे विषय टाइप कर सकते हैं।</span>`;
           return;
         }
-        const curTokens = new Set(String(selectedSubNamesRaw || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+
+        const clsSummary = selectedClsIds.size > 0
+          ? `चयनित कक्षाओं (${Array.from(selectedClsIds).sort((a, b) => a - b).map((id) => clsMap.get(id) || `#${id}`).join(", ")}) के विषय:`
+          : "सभी कक्षाओं के विषय (कक्षा चुनने पर संबंधित विषय फ़िल्टर होंगे):";
+
         mount.style.display = "flex";
-        mount.innerHTML = uniqueNames.map((nm) => {
-          const isSel = curTokens.has(nm.toLowerCase());
-          return `
-            <label class="chip-label ${isSel ? "checked" : ""}">
-              <input type="checkbox" class="tch-sub-chk" value="${escapeHtml(nm)}" ${isSel ? "checked" : ""} />
-              <span>${escapeHtml(nm)}</span>
-            </label>
-          `;
-        }).join("");
+        mount.style.flexDirection = "column";
+        mount.innerHTML = `
+          <div class="subj-filter-hint" style="margin-top:0;margin-bottom:4px;">📘 ${escapeHtml(clsSummary)}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:7px;">
+            ${uniqueNames.map((nm) => {
+              const isSel = curTokensLow.has(nm.toLowerCase());
+              return `
+                <label class="chip-label ${isSel ? "checked" : ""}">
+                  <input type="checkbox" class="tch-sub-chk" value="${escapeHtml(nm)}" ${isSel ? "checked" : ""} />
+                  <span>${escapeHtml(nm)}</span>
+                </label>
+              `;
+            }).join("")}
+          </div>
+        `;
         mount.querySelectorAll(".tch-sub-chk").forEach((chk) => {
           chk.addEventListener("change", () => {
             chk.closest(".chip-label")?.classList.toggle("checked", chk.checked);
@@ -1297,6 +1414,10 @@
           });
         });
       };
+
+      document.getElementById("tSubjects").addEventListener("input", () => {
+        if (!isSelfTeacherOnly) renderSubjectChipsForAdmin(document.getElementById("tSubjects").value);
+      });
 
       const populateForm = (t) => {
         const sortedClasses = [...classesList].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
@@ -1614,6 +1735,23 @@
             ? Number(existing.classTeacherOfClassId || -1)
             : Number(document.getElementById("tClassTeacherOf").value || -1);
 
+          const selectedSubjectsStr = isSelfTeacherOnly
+            ? (existing.teachingSubjects || "")
+            : document.getElementById("tSubjects").value.trim();
+          const selectedSubLow = new Set(selectedSubjectsStr.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean));
+          const computedSubIds = isSelfTeacherOnly
+            ? (existing.teachingSubjectIds || "")
+            : Array.from(new Set(
+                subjectsList
+                  .filter((s) => {
+                    const nmOk = selectedSubLow.has(String(s.subjectName || "").trim().toLowerCase());
+                    const clsOk = sortedClsIds.length === 0 || sortedClsIds.includes(Number(s.classId || 0));
+                    return nmOk && clsOk;
+                  })
+                  .map((s) => Number(s.id))
+                  .filter((id) => id > 0)
+              )).sort((a, b) => a - b).join(",");
+
           const payload = {
             ...existing,
             id: targetId,
@@ -1633,8 +1771,8 @@
             category: document.getElementById("tCategory").value || "General",
             address: document.getElementById("tAddress").value.trim(),
             mobileNumber: mobileVal,
-            teachingSubjects: isSelfTeacherOnly ? (existing.teachingSubjects || "") : document.getElementById("tSubjects").value.trim(),
-            teachingSubjectIds: existing.teachingSubjectIds || "",
+            teachingSubjects: selectedSubjectsStr,
+            teachingSubjectIds: computedSubIds,
             teachingClassIds: sortedClsIds.join(","),
             teachingClasses: clsLabels.length > 0 ? clsLabels.join(", ") : (isSelfTeacherOnly ? (existing.teachingClasses || "") : "ALL"),
             experienceYears: document.getElementById("tExperience").value.trim(),
