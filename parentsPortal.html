@@ -58,6 +58,7 @@
       formatNotifDateTime,
       getNotifCategoryMeta,
       formatPaymentModeHi,
+      computeWebStudentFeeSummary,
       openFeeReceiptPdfWeb,
       shareFeeReceiptSummaryWeb,
       renderAppOnlyNoticeBox,
@@ -188,11 +189,17 @@
         const presentCnt = stuAtt.filter((a) => ["PRESENT", "P"].includes(String(a.meeting1Status || a.status || "").toUpperCase())).length;
         const attPct = stuAtt.length ? Math.round((presentCnt * 100) / stuAtt.length) : 0;
 
-        const stuFees = allData.fees
-          .filter((f) => Number(f.studentId) === sid)
+        const feeSum = computeWebStudentFeeSummary(student, {
+          classes: allData.classes || [],
+          feeStructures: allData.feeStructures || [],
+          busRoutes: allData.busRoutes || [],
+          exams: allData.exams || [],
+          feePayments: allData.fees || []
+        });
+        const stuFees = [...feeSum.payments]
           .sort((a, b) => String(b.paymentDate || "").localeCompare(String(a.paymentDate || "")) || (Number(b.id || 0) - Number(a.id || 0)));
-        const paidTotal = stuFees.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
-        const prevDue = Number(student.previousDues ?? student.previousYearDues ?? 0);
+        const paidTotal = feeSum.totalPaid;
+        const prevDue = feeSum.previousDues;
 
         const stuHw = allData.homework
           .filter((h) => Number(h.studentId) === sid)
@@ -228,19 +235,19 @@
               <div class="kpi-sub">${presentCnt} / ${stuAtt.length} दिन उपस्थित</div>
             </div>
             <div class="kpi-card">
+              <div class="kpi-label">कुल सत्र फीस</div>
+              <div class="kpi-value">₹${Math.round(feeSum.totalSessionFee).toLocaleString("en-IN")}</div>
+              <div class="kpi-sub">${student.isRte ? "RTE (निःशुल्क)" : `कक्षा: ₹${Math.round(feeSum.baseClassFee).toLocaleString("en-IN")}`}</div>
+            </div>
+            <div class="kpi-card">
               <div class="kpi-label">जमा की गई फीस</div>
-              <div class="kpi-value">₹${Math.round(paidTotal).toLocaleString("en-IN")}</div>
+              <div class="kpi-value" style="color:#15803d;">₹${Math.round(paidTotal).toLocaleString("en-IN")}</div>
               <div class="kpi-sub">${stuFees.length} रसीदें</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">पिछला बकाया</div>
-              <div class="kpi-value">₹${Math.round(prevDue).toLocaleString("en-IN")}</div>
-              <div class="kpi-sub">Previous Dues</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">गृहकार्य जांच</div>
-              <div class="kpi-value">${stuHw.length}</div>
-              <div class="kpi-sub">कुल रिकॉर्ड</div>
+              <div class="kpi-label">शेष बकाया फीस</div>
+              <div class="kpi-value" style="color:${feeSum.currentDue > 0 ? "#b91c1c" : "#15803d"};">₹${Math.round(feeSum.currentDue).toLocaleString("en-IN")}</div>
+              <div class="kpi-sub">${prevDue > 0 ? `पिछला बकाया: ₹${Math.round(prevDue).toLocaleString("en-IN")}` : (feeSum.currentDue <= 0 ? "समस्त फीस जमा ✓" : "वर्तमान बकाया")}</div>
             </div>
           </section>
 
@@ -262,8 +269,17 @@
 
           <section class="card" id="fees">
             <div class="card-title">
-              <span>💰 जमा फीस रसीदें</span>
+              <span>💰 फीस विवरण एवं जमा रसीदें</span>
               <span class="badge badge-primary">${stuFees.length} रसीदें</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px;padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;">
+              <div><strong>कक्षा शिक्षण फीस:</strong> ₹${Math.round(feeSum.baseClassFee).toLocaleString("en-IN")}</div>
+              ${feeSum.busAnnualFee > 0 ? `<div><strong>बस किराया (10 माह):</strong> ₹${Math.round(feeSum.busAnnualFee).toLocaleString("en-IN")}</div>` : ""}
+              ${feeSum.totalExamFee > 0 ? `<div><strong>परीक्षा फीस:</strong> ₹${Math.round(feeSum.totalExamFee).toLocaleString("en-IN")}</div>` : ""}
+              ${prevDue > 0 ? `<div style="color:#b91c1c;"><strong>पिछला बकाया:</strong> ₹${Math.round(prevDue).toLocaleString("en-IN")}</div>` : ""}
+              <div><strong>कुल निर्धारित फीस:</strong> ₹${Math.round(feeSum.totalSessionFee).toLocaleString("en-IN")}</div>
+              <div style="color:#15803d;"><strong>कुल जमा:</strong> ₹${Math.round(paidTotal).toLocaleString("en-IN")}</div>
+              <div style="color:${feeSum.currentDue > 0 ? "#b91c1c" : "#15803d"};font-weight:800;"><strong>शेष बकाया:</strong> ₹${Math.round(feeSum.currentDue).toLocaleString("en-IN")}</div>
             </div>
             ${stuFees.length === 0 ? `<div class="empty-state">कोई फीस रसीद दर्ज नहीं है।</div>` : `
               <div class="table-wrap"><table>
@@ -354,12 +370,14 @@
 
       const loadParentPortal = async (force = false) => {
         try {
-          const [students, classes, subjects, attendance, fees, homework, exams, marks, holidays, parentNotifs] = await Promise.all([
+          const [students, classes, subjects, attendance, fees, feeStructures, busRoutes, homework, exams, marks, holidays, parentNotifs] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "subjects", force).catch(() => []),
             fetchSchoolEntity(session, "attendance", force).catch(() => []),
             fetchSchoolEntity(session, "fee_payments", force).catch(() => []),
+            fetchSchoolEntity(session, "fee_structures", force).catch(() => []),
+            fetchSchoolEntity(session, "bus_routes", force).catch(() => []),
             fetchSchoolEntity(session, "homework_checks", force).catch(() => []),
             fetchSchoolEntity(session, "exams", force).catch(() => []),
             fetchSchoolEntity(session, "exam_marks", force).catch(() => []),
@@ -367,7 +385,7 @@
             fetchParentLiveNotifications(session, force).catch(() => [])
           ]);
 
-          allData = { students, classes, subjects, attendance, fees, homework, exams, marks, holidays, parentNotifs };
+          allData = { students, classes, subjects, attendance, fees, feeStructures, busRoutes, homework, exams, marks, holidays, parentNotifs };
 
           const keyMob = norm10(session.mobileNumber || session.username);
           const cleanUser = String(session.username || "").trim().toLowerCase();
