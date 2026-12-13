@@ -1609,10 +1609,25 @@ export async function verifyAndResetWebPassword(candidate, ctx, payload = {}) {
   return completePasswordRecoveryReset(candidate, ctx, payload.newPassword, payload.confirmPassword);
 }
 
+export function isMandatoryPasswordChangeActive(session = null) {
+  if (typeof document !== "undefined" && document.getElementById("vtMandatoryPwModal")) return true;
+  if (session && session.mustChangePassword) return true;
+  try {
+    const cur = getWebSession();
+    if (cur && cur.mustChangePassword) return true;
+  } catch (_) {}
+  return false;
+}
+
 export function ensureMandatoryPasswordChangeModal(session) {
   if (!session || !session.mustChangePassword) return Promise.resolve(true);
   const existing = document.getElementById("vtMandatoryPwModal");
   if (existing && existing._pendingPromise) return existing._pendingPromise;
+
+  // Close any competing popups immediately so Mandatory Password Change has strict exclusive priority
+  ["androidApkModal", "vtLiveTeacherPopup", "vtLiveParentPopup", "vtWebInterstitialBackdrop"].forEach((id) => {
+    document.getElementById(id)?.remove();
+  });
 
   const p = new Promise((resolve) => {
     const overlay = document.createElement("div");
@@ -1620,7 +1635,7 @@ export function ensureMandatoryPasswordChangeModal(session) {
     overlay.id = "vtMandatoryPwModal";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
-    overlay.style.zIndex = "300";
+    overlay.style.zIndex = "99999";
     overlay.innerHTML = `
       <div class="modal-box" style="max-width:460px;">
         <div class="modal-header">
@@ -3485,7 +3500,7 @@ export function startTeacherLiveNotificationWatcher(session) {
   if (!session || session.role !== "TEACHER") return;
   let running = false;
   const checkNow = async () => {
-    if (running || document.getElementById("vtLiveTeacherPopup")) return;
+    if (running || document.getElementById("vtLiveTeacherPopup") || isMandatoryPasswordChangeActive(session)) return;
     running = true;
     try {
       const list = await fetchTeacherLiveNotifications(session, true);
@@ -3678,7 +3693,7 @@ export function startParentLiveNotificationWatcher(session) {
   if (!session || session.role !== "PARENTS") return;
   let running = false;
   const checkNow = async () => {
-    if (running || document.getElementById("vtLiveParentPopup")) return;
+    if (running || document.getElementById("vtLiveParentPopup") || isMandatoryPasswordChangeActive(session)) return;
     running = true;
     try {
       const [list, students] = await Promise.all([
@@ -4218,7 +4233,7 @@ export async function shareSalarySlipSummaryWeb({ session, teacher, payment, led
 let _scrollLockInstalled = false;
 export function syncModalScrollLock() {
   const hasOpen = Boolean(
-    document.querySelector(".modal-overlay.open, .vt-live-popup-overlay, .nav-drawer.open, .vt-map-stage.fullscreen, .map-stage.fullscreen")
+    document.querySelector(".modal-overlay.open, .modal-backdrop.open, .vt-live-popup-overlay, .nav-drawer.open, .vt-map-stage.fullscreen, .map-stage.fullscreen")
   );
   document.documentElement.classList.toggle("modal-scroll-lock", hasOpen);
   document.body.classList.toggle("modal-scroll-lock", hasOpen);
@@ -4286,6 +4301,7 @@ export function isStandaloneInstalled() {
 }
 
 export async function maybeShowAndroidApkPopup() {
+  if (isMandatoryPasswordChangeActive()) return;
   if (!isAndroidMobile() || isStandaloneInstalled()) return;
   const lastDismiss = Number(localStorage.getItem(APK_DISMISS_KEY) || 0);
   if (Date.now() - lastDismiss < 6 * 60 * 60 * 1000) return;
@@ -4390,7 +4406,11 @@ export async function requireWebAuth(allowedRoles = null) {
       }
     } catch (_) {}
   }
-  if (allowedRoles && !allowedRoles.includes(session.role)) {
+  const isAdminEffective = isWebAdminRole(session.role, session.username) || Boolean(session.isAdminModeOn);
+  const isRoleAllowed = !allowedRoles
+    || allowedRoles.includes(session.role)
+    || (isAdminEffective && allowedRoles.includes("STANDARD_USER"));
+  if (!isRoleAllowed) {
     window.location.href = getHomeUrlForRole(session.role);
     return null;
   }
@@ -6554,11 +6574,12 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   document.body.classList.add("has-app-shell");
   const navItems = buildNavigationItems(session.role);
   const bottomItems = navItems.slice(0, 5);
+  const isAdminAccount = isWebAdminRole(session.role, session.username);
   const showAdminToggle = session.baseRole === "TEACHER" && Boolean(session.isTeacherAdminEligible);
   const isAdminModeOn = showAdminToggle && Boolean(session.isAdminModeOn);
-  const canSwitchSession = session.role === "STANDARD_USER" || isAdminModeOn;
+  const canSwitchSession = session.role === "STANDARD_USER" || isAdminAccount || isAdminModeOn;
   const isPersonalSessView = Boolean(session.isPersonalSessionOverride);
-  const showBellBtn = session.role === "TEACHER" || session.role === "STANDARD_USER";
+  const showBellBtn = session.role === "TEACHER" || session.role === "STANDARD_USER" || isAdminAccount || isAdminModeOn;
 
   const headerHtml = `
     <header class="app-header">
@@ -6613,7 +6634,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
           <a href="${item.href}" class="drawer-link ${item.key === activeKey ? "active" : ""}">
             <span>${item.icon}</span><span>${escapeHtml(item.label)}</span>
           </a>`).join("")}
-        ${session.role === "STANDARD_USER" ? `
+        ${(session.role === "STANDARD_USER" || isAdminAccount || isAdminModeOn) ? `
           <a href="./dashBoard.html?openSchoolProfile=1" class="drawer-link">
             <span>⚙️</span><span>विद्यालय प्रोफ़ाइल व एडमिन मोबाइल</span>
           </a>
@@ -6769,6 +6790,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
       const target = loadedSessions.find((s) => Number(s.id) === selectedSessId);
       if (!target) return;
       const newKey = sanitizeSessionKeyWeb(target.sessionName);
+      clearEntityCache(session);
       const updatedSession = {
         ...session,
         activeSessionId: Number(target.id || 1),
@@ -6776,7 +6798,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         sessionKey: newKey,
         isPersonalSessionOverride: target.isCurrent !== true
       };
-      saveWebSession(updatedSession, Boolean(session.rememberSession));
+      saveWebSession(updatedSession, session.rememberSession !== false);
       clearEntityCache(updatedSession);
       showToast(`👤 केवल आपके लिए सत्र '${target.sessionName}' लागू किया गया (अन्य यूजर्स अप्रभावित)।`);
       setTimeout(() => window.location.reload(), 350);
@@ -6821,6 +6843,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         ).catch(() => {});
 
         const newKey = sanitizeSessionKeyWeb(target.sessionName);
+        clearEntityCache(session);
         const updatedSession = {
           ...session,
           activeSessionId: Number(target.id || 1),
@@ -6828,7 +6851,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
           sessionKey: newKey,
           isPersonalSessionOverride: false
         };
-        saveWebSession(updatedSession, Boolean(session.rememberSession));
+        saveWebSession(updatedSession, session.rememberSession !== false);
         clearEntityCache(updatedSession);
         logWebActivity(
           updatedSession,
@@ -6902,13 +6925,15 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   }
   startWebUserPresence(session);
   checkWebSubscriptionStatus(session).then((subStatus) => {
-    if (subStatus && subStatus.expired) {
+    if (subStatus && subStatus.expired && !isMandatoryPasswordChangeActive(session)) {
       renderWebSubscriptionExpiredUi(subStatus);
     }
   }).catch(() => {});
-  import("./web-ads-manager.js")
-    .then((m) => m.initWebAdsForSession(session, activeKey))
-    .catch(() => {});
+  if (!isMandatoryPasswordChangeActive(session)) {
+    import("./web-ads-manager.js")
+      .then((m) => m.initWebAdsForSession(session, activeKey))
+      .catch(() => {});
+  }
 }
 
 export {
