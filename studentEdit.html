@@ -187,8 +187,14 @@
             </select>
           </div>
           <div class="form-group">
-            <label for="sPrevDues">पिछला बकाया (₹)</label>
-            <input type="number" id="sPrevDues" min="0" step="1" value="0" />
+            <label for="sPrevDues">पिछले सत्र की बकाया फीस (Previous Dues ₹)</label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input type="number" id="sPrevDues" min="0" step="1" value="0" style="flex:1;min-width:120px;" />
+              <button type="button" class="btn btn-outline btn-sm" id="fetchPrevDueEditBtn" style="white-space:nowrap;font-weight:700;border-color:#0284c7;color:#0369a1;background:#e0f2fe;">
+                🔄 पिछले सत्र से लाएँ
+              </button>
+            </div>
+            <div id="prevDueEditHint" style="font-size:11.5px;color:#475569;margin-top:4px;">यदि पिछले सत्र की बकाया ₹0 है, तो बटन से पिछले सत्र का वास्तविक बकाया ला सकते हैं।</div>
           </div>
         </div>
       </section>
@@ -397,6 +403,8 @@
       compressImageFileToJpegBase64,
       resolveEntityPhotoSrc,
       logWebActivity,
+      computePreviousSessionDueForStudentWeb,
+      propagateStudentDueToNextSessionWeb,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -662,6 +670,7 @@
           delete payload._fbKey;
 
           await saveSchoolEntityItem(session, "students", targetId, payload);
+          await propagateStudentDueToNextSessionWeb(session, targetId).catch(() => null);
 
           if (pendingPhotoBase64) {
             await uploadStudentPhotoWeb(session, targetId, pendingPhotoBase64);
@@ -689,7 +698,42 @@
         }
       });
 
+      const fetchPrevDueEditBtn = document.getElementById("fetchPrevDueEditBtn");
+      const prevDueEditHint = document.getElementById("prevDueEditHint");
+      const sPrevDuesInput = document.getElementById("sPrevDues");
+      const updatePrevDueBtnVisibility = () => {
+        if (!fetchPrevDueEditBtn) return;
+        const curVal = Number(sPrevDuesInput?.value || 0);
+        const isRteVal = document.getElementById("sIsRte")?.value === "true";
+        fetchPrevDueEditBtn.style.display = (!isRteVal && curVal <= 0) ? "" : "none";
+      };
+      sPrevDuesInput?.addEventListener("input", updatePrevDueBtnVisibility);
+      document.getElementById("sIsRte")?.addEventListener("change", updatePrevDueBtnVisibility);
+      fetchPrevDueEditBtn?.addEventListener("click", async () => {
+        fetchPrevDueEditBtn.disabled = true;
+        fetchPrevDueEditBtn.textContent = "⏳ जांच हो रही है...";
+        try {
+          const probe = {
+            id: existingStudent?.id || 0,
+            admissionNo: document.getElementById("sAdmissionNo")?.value?.trim() || "",
+            fullName: document.getElementById("sFullName")?.value?.trim() || "",
+            fatherName: document.getElementById("sFatherName")?.value?.trim() || ""
+          };
+          const res = await computePreviousSessionDueForStudentWeb(session, probe);
+          if (res.found) {
+            sPrevDuesInput.value = String(res.closingDue);
+            updatePrevDueBtnVisibility();
+          }
+          if (prevDueEditHint) prevDueEditHint.textContent = res.message;
+          showToast(res.message, !res.found);
+        } finally {
+          fetchPrevDueEditBtn.disabled = false;
+          fetchPrevDueEditBtn.textContent = "🔄 पिछले सत्र से लाएँ";
+        }
+      });
+
       await loadPage();
+      updatePrevDueBtnVisibility();
     }
   </script>
 </body>
