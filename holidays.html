@@ -68,11 +68,14 @@
       renderAppOnlyNoticeBox,
       logWebActivity,
       showToast,
-      escapeHtml
+      escapeHtml,
+      syncWebInternetTime,
+      getWebTrustedTodayIso
     } from "./assets/vidyatrack-core.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
     if (session) {
+      await syncWebInternetTime(1500).catch(() => {});
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
         "अवकाश सूचना का बल्क SMS / WhatsApp नोटिफिकेशन Android App से भेजा जा सकता है।"
       ]);
@@ -92,7 +95,7 @@
       document.getElementById("cancelModalBtn").addEventListener("click", closeModal);
       addBtn.addEventListener("click", () => {
         form.reset();
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getWebTrustedTodayIso();
         document.getElementById("hStart").value = today;
         document.getElementById("hEnd").value = today;
         errBox.style.display = "none";
@@ -102,7 +105,7 @@
       let holidaysList = [];
 
       const renderHolidays = () => {
-        const todayIso = new Date().toISOString().slice(0, 10);
+        const todayIso = getWebTrustedTodayIso();
         const sorted = [...holidaysList].sort((a, b) => String(a.startDate || a.date || "").localeCompare(String(b.startDate || b.date || "")));
         document.getElementById("holidayCount").textContent = sorted.length;
 
