@@ -32,7 +32,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.3";
+export const WEB_PORTAL_VERSION = "2.4";
 
 const SESSION_KEY = "vt_web_session_v1";
 const REMEMBER_LOGIN_KEY = "vt_web_remember_login_v1";
@@ -217,6 +217,7 @@ export async function fullLogout() {
   const cur = getWebSession();
   if (cur) {
     try { await stopWebTeacherPresence(cur); } catch (_) {}
+    try { await stopWebUserPresence(cur); } catch (_) {}
     try {
       await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से पूर्ण लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
     } catch (_) {}
@@ -233,6 +234,7 @@ export async function logoutSchoolUserOnly() {
   const cur = getWebSession();
   if (cur) {
     try { await stopWebTeacherPresence(cur); } catch (_) {}
+    try { await stopWebUserPresence(cur); } catch (_) {}
     try {
       await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से यूज़र लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
     } catch (_) {}
@@ -964,6 +966,7 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
   };
 
   saveWebSession(sessionObj, Boolean(rememberSession));
+  pushWebUserPresence(sessionObj, true, false).catch(() => {});
   logWebActivity(
     sessionObj,
     "WEB_LOGIN",
@@ -3891,7 +3894,8 @@ export function buildNavigationItems(role) {
       { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
       { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड रिज़ल्ट" },
       { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
-      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" }
+      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" },
+      { key: "help", href: "./help.html", icon: "❓", label: "सहायता एवं गाइड (FAQ)" }
     ];
   }
   if (role === "TEACHER") {
@@ -3904,7 +3908,8 @@ export function buildNavigationItems(role) {
       { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड" },
       { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
       { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
-      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" }
+      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" },
+      { key: "help", href: "./help.html", icon: "❓", label: "सहायता एवं गाइड (FAQ)" }
     ];
   }
   return [
@@ -3919,7 +3924,8 @@ export function buildNavigationItems(role) {
     { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
     { key: "periods", href: "./periods.html", icon: "🕒", label: "कालांश" },
     { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
-    { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" }
+    { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" },
+    { key: "help", href: "./help.html", icon: "❓", label: "सहायता एवं गाइड (FAQ)" }
   ];
 }
 
@@ -5890,7 +5896,149 @@ export async function stopWebTeacherPresence(session = null) {
   }
 }
 
+// ================= ALL-USER MULTI-DEVICE WEB PRESENCE (ANDROID ADMIN PARITY) =================
+const WEB_USER_DEVICE_KEY = "vt_web_device_id_v1";
+const _webUserPresenceState = {
+  timerId: null,
+  activeSession: null,
+  activeUserKey: "",
+  boundUnload: false
+};
+
+export function safeUserPresenceKey(username) {
+  const raw = String(username || "").trim().toLowerCase();
+  if (!raw) return "";
+  return raw.replace(/[.#$\[\]\/\s]+/g, "_");
+}
+
+export function getOrCreateWebDeviceId() {
+  try {
+    let id = localStorage.getItem(WEB_USER_DEVICE_KEY) || "";
+    if (!id || !id.startsWith("web_")) {
+      const rand = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+        ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+        : (Date.now().toString(36) + Math.random().toString(36).slice(2, 8)).slice(0, 12);
+      id = `web_${rand}`;
+      localStorage.setItem(WEB_USER_DEVICE_KEY, id);
+    }
+    return id;
+  } catch (_) {
+    return `web_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+export function getWebDeviceLabel() {
+  try {
+    const ua = String(navigator.userAgent || "");
+    let browser = "Web Browser";
+    if (/Edg\//i.test(ua)) browser = "Edge";
+    else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+    else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
+    else if (/Firefox\//i.test(ua)) browser = "Firefox";
+    else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Safari";
+
+    let os = "";
+    if (/iPhone/i.test(ua)) os = "iPhone";
+    else if (/iPad/i.test(ua)) os = "iPad";
+    else if (/Android/i.test(ua)) os = "Android";
+    else if (/Windows/i.test(ua)) os = "Windows";
+    else if (/Mac OS X|Macintosh/i.test(ua)) os = "Mac";
+    else if (/Linux/i.test(ua)) os = "Linux";
+
+    return os ? `${browser} • ${os}` : browser;
+  } catch (_) {
+    return "Web Browser";
+  }
+}
+
+export async function pushWebUserPresence(session, isOnline, useKeepalive = false) {
+  const uKey = safeUserPresenceKey(session?.username);
+  if (!session || !uKey) return;
+  const nowMs = Date.now();
+  const deviceId = getOrCreateWebDeviceId();
+  const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim();
+  const payload = {
+    username: String(session.username || "").trim(),
+    displayName: String(session.displayName || session.username || "").trim(),
+    role: String(session.baseRole || session.role || "").trim().toUpperCase(),
+    schoolCode: String(session.schoolCodeNumber || "").trim(),
+    platform: "WEB",
+    deviceId,
+    deviceName: getWebDeviceLabel(),
+    appVersion: `Web v${WEB_PORTAL_VERSION}`,
+    loginEmail,
+    isOnline: Boolean(isOnline),
+    lastSeenMs: nowMs,
+    lastLoginMs: Number(session.loggedInAt || nowMs)
+  };
+  const cleanBase = PRIMARY_RTDB_URL.replace(/\/+$/, "");
+  const cleanPath = `User_Presence/${uKey}/${deviceId}`;
+  try {
+    const token = await getAuthTokenForUrl(cleanBase, "");
+    const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
+    await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify(payload),
+      keepalive: Boolean(useKeepalive)
+    });
+  } catch (_) {}
+}
+
+export function startWebUserPresence(session) {
+  const uKey = safeUserPresenceKey(session?.username);
+  if (!session || !uKey) return;
+  if (_webUserPresenceState.activeUserKey && _webUserPresenceState.activeUserKey !== uKey && _webUserPresenceState.activeSession) {
+    pushWebUserPresence(_webUserPresenceState.activeSession, false, false).catch(() => {});
+  }
+  _webUserPresenceState.activeSession = session;
+  _webUserPresenceState.activeUserKey = uKey;
+  if (_webUserPresenceState.timerId) {
+    clearInterval(_webUserPresenceState.timerId);
+    _webUserPresenceState.timerId = null;
+  }
+  pushWebUserPresence(session, true, false).catch(() => {});
+  _webUserPresenceState.timerId = setInterval(() => {
+    if (document.visibilityState !== "hidden" && _webUserPresenceState.activeSession) {
+      pushWebUserPresence(_webUserPresenceState.activeSession, true, false).catch(() => {});
+    }
+  }, WEB_PRESENCE_HEARTBEAT_MS);
+
+  if (!_webUserPresenceState.boundUnload) {
+    _webUserPresenceState.boundUnload = true;
+    const markUserOfflineBestEffort = () => {
+      const s = _webUserPresenceState.activeSession;
+      if (s && _webUserPresenceState.activeUserKey) {
+        pushWebUserPresence(s, false, true).catch(() => {});
+      }
+    };
+    window.addEventListener("pagehide", markUserOfflineBestEffort);
+    window.addEventListener("beforeunload", markUserOfflineBestEffort);
+    document.addEventListener("visibilitychange", () => {
+      const s = _webUserPresenceState.activeSession;
+      if (!s || !_webUserPresenceState.activeUserKey) return;
+      if (document.visibilityState === "visible") {
+        pushWebUserPresence(s, true, false).catch(() => {});
+      }
+    });
+  }
+}
+
+export async function stopWebUserPresence(session = null) {
+  const targetSession = session || _webUserPresenceState.activeSession;
+  if (_webUserPresenceState.timerId) {
+    clearInterval(_webUserPresenceState.timerId);
+    _webUserPresenceState.timerId = null;
+  }
+  _webUserPresenceState.activeUserKey = "";
+  _webUserPresenceState.activeSession = null;
+  if (targetSession) {
+    await pushWebUserPresence(targetSession, false, true).catch(() => {});
+  }
+}
+
 export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
+  document.body.classList.add("has-app-shell");
   const navItems = buildNavigationItems(session.role);
   const bottomItems = navItems.slice(0, 5);
   const showAdminToggle = session.baseRole === "TEACHER" && Boolean(session.isTeacherAdminEligible);
@@ -5914,6 +6062,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
           </button>
         ` : ""}
         ${showBellBtn ? `<button type="button" class="icon-btn" id="shellBellBtn" title="स्वचालित स्कूल बेल व वॉयस अलर्ट">🔔 बेल</button>` : ""}
+        <a href="./help.html" class="icon-btn ${activeKey === "help" ? "active" : ""}" id="shellHelpBtn" title="सहायता व चरणबद्ध गाइड (Help & FAQ)">❓ मदद</a>
         ${onRefresh ? `<button type="button" class="icon-btn" id="shellRefreshBtn" title="डेटा रीफ़्रेश करें">↻</button>` : ""}
         <button type="button" class="icon-btn" id="shellLogoutBtn" title="लॉगआउट">बाहर</button>
       </div>
@@ -6032,6 +6181,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   if (Number(session.teacherId || 0) > 0) {
     startWebTeacherPresence(session);
   }
+  startWebUserPresence(session);
   checkWebSubscriptionStatus(session).then((subStatus) => {
     if (subStatus && subStatus.expired) {
       renderWebSubscriptionExpiredUi(subStatus);
