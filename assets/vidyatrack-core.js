@@ -38,7 +38,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.5";
+export const WEB_PORTAL_VERSION = "2.6";
 
 // ================= TAMPER-RESISTANT WEB INTERNET TIME MANAGER (ANDROID PARITY) =================
 const WEB_TIME_ANCHOR_KEY = "vt_web_internet_time_anchor_v1";
@@ -524,6 +524,19 @@ export async function rtdbPatch(baseUrl, path, dataObj, webApiKey = "") {
     throw new Error(`डेटा अपडेट करने में त्रुटि (${res.status}): ${txt.slice(0, 140)}`);
   }
   return res.json();
+}
+
+export async function rtdbDelete(baseUrl, path, webApiKey = "") {
+  const cleanBase = (baseUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
+  const cleanPath = String(path || "").replace(/^\/+/, "").replace(/\.json$/, "");
+  const token = await getAuthTokenForUrl(cleanBase, webApiKey);
+  const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
+  const res = await fetch(url, { method: "DELETE" });
+  if (!res.ok) {
+    const txt = await res.text().catch(() => "");
+    throw new Error(`डेटा हटाने में त्रुटि (${res.status}): ${txt.slice(0, 140)}`);
+  }
+  return true;
 }
 
 export function normalizeFirebaseCollection(raw) {
@@ -2138,6 +2151,127 @@ export async function saveSchoolEntityItem(session, entityName, id, payloadObj) 
   await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
   clearEntityCache(session, entityName);
   await emitLiveSignal(session, entityName, `${session.sessionKey}/${entityName}/${id}`);
+}
+
+export async function deleteSchoolEntityItem(session, entityName, id) {
+  const path = resolveSchoolPath(session, `${entityName}/${id}`);
+  await rtdbDelete(session.dataUrl, path, session.webApiKey);
+  clearEntityCache(session, entityName);
+  await emitLiveSignal(session, entityName, `${session.sessionKey}/${entityName}/${id}`);
+}
+
+/**
+ * Canonical Student Fee Calculation (Android FeeCalculator.kt exact parity):
+ * 1. RTE student => ₹0
+ * 2. Class Profile `classFee` (> 0) => ALWAYS primary source of truth
+ * 3. Current-session `fee_structures` sum => fallback only when Class Profile `classFee` is 0
+ * 4. Otherwise => ₹0
+ */
+export function resolveWebBaseClassFee(isRte, schoolClass, classFeeStructures = []) {
+  if (isRte) return 0;
+  const profileFee = Number(schoolClass?.classFee || 0);
+  if (profileFee > 0) return profileFee;
+  if (Array.isArray(classFeeStructures) && classFeeStructures.length > 0) {
+    return Math.max(0, classFeeStructures.reduce((s, x) => s + Number(x?.amount || 0), 0));
+  }
+  return 0;
+}
+
+export function computeWebStudentFeeSummary(
+  student,
+  { classes = [], feeStructures = [], busRoutes = [], exams = [], feePayments = [] } = {}
+) {
+  const cid = Number(student?.classId || 0);
+  const sid = Number(student?.id || 0);
+  const isRte = Boolean(student?.isRte);
+  const cls = (classes || []).find((c) => Number(c.id) === cid) || null;
+  const clsStructs = (feeStructures || []).filter((fs) => Number(fs.classId) === cid);
+  const busRoute = student?.isBusUser && Number(student?.busRouteId) > 0
+    ? ((busRoutes || []).find((b) => Number(b.id) === Number(student.busRouteId)) || null)
+    : null;
+  const baseClassFee = resolveWebBaseClassFee(isRte, cls, clsStructs);
+  const busAnnualFee = (isRte || !student?.isBusUser || !busRoute) ? 0 : Math.max(0, Number(busRoute.monthlyFare || 0) * 10);
+  const clsExams = (exams || []).filter((e) => Number(e.classId) === cid);
+  const totalExamFee = isRte ? 0 : Math.max(0, clsExams.reduce((s, e) => s + Number(e.examFee || 0), 0));
+  const previousDues = isRte ? 0 : Math.max(0, Number(student?.previousDues ?? student?.previousYearDues ?? 0));
+  const currentYearFee = isRte ? 0 : (baseClassFee + busAnnualFee + totalExamFee);
+  const totalSessionFee = isRte ? 0 : (currentYearFee + previousDues);
+  const payments = (feePayments || []).filter((f) => Number(f.studentId) === sid);
+  const totalPaid = Math.max(0, payments.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0));
+  const currentDue = isRte ? 0 : Math.max(0, totalSessionFee - totalPaid);
+  const isFullyPaid = !isRte && totalSessionFee > 0 && totalPaid >= totalSessionFee;
+  return {
+    cls,
+    busRoute,
+    baseClassFee,
+    busAnnualFee,
+    totalExamFee,
+    previousDues,
+    currentYearFee,
+    totalSessionFee,
+    totalPaid,
+    currentDue,
+    isFullyPaid,
+    payments
+  };
+}
+
+export async function applyClassFeeStructureBatchWeb(session, classesList, classFeesById, existingFeeStructures = []) {
+  const sessId = Number(session.sessionId || 1);
+  const sessName = session.sessionName || session.sessionKey || "वर्तमान सत्र";
+  let nextFsId = (existingFeeStructures || []).reduce((m, x) => Math.max(m, Number(x.id || 0)), 0);
+  let updatedCount = 0;
+
+  for (const cls of (classesList || [])) {
+    const cid = Number(cls.id || 0);
+    if (cid <= 0) continue;
+    if (!(cid in classFeesById)) continue;
+    const cleanFee = Math.max(0, Number(classFeesById[cid] || 0));
+
+    // 1. Update Class Profile `classFee` in Cloud
+    const updatedClassPayload = {
+      ...cls,
+      id: cid,
+      classFee: cleanFee,
+      currentSessionId: sessId,
+      updatedAt: Date.now()
+    };
+    await saveSchoolEntityItem(session, "classes", cid, updatedClassPayload);
+
+    // 2. Clean old conflicting fee_structures for this class in current session & write canonical entry
+    const oldForClass = (existingFeeStructures || []).filter((fs) => Number(fs.classId) === cid);
+    for (const oldFs of oldForClass) {
+      if (Number(oldFs.id) > 0) {
+        await deleteSchoolEntityItem(session, "fee_structures", oldFs.id).catch(() => {});
+      }
+    }
+    if (cleanFee > 0) {
+      nextFsId += 1;
+      const fsPayload = {
+        id: nextFsId,
+        classId: cid,
+        feeName: "वार्षिक कक्षा फीस (Class Fee)",
+        amount: cleanFee,
+        frequency: "ANNUAL",
+        sessionId: sessId,
+        currentSessionId: sessId,
+        updatedAt: Date.now()
+      };
+      await saveSchoolEntityItem(session, "fee_structures", nextFsId, fsPayload);
+    }
+    updatedCount++;
+  }
+
+  try {
+    await logWebActivity(
+      session,
+      "UPDATE_FEE_STRUCTURE",
+      `फीस स्ट्रक्चर अपडेट (${sessName})`,
+      `वर्तमान सत्र (${sessName}) की सभी ${updatedCount} कक्षाओं की प्रोफ़ाइल में फीस अपडेट व लागू की गई।`
+    );
+  } catch (_) {}
+
+  return { updatedCount, sessionName: sessName };
 }
 
 // Exact Android Firebase RTDB parity for Student Attendance:
