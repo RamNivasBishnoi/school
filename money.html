@@ -681,14 +681,14 @@
         const clsStructs = state.feeStructures.filter((fs) => Number(fs.classId) === Number(student.classId));
         const busRoute = student.isBusUser && student.busRouteId ? getBusMap().get(Number(student.busRouteId)) : null;
         const busAnnualFee = (student.isRte || !student.isBusUser || !busRoute) ? 0 : Number(busRoute.monthlyFare || 0) * 10;
+        const profileClassFee = Number(cls?.classFee || 0);
+        const structClassFee = clsStructs.reduce((s, x) => s + Number(x.amount || 0), 0);
         const baseClassFee = student.isRte
           ? 0
-          : (clsStructs.length > 0
-              ? clsStructs.reduce((s, x) => s + Number(x.amount || 0), 0)
-              : (Number(cls?.classFee || 0) > 0 ? Number(cls.classFee) : 22000));
+          : (profileClassFee > 0 ? profileClassFee : (clsStructs.length > 0 ? Math.max(0, structClassFee) : 0));
         const clsExams = state.exams.filter((e) => Number(e.classId) === Number(student.classId));
         const totalExamFee = student.isRte ? 0 : clsExams.reduce((s, e) => s + Number(e.examFee || 0), 0);
-        const previousDues = Number(student.previousDues ?? student.previousYearDues ?? 0);
+        const previousDues = student.isRte ? 0 : Math.max(0, Number(student.previousDues ?? student.previousYearDues ?? 0));
         const totalSessionFee = student.isRte ? 0 : (baseClassFee + busAnnualFee + totalExamFee + previousDues);
         const totalPaid = stuFees.reduce((s, f) => s + Number(f.amountPaid ?? f.amount ?? f.paidAmount ?? 0), 0);
         const currentDue = student.isRte ? 0 : Math.max(0, totalSessionFee - totalPaid);
