@@ -100,6 +100,7 @@
       background: #22c55e;
       border: 2.5px solid #ffffff;
       box-shadow: 0 1px 4px rgba(22, 163, 74, 0.45);
+      z-index: 3;
     }
     .fellow-name {
       font-size: 12px;
@@ -193,7 +194,6 @@
     <section class="fellow-teachers-wrap" id="fellowTeachersSection" style="display:none;" aria-label="साथी अध्यापक">
       <div class="fellow-teachers-notch">
         <span>👥 साथी अध्यापक</span>
-        <span id="fellowTeachersCountBadge" style="font-size:11px;font-weight:700;color:#1d4ed8;"></span>
       </div>
       <div class="fellow-track" id="fellowTeachersTrack"></div>
     </section>
@@ -427,6 +427,11 @@
       resolveTeacherScope,
       fetchTeacherPresenceMap,
       isWebTeacherOnline,
+      startWebTeacherPresence,
+      syncWebInternetTime,
+      getWebTrustedNowMs,
+      getWebTrustedDate,
+      getWebTrustedTodayIso,
       fetchTeacherLiveNotifications,
       filterActiveNotificationsForTeacher,
       markTeacherNotificationSeen,
@@ -685,6 +690,7 @@
       let fellowResumeTimer = null;
       let latestFellowTeachersData = [];
       let latestPresenceMap = new Map();
+      let latestSchoolTimingNode = null;
       let teacherPhotosMap = new Map();
 
       const stopFellowCarousel = () => {
@@ -697,7 +703,6 @@
       const renderFellowTeachersStrip = (fellows, presenceMap) => {
         const sec = document.getElementById("fellowTeachersSection");
         const track = document.getElementById("fellowTeachersTrack");
-        const cntBadge = document.getElementById("fellowTeachersCountBadge");
         if (!sec || !track) return;
         if (!Array.isArray(fellows) || fellows.length === 0) {
           stopFellowCarousel();
@@ -705,11 +710,7 @@
           return;
         }
         sec.style.display = "";
-        const nowMs = Date.now();
-        const onlineCount = fellows.filter((f) => isWebTeacherOnline(presenceMap.get(Number(f.id)), nowMs)).length;
-        if (cntBadge) {
-          cntBadge.textContent = onlineCount > 0 ? `(${fellows.length} • ${onlineCount} ऑनलाइन)` : `(${fellows.length})`;
-        }
+        const nowMs = getWebTrustedNowMs(latestSchoolTimingNode);
 
         const buildCardHtml = (f) => {
           const isOnline = isWebTeacherOnline(presenceMap.get(Number(f.id)), nowMs);
@@ -851,7 +852,9 @@
       const loadPortal = async (force = false) => {
         const myLoadSeq = ++portalLoadSeq;
         try {
-          const todayIso = getLocalIsoDate();
+          await syncWebInternetTime(1800).catch(() => {});
+          let todayDateObj = getWebTrustedDate(latestSchoolTimingNode);
+          let todayIso = getWebTrustedTodayIso(latestSchoolTimingNode);
           const quickSelfAttPath = (session.role === "TEACHER" && Number(session.teacherId || 0) > 0)
             ? `${session.nodeName}/${session.sessionKey}/attendance/teacher_attendance/TEACHER_${Number(session.teacherId)}_${todayIso}`
             : "";
@@ -875,6 +878,9 @@
             fetchTeacherPhotosMap(session, force).catch(() => new Map())
           ]);
           if (myLoadSeq !== portalLoadSeq) return;
+          latestSchoolTimingNode = schoolTimingNode;
+          todayDateObj = getWebTrustedDate(schoolTimingNode);
+          todayIso = getWebTrustedTodayIso(schoolTimingNode);
           allClassesCache = classes;
           latestPresenceMap = initialPresenceMap;
           teacherPhotosMap = loadedTeacherPhotosMap instanceof Map ? loadedTeacherPhotosMap : new Map();
@@ -983,12 +989,15 @@
           }
 
           const myTeacherId = Number(myTeacher?.id || session.teacherId || 0);
+          if (myTeacherId > 0 && Number(session.teacherId || 0) !== myTeacherId) {
+            startWebTeacherPresence({ ...session, teacherId: myTeacherId });
+          }
           const classMap = new Map(classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
           const subjectMap = new Map(subjects.map((s) => [Number(s.id), s.subjectName || `Subject ${s.id}`]));
 
-          const dayIdx = new Date().getDay();
+          const dayIdx = todayDateObj.getDay();
           const todayEng = DAYS[dayIdx];
-          document.getElementById("kpiDayLabel").textContent = `${DAYS_HI[dayIdx]} (${todayEng})`;
+          document.getElementById("kpiDayLabel").textContent = `${DAYS_HI[dayIdx]} • ${formatIsoToDisplayDate(todayIso)}`;
           document.getElementById("todayPeriodsTitle").textContent = `🕒 आज (${DAYS_HI[dayIdx]}) के कालांश`;
 
           const myPeriods = periods.filter((p) => {
@@ -1018,7 +1027,7 @@
           }
 
           const holidaySet = buildHolidaySet(holidays);
-          const isTodaySunday = new Date().getDay() === 0;
+          const isTodaySunday = todayDateObj.getDay() === 0;
           const isTodayHoliday = holidaySet.has(todayIso);
           const isTodayHolidayOrSunday = isTodaySunday || isTodayHoliday;
 
@@ -1031,18 +1040,19 @@
             .sort((a, b) => Number(a.periodNumber || 0) - Number(b.periodNumber || 0));
 
           const renderSelfAttAndPeriods = (todaySelfAttRecord, fullAttListForIdAlloc = []) => {
+            const liveNowDate = getWebTrustedDate(schoolTimingNode);
             const teacherDayEval = evaluateWebTeacherDayStatus(
               todaySelfAttRecord,
               schoolTimingNode,
               isTodayHolidayOrSunday,
-              new Date()
+              liveNowDate
             );
             const isPresentNow = session.role === "STANDARD_USER" || teacherDayEval.isEffectivePresentNow;
 
             const selfAttCardEl = document.getElementById("teacherSelfAttCard");
             if (session.role === "TEACHER" && myTeacherId > 0) {
               selfAttCardEl.style.display = "";
-              const timeWindow = computeAttendanceTimeWindow(schoolTimingNode, new Date());
+              const timeWindow = computeAttendanceTimeWindow(schoolTimingNode, liveNowDate);
               const badgeEl = document.getElementById("selfPortalAttBadge");
               const bannerEl = document.getElementById("selfPortalTimeWindowBanner");
               const btnPresent = document.getElementById("selfPortalMarkPresentBtn");
@@ -1115,7 +1125,7 @@
                   btnPresent.textContent = "✓ P (दोनों मीटिंग)";
 
                   const saveSelfPortalPair = async (m1Val, m2Val, labelText) => {
-                    const liveWin = computeAttendanceTimeWindow(schoolTimingNode, new Date());
+                    const liveWin = computeAttendanceTimeWindow(schoolTimingNode, getWebTrustedDate(schoolTimingNode));
                     if (isTodayHolidayOrSunday || !liveWin.isAllowedNow) {
                       showToast(liveWin.blockedHindiMessage);
                       return;
