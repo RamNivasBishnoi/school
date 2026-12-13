@@ -503,8 +503,7 @@
           tr.addEventListener("click", (e) => {
             if (e.target.closest("button, a, input, select")) return;
             const id = Number(tr.getAttribute("data-id"));
-            const tch = teachersList.find((x) => Number(x.id) === id);
-            if (tch) openTeacherProfileModal(tch);
+            if (id > 0) window.location.href = `./teacherProfile.html?id=${encodeURIComponent(id)}`;
           });
         });
 
