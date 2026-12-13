@@ -38,7 +38,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.6";
+export const WEB_PORTAL_VERSION = "2.7";
 
 // ================= TAMPER-RESISTANT WEB INTERNET TIME MANAGER (ANDROID PARITY) =================
 const WEB_TIME_ANCHOR_KEY = "vt_web_internet_time_anchor_v1";
@@ -2217,8 +2217,8 @@ export function computeWebStudentFeeSummary(
 }
 
 export async function applyClassFeeStructureBatchWeb(session, classesList, classFeesById, existingFeeStructures = []) {
-  const sessId = Number(session.sessionId || 1);
-  const sessName = session.sessionName || session.sessionKey || "वर्तमान सत्र";
+  const sessId = Number(session.activeSessionId || session.sessionId || 1);
+  const sessName = session.activeSessionName || session.sessionName || session.sessionKey || "वर्तमान सत्र";
   let nextFsId = (existingFeeStructures || []).reduce((m, x) => Math.max(m, Number(x.id || 0)), 0);
   let updatedCount = 0;
 
@@ -2262,6 +2262,14 @@ export async function applyClassFeeStructureBatchWeb(session, classesList, class
     updatedCount++;
   }
 
+  // 3. If editing class fees inside an older academic session, propagate updated student closing dues to next session
+  try {
+    const editedClassIds = new Set(Object.keys(classFeesById || {}).map((k) => Number(k)).filter((n) => n > 0));
+    if (editedClassIds.size > 0) {
+      await propagateClassStudentsDueToNextSessionWeb(session, editedClassIds).catch(() => {});
+    }
+  } catch (_) {}
+
   try {
     await logWebActivity(
       session,
@@ -2272,6 +2280,255 @@ export async function applyClassFeeStructureBatchWeb(session, classesList, class
   } catch (_) {}
 
   return { updatedCount, sessionName: sessName };
+}
+
+// ==================== CROSS-SESSION PREVIOUS DUES LOOKUP & FORWARD PROPAGATION ====================
+function sanitizeSessionKeyWeb(sessionName) {
+  return String(sessionName || "").trim().replace(/[.#$\[\]\/]/g, "_");
+}
+
+function extractSessionStartYearWeb(sess) {
+  const nameMatch = String(sess?.sessionName || "").match(/(?:19|20)\d{2}/);
+  if (nameMatch) return Number(nameMatch[0]);
+  const dateMatch = String(sess?.startDate || "").match(/(?:19|20)\d{2}/);
+  if (dateMatch) return Number(dateMatch[0]);
+  return 0;
+}
+
+export function sortSessionsChronologicallyWeb(sessions = []) {
+  return [...(sessions || [])].sort((a, b) => {
+    const ya = extractSessionStartYearWeb(a);
+    const yb = extractSessionStartYearWeb(b);
+    if (ya !== yb) return ya - yb;
+    const na = String(a?.sessionName || "");
+    const nb = String(b?.sessionName || "");
+    if (na !== nb) return na.localeCompare(nb);
+    return Number(a?.id || 0) - Number(b?.id || 0);
+  });
+}
+
+function findAdjacentSessionWeb(session, sessionsList, offset) {
+  const sorted = sortSessionsChronologicallyWeb(sessionsList);
+  if (sorted.length < 2) return null;
+  const curId = Number(session?.activeSessionId || 0);
+  const curName = String(session?.activeSessionName || "").trim().toLowerCase();
+  const idx = sorted.findIndex((s) =>
+    (curName && String(s.sessionName || "").trim().toLowerCase() === curName) ||
+    (curId > 0 && Number(s.id) === curId)
+  );
+  if (idx < 0) return null;
+  const targetIdx = idx + offset;
+  return targetIdx >= 0 && targetIdx < sorted.length ? sorted[targetIdx] : null;
+}
+
+function matchStudentInCollectionWeb(target, list = []) {
+  if (!target || !Array.isArray(list) || !list.length) return null;
+  const tid = Number(target.id || 0);
+  if (tid > 0) {
+    const byId = list.find((s) => Number(s.id) === tid);
+    if (byId) return byId;
+  }
+  const sr = String(target.admissionNo || "").trim().toLowerCase();
+  if (sr) {
+    const bySr = list.find((s) => String(s.admissionNo || "").trim().toLowerCase() === sr);
+    if (bySr) return bySr;
+  }
+  const nm = String(target.fullName || "").trim().toLowerCase();
+  const fn = String(target.fatherName || "").trim().toLowerCase();
+  if (nm) {
+    const byName = list.find((s) =>
+      String(s.fullName || "").trim().toLowerCase() === nm &&
+      (!fn || String(s.fatherName || "").trim().toLowerCase() === fn)
+    );
+    if (byName) return byName;
+  }
+  return null;
+}
+
+async function fetchSessionNodeCollectionWeb(session, sessionKey, entityName) {
+  const raw = await rtdbGet(session.dataUrl, `${session.nodeName}/${sessionKey}/${entityName}`, session.webApiKey).catch(() => null);
+  return normalizeFirebaseCollection(raw);
+}
+
+export async function computePreviousSessionDueForStudentWeb(session, student) {
+  try {
+    const rawSessions = await rtdbGet(session.dataUrl, `${session.nodeName}/sessions`, session.webApiKey).catch(() => null);
+    const sessions = normalizeFirebaseCollection(rawSessions);
+    const prevSession = findAdjacentSessionWeb(session, sessions, -1);
+    if (!prevSession) {
+      return {
+        found: false,
+        previousSessionName: "",
+        closingDue: 0,
+        message: "विद्यालय में कोई पिछला सत्र उपलब्ध नहीं है।"
+      };
+    }
+
+    const prevKey = sanitizeSessionKeyWeb(prevSession.sessionName);
+    const [prevStudents, prevClasses, prevFeeStructures, prevBusRoutes, prevExams, prevPayments] = await Promise.all([
+      fetchSessionNodeCollectionWeb(session, prevKey, "students"),
+      fetchSessionNodeCollectionWeb(session, prevKey, "classes"),
+      fetchSessionNodeCollectionWeb(session, prevKey, "fee_structures"),
+      fetchSessionNodeCollectionWeb(session, prevKey, "bus_routes"),
+      fetchSessionNodeCollectionWeb(session, prevKey, "exams"),
+      fetchSessionNodeCollectionWeb(session, prevKey, "fee_payments")
+    ]);
+
+    const matchedPrev = matchStudentInCollectionWeb(student, prevStudents);
+    if (!matchedPrev) {
+      return {
+        found: false,
+        previousSessionName: prevSession.sessionName,
+        closingDue: 0,
+        message: `पिछले सत्र (${prevSession.sessionName}) में यह विद्यार्थी रिकॉर्ड नहीं मिला।`
+      };
+    }
+
+    const summary = computeWebStudentFeeSummary(matchedPrev, {
+      classes: prevClasses,
+      feeStructures: prevFeeStructures,
+      busRoutes: prevBusRoutes,
+      exams: prevExams,
+      feePayments: prevPayments
+    });
+
+    const closingDue = Math.max(0, Math.round(summary.currentDue * 100) / 100);
+    return {
+      found: true,
+      previousSessionName: prevSession.sessionName,
+      closingDue,
+      message: closingDue > 0
+        ? `पिछले सत्र (${prevSession.sessionName}) से बकाया ₹${Math.round(closingDue)} मिला (कुल: ₹${Math.round(summary.totalSessionFee)}, जमा: ₹${Math.round(summary.totalPaid)})।`
+        : `पिछले सत्र (${prevSession.sessionName}) में इस विद्यार्थी की कोई बकाया फीस नहीं है (₹0)।`
+    };
+  } catch (err) {
+    return {
+      found: false,
+      previousSessionName: "",
+      closingDue: 0,
+      message: err?.message || "पिछले सत्र का बकाया प्राप्त करने में त्रुटि आई।"
+    };
+  }
+}
+
+export async function propagateStudentDueToNextSessionWeb(session, studentId) {
+  const sid = Number(studentId || 0);
+  if (!session || sid <= 0) return null;
+  try {
+    const rawSessions = await rtdbGet(session.dataUrl, `${session.nodeName}/sessions`, session.webApiKey).catch(() => null);
+    const sessions = normalizeFirebaseCollection(rawSessions);
+    const nextSession = findAdjacentSessionWeb(session, sessions, +1);
+    if (!nextSession) return null;
+
+    const curKey = session.sessionKey;
+    const nextKey = sanitizeSessionKeyWeb(nextSession.sessionName);
+    const [curStudents, curClasses, curFeeStructures, curBusRoutes, curExams, curPayments, nextStudents] = await Promise.all([
+      fetchSessionNodeCollectionWeb(session, curKey, "students"),
+      fetchSessionNodeCollectionWeb(session, curKey, "classes"),
+      fetchSessionNodeCollectionWeb(session, curKey, "fee_structures"),
+      fetchSessionNodeCollectionWeb(session, curKey, "bus_routes"),
+      fetchSessionNodeCollectionWeb(session, curKey, "exams"),
+      fetchSessionNodeCollectionWeb(session, curKey, "fee_payments"),
+      fetchSessionNodeCollectionWeb(session, nextKey, "students")
+    ]);
+
+    const curStu = curStudents.find((s) => Number(s.id) === sid);
+    if (!curStu) return null;
+    const matchedNext = matchStudentInCollectionWeb(curStu, nextStudents);
+    if (!matchedNext) return null;
+
+    const summary = computeWebStudentFeeSummary(curStu, {
+      classes: curClasses,
+      feeStructures: curFeeStructures,
+      busRoutes: curBusRoutes,
+      exams: curExams,
+      feePayments: curPayments
+    });
+    const newDue = Math.max(0, Math.round(summary.currentDue * 100) / 100);
+    const now = Date.now();
+    const targetKey = matchedNext._fbKey || String(matchedNext.id);
+
+    await rtdbPatch(
+      session.dataUrl,
+      `${session.nodeName}/${nextKey}/students/${targetKey}`,
+      { previousDues: newDue, updatedAt: now },
+      session.webApiKey
+    );
+    await rtdbPatch(
+      session.dataUrl,
+      `${session.nodeName}/system_config/meta_versions/${nextKey}`,
+      { students: now },
+      session.webApiKey
+    ).catch(() => {});
+    await rtdbPatch(
+      session.dataUrl,
+      `${session.nodeName}/system_config/live_meta`,
+      { entity: "students", op: "patch", path: `/${nextKey}/students/${targetKey}`, scope: nextKey, sender: "vidyatrack_web", ts: now },
+      session.webApiKey
+    ).catch(() => {});
+
+    return { updated: true, nextSessionName: nextSession.sessionName, closingDue: newDue };
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function propagateClassStudentsDueToNextSessionWeb(session, classIdSet) {
+  if (!session || !classIdSet || classIdSet.size === 0) return 0;
+  try {
+    const rawSessions = await rtdbGet(session.dataUrl, `${session.nodeName}/sessions`, session.webApiKey).catch(() => null);
+    const sessions = normalizeFirebaseCollection(rawSessions);
+    const nextSession = findAdjacentSessionWeb(session, sessions, +1);
+    if (!nextSession) return 0;
+
+    const curKey = session.sessionKey;
+    const nextKey = sanitizeSessionKeyWeb(nextSession.sessionName);
+    const [curStudents, curClasses, curFeeStructures, curBusRoutes, curExams, curPayments, nextStudents] = await Promise.all([
+      fetchSessionNodeCollectionWeb(session, curKey, "students"),
+      fetchSessionNodeCollectionWeb(session, curKey, "classes"),
+      fetchSessionNodeCollectionWeb(session, curKey, "fee_structures"),
+      fetchSessionNodeCollectionWeb(session, curKey, "bus_routes"),
+      fetchSessionNodeCollectionWeb(session, curKey, "exams"),
+      fetchSessionNodeCollectionWeb(session, curKey, "fee_payments"),
+      fetchSessionNodeCollectionWeb(session, nextKey, "students")
+    ]);
+
+    let updated = 0;
+    const now = Date.now();
+    for (const curStu of curStudents) {
+      if (curStu.isActive === false) continue;
+      if (!classIdSet.has(Number(curStu.classId || 0))) continue;
+      const matchedNext = matchStudentInCollectionWeb(curStu, nextStudents);
+      if (!matchedNext) continue;
+      const summary = computeWebStudentFeeSummary(curStu, {
+        classes: curClasses,
+        feeStructures: curFeeStructures,
+        busRoutes: curBusRoutes,
+        exams: curExams,
+        feePayments: curPayments
+      });
+      const newDue = Math.max(0, Math.round(summary.currentDue * 100) / 100);
+      const targetKey = matchedNext._fbKey || String(matchedNext.id);
+      await rtdbPatch(
+        session.dataUrl,
+        `${session.nodeName}/${nextKey}/students/${targetKey}`,
+        { previousDues: newDue, updatedAt: now },
+        session.webApiKey
+      );
+      updated++;
+    }
+    if (updated > 0) {
+      await rtdbPatch(
+        session.dataUrl,
+        `${session.nodeName}/system_config/meta_versions/${nextKey}`,
+        { students: now },
+        session.webApiKey
+      ).catch(() => {});
+    }
+    return updated;
+  } catch (_) {
+    return 0;
+  }
 }
 
 // Exact Android Firebase RTDB parity for Student Attendance:
@@ -6299,6 +6556,8 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   const bottomItems = navItems.slice(0, 5);
   const showAdminToggle = session.baseRole === "TEACHER" && Boolean(session.isTeacherAdminEligible);
   const isAdminModeOn = showAdminToggle && Boolean(session.isAdminModeOn);
+  const canSwitchSession = session.role === "STANDARD_USER" || isAdminModeOn;
+  const isPersonalSessView = Boolean(session.isPersonalSessionOverride);
   const showBellBtn = session.role === "TEACHER" || session.role === "STANDARD_USER";
 
   const headerHtml = `
@@ -6307,10 +6566,15 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         <button type="button" class="menu-btn" id="openDrawerBtn" aria-label="मेनू खोलें">☰</button>
         <div class="header-title-wrap">
           <h1 class="header-title">${escapeHtml(pageTitle)}</h1>
-          <div class="header-subtitle">${escapeHtml(session.schoolName)} • सत्र ${escapeHtml(session.activeSessionName)}${isAdminModeOn ? " • 🛡️ Admin Mode ON" : ""}</div>
+          <div class="header-subtitle">${escapeHtml(session.schoolName)} • सत्र ${escapeHtml(session.activeSessionName)}${isPersonalSessView ? " (व्यक्तिगत दृश्य)" : ""}${isAdminModeOn ? " • 🛡️ Admin Mode ON" : ""}</div>
         </div>
       </div>
       <div class="header-actions">
+        ${canSwitchSession ? `
+          <button type="button" class="icon-btn" id="shellSessionSwitchBtn" title="शैक्षणिक सत्र बदलें (केवल मेरे लिए या सभी यूजर्स के लिए)" style="${isPersonalSessView ? "background:#fef3c7;color:#92400e;border:1.5px solid #f59e0b;font-weight:800;" : "background:#e0f2fe;color:#075985;border:1.5px solid #38bdf8;font-weight:800;"}">
+            📅 ${escapeHtml(session.activeSessionName)} ▾
+          </button>
+        ` : ""}
         ${showAdminToggle ? `
           <button type="button" class="admin-mode-toggle ${isAdminModeOn ? "on" : ""}" id="shellAdminModeToggleBtn" role="switch" aria-checked="${isAdminModeOn ? "true" : "false"}" title="${isAdminModeOn ? "Admin Mode बंद करें (Teacher Portal)" : "Admin Mode चालू करें (Home Page)"}">
             <span class="amt-label">🛡️ Admin</span>
@@ -6331,8 +6595,13 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         <div class="drawer-user">
           👤 ${escapeHtml(session.displayName)} (${escapeHtml(isAdminModeOn ? "Admin Mode" : getDisplayRoleLabel(session.role))})<br>
           📧 ${escapeHtml(session.firebaseEmail)}<br>
-          🏫 कोड: ${escapeHtml(session.schoolCodeNumber || "-")} • सत्र: ${escapeHtml(session.activeSessionName)}
+          🏫 कोड: ${escapeHtml(session.schoolCodeNumber || "-")} • सत्र: ${escapeHtml(session.activeSessionName)}${isPersonalSessView ? " (व्यक्तिगत)" : ""}
         </div>
+        ${canSwitchSession ? `
+          <button type="button" class="btn btn-sm btn-block" id="drawerSessionSwitchBtn" style="margin-top:8px;background:${isPersonalSessView ? "#d97706" : "#0284c7"};color:#ffffff;font-weight:700;">
+            📅 सत्र बदलें: ${escapeHtml(session.activeSessionName)}${isPersonalSessView ? " (व्यक्तिगत)" : ""}
+          </button>
+        ` : ""}
         ${showAdminToggle ? `
           <button type="button" class="btn btn-sm btn-block" id="drawerAdminModeToggleBtn" style="margin-top:8px;background:${isAdminModeOn ? "#b91c1c" : "#0f766e"};color:#ffffff;font-weight:700;">
             ${isAdminModeOn ? "🛡️ Admin Mode बंद करें (Teacher Portal)" : "🛡️ Admin Mode चालू करें (Home Page)"}
@@ -6366,6 +6635,29 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
       </div>
     </aside>
 
+    ${canSwitchSession ? `
+      <div class="modal-backdrop" id="vtSessionSwitcherModal" style="z-index:9998;">
+        <div class="modal-card" style="max-width:540px;width:94vw;">
+          <div class="modal-head">
+            <h3>📅 शैक्षणिक सत्र बदलें (Academic Session Switcher)</h3>
+            <button type="button" class="icon-btn" id="closeSessionSwitcherBtn" aria-label="बंद करें">✕</button>
+          </div>
+          <div class="modal-body" id="vtSessionSwitcherBody" style="max-height:70vh;overflow-y:auto;">
+            <p class="muted">सत्र सूची लोड हो रही है...</p>
+          </div>
+          <div class="modal-foot" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;">
+            <button type="button" class="btn btn-outline btn-sm" id="cancelSessionSwitcherBtn">रद्द करें</button>
+            <button type="button" class="btn btn-sm" id="applySessionForMeBtn" disabled style="background:#0284c7;color:#ffffff;font-weight:700;">
+              👤 केवल मेरे लिए बदलें
+            </button>
+            <button type="button" class="btn btn-sm" id="applySessionForAllBtn" disabled style="background:#0f766e;color:#ffffff;font-weight:700;">
+              🏫 सभी यूजर्स के लिए बदलें
+            </button>
+          </div>
+        </div>
+      </div>
+    ` : ""}
+
     <nav class="bottom-nav">
       ${bottomItems.map((item) => `
         <a href="${item.href}" class="${item.key === activeKey ? "active" : ""}">
@@ -6388,6 +6680,176 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   document.getElementById("shellLogoutBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("switchUserBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("drawerFullLogoutBtn")?.addEventListener("click", () => fullLogout());
+
+  if (canSwitchSession) {
+    const sessModal = document.getElementById("vtSessionSwitcherModal");
+    const sessBody = document.getElementById("vtSessionSwitcherBody");
+    const btnForMe = document.getElementById("applySessionForMeBtn");
+    const btnForAll = document.getElementById("applySessionForAllBtn");
+    let loadedSessions = [];
+    let selectedSessId = Number(session.activeSessionId || 0);
+
+    const closeSessModal = () => sessModal?.classList.remove("open");
+    document.getElementById("closeSessionSwitcherBtn")?.addEventListener("click", closeSessModal);
+    document.getElementById("cancelSessionSwitcherBtn")?.addEventListener("click", closeSessModal);
+    sessModal?.addEventListener("click", (ev) => {
+      if (ev.target === sessModal) closeSessModal();
+    });
+
+    const renderSessionPicker = () => {
+      if (!sessBody) return;
+      if (!loadedSessions.length) {
+        sessBody.innerHTML = `<div class="alert alert-warning">क्लाउड पर कोई शैक्षणिक सत्र उपलब्ध नहीं है।</div>`;
+        if (btnForMe) btnForMe.disabled = true;
+        if (btnForAll) btnForAll.disabled = true;
+        return;
+      }
+      const schoolDefaultSess = loadedSessions.find((s) => s.isCurrent === true) || loadedSessions[loadedSessions.length - 1];
+      sessBody.innerHTML = `
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;color:#1e293b;line-height:1.5;">
+          <div><strong>👤 केवल मेरे लिए बदलें:</strong> सिर्फ़ आपके इस ब्राउज़र/लॉगिन में सत्र बदलेगा — ऐप व अन्य यूजर्स का सत्र नहीं बदलेगा।</div>
+          <div style="margin-top:4px;"><strong>🏫 सभी यूजर्स के लिए बदलें:</strong> पूरे विद्यालय के सभी ऐप व वेब यूजर्स का सक्रिय सत्र क्लाउड पर बदल जाएगा।</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${loadedSessions.map((s) => {
+            const sid = Number(s.id || 0);
+            const isSel = sid === selectedSessId;
+            const isViewing = String(s.sessionName || "").trim() === String(session.activeSessionName || "").trim();
+            const isSchoolDefault = schoolDefaultSess && Number(schoolDefaultSess.id) === sid;
+            return `
+              <label style="display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:10px;cursor:pointer;border:${isSel ? "2px solid #0284c7" : "1px solid #cbd5e1"};background:${isSel ? "#e0f2fe" : "#ffffff"};color:#0f172a;">
+                <input type="radio" name="vtSessionChoice" value="${sid}" ${isSel ? "checked" : ""} style="width:18px;height:18px;accent-color:#0284c7;" />
+                <div style="flex:1;min-width:0;">
+                  <div style="font-weight:800;font-size:14.5px;color:#0f172a;">📅 सत्र ${escapeHtml(s.sessionName || String(sid))}</div>
+                  <div style="font-size:11.5px;color:#475569;margin-top:2px;">
+                    ${escapeHtml(s.startDate || "")}${s.startDate && s.endDate ? " से " : ""}${escapeHtml(s.endDate || "")}
+                  </div>
+                </div>
+                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+                  ${isSchoolDefault ? `<span style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;border:1px solid #86efac;">स्कूल मुख्य सत्र</span>` : ""}
+                  ${isViewing ? `<span style="background:#fef3c7;color:#92400e;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;border:1px solid #fcd34d;">अभी खुला है</span>` : ""}
+                </div>
+              </label>
+            `;
+          }).join("")}
+        </div>
+      `;
+      sessBody.querySelectorAll('input[name="vtSessionChoice"]').forEach((inp) => {
+        inp.addEventListener("change", () => {
+          selectedSessId = Number(inp.value || 0);
+          renderSessionPicker();
+        });
+      });
+      const chosen = loadedSessions.find((s) => Number(s.id) === selectedSessId);
+      if (btnForMe) btnForMe.disabled = !chosen;
+      if (btnForAll) btnForAll.disabled = !chosen;
+    };
+
+    const openSessModal = async () => {
+      toggleDrawer(false);
+      if (!sessModal || !sessBody) return;
+      sessModal.classList.add("open");
+      sessBody.innerHTML = `<p class="muted" style="padding:12px;">क्लाउड से सत्र सूची लोड हो रही है...</p>`;
+      if (btnForMe) btnForMe.disabled = true;
+      if (btnForAll) btnForAll.disabled = true;
+      try {
+        const raw = await rtdbGet(session.dataUrl, `${session.nodeName}/sessions`, session.webApiKey);
+        loadedSessions = sortSessionsChronologicallyWeb(normalizeFirebaseCollection(raw)).reverse();
+        const curMatch = loadedSessions.find((s) =>
+          String(s.sessionName || "").trim() === String(session.activeSessionName || "").trim()
+        ) || loadedSessions.find((s) => Number(s.id) === Number(session.activeSessionId || 0));
+        selectedSessId = Number(curMatch?.id || loadedSessions[0]?.id || 0);
+        renderSessionPicker();
+      } catch (err) {
+        sessBody.innerHTML = `<div class="alert alert-danger">सत्र सूची लोड करने में त्रुटि: ${escapeHtml(err?.message || "नेटवर्क समस्या")}</div>`;
+      }
+    };
+
+    btnForMe?.addEventListener("click", () => {
+      const target = loadedSessions.find((s) => Number(s.id) === selectedSessId);
+      if (!target) return;
+      const newKey = sanitizeSessionKeyWeb(target.sessionName);
+      const updatedSession = {
+        ...session,
+        activeSessionId: Number(target.id || 1),
+        activeSessionName: target.sessionName,
+        sessionKey: newKey,
+        isPersonalSessionOverride: target.isCurrent !== true
+      };
+      saveWebSession(updatedSession, Boolean(session.rememberSession));
+      clearEntityCache(updatedSession);
+      showToast(`👤 केवल आपके लिए सत्र '${target.sessionName}' लागू किया गया (अन्य यूजर्स अप्रभावित)।`);
+      setTimeout(() => window.location.reload(), 350);
+    });
+
+    btnForAll?.addEventListener("click", async () => {
+      const target = loadedSessions.find((s) => Number(s.id) === selectedSessId);
+      if (!target) return;
+      if (!window.confirm(`क्या आप वाकई पूरे विद्यालय के सभी यूजर्स (ऐप व वेब) का सक्रिय सत्र '${target.sessionName}' पर बदलना चाहते हैं?`)) {
+        return;
+      }
+      btnForAll.disabled = true;
+      btnForMe.disabled = true;
+      btnForAll.textContent = "⏳ क्लाउड पर बदल रहा है...";
+      try {
+        const now = Date.now();
+        for (const s of loadedSessions) {
+          const isTarget = Number(s.id) === Number(target.id);
+          const sKey = s._fbKey || String(s.id);
+          const cleanSess = { ...s, isCurrent: isTarget, updatedAt: now };
+          delete cleanSess._fbKey;
+          await rtdbPut(session.dataUrl, `${session.nodeName}/sessions/${sKey}`, cleanSess, session.webApiKey);
+        }
+        await rtdbPut(
+          session.dataUrl,
+          `${session.nodeName}/system_config/current_session`,
+          {
+            id: Number(target.id || 1),
+            sessionName: target.sessionName,
+            startDate: target.startDate || "",
+            endDate: target.endDate || "",
+            isCurrent: true,
+            updatedAt: now
+          },
+          session.webApiKey
+        ).catch(() => {});
+        await rtdbPatch(
+          session.dataUrl,
+          `${session.nodeName}/system_config/meta_versions/_root`,
+          { sessions: now },
+          session.webApiKey
+        ).catch(() => {});
+
+        const newKey = sanitizeSessionKeyWeb(target.sessionName);
+        const updatedSession = {
+          ...session,
+          activeSessionId: Number(target.id || 1),
+          activeSessionName: target.sessionName,
+          sessionKey: newKey,
+          isPersonalSessionOverride: false
+        };
+        saveWebSession(updatedSession, Boolean(session.rememberSession));
+        clearEntityCache(updatedSession);
+        logWebActivity(
+          updatedSession,
+          "SWITCH_SESSION",
+          `सभी यूजर्स के लिए सक्रिय सत्र '${target.sessionName}' किया गया`,
+          `School: ${session.schoolName} • Session: ${target.sessionName}`
+        ).catch(() => {});
+        showToast(`🏫 सभी यूजर्स के लिए सक्रिय सत्र '${target.sessionName}' कर दिया गया ✓`);
+        setTimeout(() => window.location.reload(), 450);
+      } catch (err) {
+        showToast(`सत्र बदलने में त्रुटि: ${err?.message || "पुनः प्रयास करें"}`, true);
+        btnForAll.disabled = false;
+        btnForMe.disabled = false;
+        btnForAll.textContent = "🏫 सभी यूजर्स के लिए बदलें";
+      }
+    });
+
+    document.getElementById("shellSessionSwitchBtn")?.addEventListener("click", openSessModal);
+    document.getElementById("drawerSessionSwitchBtn")?.addEventListener("click", openSessModal);
+  }
+
   if (showAdminToggle) {
     const handleAdminSwitch = async (btn) => {
       if (btn) btn.disabled = true;
