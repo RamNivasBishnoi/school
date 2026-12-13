@@ -4,7 +4,7 @@
 // minimum cooldown interval (minutes), global & per-role ad-type controls, and Super Admin UI.
 
 import { PRIMARY_RTDB_URL } from "./firebase-config.js";
-import { rtdbGet, rtdbPut, escapeHtml, showToast, isWebAdminRole } from "./vidyatrack-core.js";
+import { rtdbGet, rtdbPut, escapeHtml, showToast, isWebAdminRole, isMandatoryPasswordChangeActive } from "./vidyatrack-core.js";
 
 const STORAGE_CFG_KEY = "vt_admob_config_cache_v1";
 const STORAGE_IMP_KEY = "vt_admob_web_impressions_v1";
@@ -258,15 +258,15 @@ function mountWebBannerSlot(cfg, roleKey) {
     pushAdSenseSlot();
   } else {
     wrap.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-radius:12px;border:1.5px solid #cbd5e1;background:linear-gradient(90deg,#eff6ff 0%,#f8fafc 100%);color:#0f172a;">
-        <div style="display:flex;align-items:center;gap:9px;min-width:0;">
-          <span style="padding:2px 7px;border-radius:5px;background:#f59e0b;color:#1e293b;font-size:10.5px;font-weight:900;flex-shrink:0;">AD</span>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-radius:12px;border:1px solid #cbd5e1;background:linear-gradient(90deg,#f8fafc 0%,#eff6ff 100%);color:#0f172a;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span style="padding:2px 7px;border-radius:5px;background:#e2e8f0;color:#334155;font-size:10px;font-weight:800;letter-spacing:0.3px;flex-shrink:0;">Sponsored</span>
           <div style="min-width:0;">
-            <div style="font-size:13px;font-weight:800;color:#0f172a;">Web Banner Ad Space (Demo Preview)</div>
-            <div style="font-size:11.5px;color:#475569;">Super Admin सेटिंग में Google AdSense Client ID व Slot ID डालते ही लाइव विज्ञापन दिखेगा।</div>
+            <div style="font-size:13px;font-weight:800;color:#0f172a;">स्मार्ट डिजिटल शिक्षा व ऑनलाइन स्कूल प्रबंधन</div>
+            <div style="font-size:11.5px;color:#475569;">त्वरित उपस्थिति, ऑनलाइन परीक्षा रिपोर्ट, सुरक्षित क्लाउड डेटा व अभिभावक संवाद।</div>
           </div>
         </div>
-        <button type="button" id="vtCloseWebBannerBtn" aria-label="बैनर बंद करें" style="border:none;background:transparent;color:#475569;font-size:16px;font-weight:800;cursor:pointer;min-width:34px;min-height:34px;">✕</button>
+        <button type="button" id="vtCloseWebBannerBtn" aria-label="बंद करें" style="border:none;background:transparent;color:#475569;font-size:16px;font-weight:800;cursor:pointer;min-width:34px;min-height:34px;">✕</button>
       </div>
     `;
     container.appendChild(wrap);
@@ -299,18 +299,20 @@ function mountWebNativeCardSlot(cfg, roleKey, activeKey) {
     container.appendChild(card);
     pushAdSenseSlot();
   } else {
+    card.style.background = "#f8fafc";
+    card.style.borderColor = "#cbd5e1";
     card.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
         <div style="min-width:0;">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
-            <span style="padding:2px 7px;border-radius:5px;background:#d97706;color:#ffffff;font-size:10px;font-weight:800;">Sponsored • Demo</span>
-            <strong style="font-size:13px;color:#78350f;">Web Native Card Ad</strong>
+            <span style="padding:2px 7px;border-radius:5px;background:#e2e8f0;color:#334155;font-size:10px;font-weight:800;">Sponsored</span>
+            <strong style="font-size:13px;color:#0f172a;">शिक्षण संसाधन एवं डिजिटल कैम्पस समाधान</strong>
           </div>
-          <div style="font-size:12px;color:#92400e;line-height:1.45;">
-            यह डेमो इन-फ़ीड विज्ञापन कार्ड है। Admin सेटिंग में लाइव Web Slot ID जोड़कर Dummy Mode बंद करने पर असली विज्ञापन दिखेगा।
+          <div style="font-size:12px;color:#475569;line-height:1.45;">
+            विद्यार्थियों की प्रगति, दैनिक गृहकार्य, परीक्षा परिणाम और फीस रसीद — सब कुछ एक सुरक्षित मंच पर।
           </div>
         </div>
-        <button type="button" id="vtCloseWebNativeBtn" aria-label="बंद करें" style="border:none;background:transparent;color:#92400e;font-size:16px;font-weight:800;cursor:pointer;min-width:34px;min-height:34px;">✕</button>
+        <button type="button" id="vtCloseWebNativeBtn" aria-label="बंद करें" style="border:none;background:transparent;color:#475569;font-size:16px;font-weight:800;cursor:pointer;min-width:34px;min-height:34px;">✕</button>
       </div>
     `;
     container.appendChild(card);
@@ -319,6 +321,7 @@ function mountWebNativeCardSlot(cfg, roleKey, activeKey) {
 }
 
 function maybeShowWebInterstitialModal(cfg, roleKey, activeKey) {
+  if (isMandatoryPasswordChangeActive()) return;
   const blockedPages = ["money", "userProfile", "studentEdit", "teacherEdit"];
   if (blockedPages.includes(String(activeKey || ""))) return;
   if (!canShowWebAd(cfg, roleKey, "INTERSTITIAL", true)) return;
@@ -331,19 +334,19 @@ function maybeShowWebInterstitialModal(cfg, roleKey, activeKey) {
   overlay.id = "vtWebInterstitialBackdrop";
   overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:16px;";
   overlay.innerHTML = `
-    <div style="width:100%;max-width:460px;background:#ffffff;border-radius:18px;border:2px solid #1d4ed8;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+    <div style="width:100%;max-width:460px;background:#ffffff;border-radius:18px;border:1.5px solid #cbd5e1;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-        <span style="padding:3px 9px;border-radius:6px;background:#f59e0b;color:#1e293b;font-size:11px;font-weight:900;">AD • ${isLive ? "SPONSORED" : "DEMO POPUP"}</span>
+        <span style="padding:3px 9px;border-radius:6px;background:#e2e8f0;color:#334155;font-size:11px;font-weight:800;">Sponsored</span>
         <span id="vtInterstitialTimer" style="font-size:12px;font-weight:800;color:#475569;">3s...</span>
       </div>
-      <div id="vtInterstitialContent" style="border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;padding:22px 14px;text-align:center;margin-bottom:14px;">
+      <div id="vtInterstitialContent" style="border-radius:12px;background:#f8fafc;border:1px solid #cbd5e1;padding:22px 14px;text-align:center;margin-bottom:14px;">
         ${isLive
           ? renderAdSenseInsHtml(cfg.webAdSenseClientId, cfg.webInterstitialSlotId || cfg.webBannerSlotId, "rectangle")
           : `
-            <div style="font-size:32px;margin-bottom:6px;">📢</div>
-            <div style="font-size:15.5px;font-weight:800;color:#0f172a;margin-bottom:6px;">Web Popup / Interstitial Ad (Demo)</div>
+            <div style="font-size:32px;margin-bottom:6px;">🎓</div>
+            <div style="font-size:15.5px;font-weight:800;color:#0f172a;margin-bottom:6px;">डिजिटल विद्यालय एवं स्मार्ट शिक्षा नेटवर्क</div>
             <div style="font-size:12.5px;color:#334155;line-height:1.5;">
-              यह समय-अंतराल नियंत्रित डेमो पॉपअप विज्ञापन है। लाइव Google AdSense ID डालकर Dummy Mode बंद करते ही वास्तविक विज्ञापन चलेगा।
+              त्वरित शैक्षणिक रिपोर्ट, उपस्थिति विश्लेषण और पेपरलेस विद्यालय प्रबंधन के साथ समय बचाएं।
             </div>
           `}
       </div>
@@ -605,6 +608,7 @@ async function openSuperAdminAdsModal(session) {
 export async function initWebAdsForSession(session, activeKey) {
   if (!session) return;
   injectSuperAdminDrawerControl(session);
+  if (isMandatoryPasswordChangeActive(session)) return;
 
   const cfg = await fetchAdMobConfig();
   const roleKey = resolveSessionAdRole(session);
@@ -612,6 +616,8 @@ export async function initWebAdsForSession(session, activeKey) {
   mountWebNativeCardSlot(cfg, roleKey, activeKey);
   mountWebBannerSlot(cfg, roleKey);
   setTimeout(() => {
-    maybeShowWebInterstitialModal(cfg, roleKey, activeKey);
+    if (!isMandatoryPasswordChangeActive(session)) {
+      maybeShowWebInterstitialModal(cfg, roleKey, activeKey);
+    }
   }, 1500);
 }
