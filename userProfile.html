@@ -174,6 +174,9 @@
         🔑 पासवर्ड भूल गए? रिकवरी विज़ार्ड खोलें →
       </button>
     </section>
+
+    <!-- CARD 4: AUTHORIZED TEACHER READ-ONLY GITHUB WEB SYNC (Hidden unless authorized by Admin) -->
+    <section class="card" id="authorizedTeacherWebSyncCard" style="display:none;"></section>
   </main>
 
   <script type="module">
@@ -194,6 +197,7 @@
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
+    import { mountAuthorizedTeacherGitHubSyncCard } from "./assets/web-repo-sync.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
     if (session) {
@@ -263,9 +267,20 @@
 
         document.getElementById("profileLoadBox").style.display = "none";
         document.getElementById("userProfileForm").style.display = "block";
+
+        mountAuthorizedTeacherGitHubSyncCard(
+          document.getElementById("authorizedTeacherWebSyncCard"),
+          session,
+          [loadedUserRec?.mobileNumber, session.userProfileMobile, session.username]
+        ).catch(() => {});
       } catch (err) {
         updateHero(session.displayName);
         document.getElementById("profileLoadBox").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err?.message || "खाता विवरण लोड नहीं हो सका।")}</div>`;
+        mountAuthorizedTeacherGitHubSyncCard(
+          document.getElementById("authorizedTeacherWebSyncCard"),
+          session,
+          [session.userProfileMobile, session.username]
+        ).catch(() => {});
       }
 
       // Save User Profile
