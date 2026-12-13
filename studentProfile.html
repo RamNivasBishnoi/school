@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>विद्यार्थी प्रोफ़ाइल — VidyaTrack Web Portal</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <style>
+    .profile-hero {
+      background: linear-gradient(135deg, #123666 0%, #1d4ed8 62%, #0f766e 100%);
+      color: #ffffff;
+      border-radius: 18px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 10px 28px rgba(18, 54, 102, 0.22);
+    }
+    .profile-hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .profile-hero-id {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .profile-avatar {
+      width: 78px;
+      height: 78px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 3px solid rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font-size: 28px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+    }
+    .profile-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+    .hero-pill.rte { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+    .hero-pill.active { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+    .hero-pill.inactive { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+    .tab-bar {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 2px 10px;
+      margin-bottom: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tab-pill {
+      flex: 0 0 auto;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      padding: 9px 15px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .tab-pill:hover {
+      border-color: #1d4ed8;
+      background: #eff6ff;
+      color: #1e3a8a;
+    }
+    .tab-pill.active {
+      background: #123666;
+      color: #ffffff;
+      border-color: #123666;
+      box-shadow: 0 4px 12px rgba(18, 54, 102, 0.22);
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .kv-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 11px;
+      padding: 9px 12px;
+    }
+    .kv-lbl {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #475569;
+    }
+    .kv-val {
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-top: 3px;
+      word-break: break-word;
+    }
+    .section-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 15px;
+      margin-bottom: 14px;
+    }
+    .section-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: #123666;
+      margin: 0 0 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .fee-row-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px dashed #e2e8f0;
+      font-size: 13.5px;
+      color: #1e293b;
+    }
+    .fee-row-line:last-child { border-bottom: none; }
+    .att-badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+    .att-p { background: #dcfce7; color: #166534; }
+    .att-a { background: #fee2e2; color: #991b1b; }
+    .att-l { background: #fef3c7; color: #92400e; }
+    .att-h { background: #e0f2fe; color: #075985; }
+    .att-o { background: #f1f5f9; color: #475569; }
+    @media (max-width: 640px) {
+      .profile-hero { padding: 14px; }
+      .profile-avatar { width: 64px; height: 64px; font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div id="profileLoadingState" class="empty-state">विद्यार्थी प्रोफ़ाइल लोड हो रही है...</div>
+      <div id="profileContentRoot" style="display:none;">
+        <div id="heroMount"></div>
+        <div class="tab-bar" id="tabBarMount" role="tablist" aria-label="विद्यार्थी प्रोफ़ाइल अनुभाग">
+          <button type="button" class="tab-pill active" data-tab="profile">👤 व्यक्तिगत</button>
+          <button type="button" class="tab-pill" data-tab="attendance">✅ उपस्थिति</button>
+          <button type="button" class="tab-pill" data-tab="fees">💰 फीस व रसीद</button>
+          <button type="button" class="tab-pill" data-tab="exams">📝 परीक्षा अंक</button>
+          <button type="button" class="tab-pill" data-tab="homework">📚 गृहकार्य व टेस्ट</button>
+          <button type="button" class="tab-pill" data-tab="docs">📄 प्रमाण-पत्र</button>
+        </div>
+        <div id="tabPanelMount"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      fetchStudentPhotosMap,
+      resolveEntityPhotoSrc,
+      resolveTeacherScope,
+      computeWebStudentFeeSummary,
+      openFeeReceiptPdfWeb,
+      shareFeeReceiptSummaryWeb,
+      openBrandedPrintDocument,
+      formatPaymentModeHi,
+      showToast,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
+    if (session) {
+      const params = new URLSearchParams(window.location.search);
+      const studentId = Number(params.get("id") || 0);
+      const initialTab = params.get("tab") || "profile";
+
+      const loadingEl = document.getElementById("profileLoadingState");
+      const rootEl = document.getElementById("profileContentRoot");
+      const heroMount = document.getElementById("heroMount");
+      const tabBarMount = document.getElementById("tabBarMount");
+      const tabPanelMount = document.getElementById("tabPanelMount");
+
+      const state = {
+        student: null,
+        schoolClass: null,
+        classes: [],
+        subjects: [],
+        feeStructures: [],
+        busRoutes: [],
+        exams: [],
+        examMarks: [],
+        feePayments: [],
+        attendance: [],
+        homeworkChecks: [],
+        weeklyTests: [],
+        weeklyTestMarks: [],
+        certificates: [],
+        photosMap: new Map(),
+        activeTab: ["profile", "attendance", "fees", "exams", "homework", "docs"].includes(initialTab) ? initialTab : "profile",
+        attMonthFilter: "ALL",
+        feeSummary: null
+      };
+
+      const isStandardUser = session.role === "STANDARD_USER";
+
+      const kv = (lbl, val) => `
+        <div class="kv-box">
+          <div class="kv-lbl">${escapeHtml(lbl)}</div>
+          <div class="kv-val">${escapeHtml(val === null || val === undefined || String(val).trim() === "" ? "-" : String(val))}</div>
+        </div>
+      `;
+
+      const parseDateMs = (raw) => {
+        const s = String(raw || "").trim();
+        if (!s) return 0;
+        let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+        m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+        if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+        const t = Date.parse(s);
+        return Number.isFinite(t) ? t : 0;
+      };
+
+      const getMonthKey = (raw) => {
+        const ms = parseDateMs(raw);
+        if (!ms) return "";
+        const d = new Date(ms);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      };
+
+      const formatMonthLabel = (ym) => {
+        const [y, m] = String(ym || "").split("-");
+        const hiMonths = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
+        const idx = Number(m) - 1;
+        return (idx >= 0 && idx < 12) ? `${hiMonths[idx]} ${y}` : ym;
+      };
+
+      const attBadge = (statusRaw) => {
+        const s = String(statusRaw || "").trim().toUpperCase();
+        if (s === "PRESENT" || s === "P") return `<span class="att-badge att-p">उपस्थित (P)</span>`;
+        if (s === "ABSENT" || s === "A") return `<span class="att-badge att-a">अनुपस्थित (A)</span>`;
+        if (s === "LEAVE" || s === "L" || s === "CL") return `<span class="att-badge att-l">अवकाश (L)</span>`;
+        if (s === "HOLIDAY" || s === "H") return `<span class="att-badge att-h">छुट्टी (H)</span>`;
+        return `<span class="att-badge att-o">${escapeHtml(s || "-")}</span>`;
+      };
+
+      const computeReceiptBreakdown = (payment) => {
+        const fs = state.feeSummary;
+        if (!fs) return null;
+        const pid = Number(payment.id || 0);
+        const pMs = parseDateMs(payment.paymentDate) || Number(payment.updatedAt || 0);
+        const sorted = [...fs.payments].sort((a, b) => {
+          const da = parseDateMs(a.paymentDate) || Number(a.updatedAt || 0);
+          const db = parseDateMs(b.paymentDate) || Number(b.updatedAt || 0);
+          if (da !== db) return da - db;
+          return Number(a.id || 0) - Number(b.id || 0);
+        });
+        let priorPaid = 0;
+        for (const item of sorted) {
+          if (Number(item.id || 0) === pid) break;
+          const ims = parseDateMs(item.paymentDate) || Number(item.updatedAt || 0);
+          if (ims < pMs || (ims === pMs && Number(item.id || 0) < pid)) {
+            priorPaid += Number(item.amountPaid ?? item.amount ?? item.paidAmount ?? 0);
+          }
+        }
+        const thisAmt = Number(payment.amountPaid ?? payment.amount ?? payment.paidAmount ?? 0);
+        const dueBeforeThis = Math.max(0, fs.totalSessionFee - priorPaid);
+        const balanceAfterThis = Math.max(0, dueBeforeThis - thisAmt);
+        return {
+          baseClassFee: fs.baseClassFee,
+          busAnnualFee: fs.busAnnualFee,
+          busRouteName: fs.busRoute ? (fs.busRoute.routeName || fs.busRoute.name || "Bus") : "",
+          totalExamFee: fs.totalExamFee,
+          previousDues: fs.previousDues,
+          totalSessionFee: fs.totalSessionFee,
+          priorPaidBeforeThis: priorPaid,
+          dueBeforeThis,
+          balanceAfterThis
+        };
+      };
+
+      const renderHero = () => {
+        const s = state.student;
+        const cls = state.schoolClass;
+        const clsLabel = cls ? `${cls.className || `Class ${cls.id}`}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`;
+        const photo = resolveEntityPhotoSrc(s, state.photosMap);
+        const initials = String(s.fullName || "S").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
+        const avatarHtml = photo
+          ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(s.fullName || "")}" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
+          : escapeHtml(initials);
+        const active = s.isActive !== false;
+
+        heroMount.innerHTML = `
+          <div class="profile-hero">
+            <div class="profile-hero-top">
+              <div class="profile-hero-id">
+                <div class="profile-avatar">${avatarHtml}</div>
+                <div style="min-width:0;">
+                  <div style="font-size:21px;font-weight:800;line-height:1.25;">${escapeHtml(s.fullName || "-")}</div>
+                  <div style="font-size:13px;opacity:0.92;margin-top:3px;">
+                    पिता: <strong>${escapeHtml(s.fatherName || "-")}</strong> • माता: ${escapeHtml(s.motherName || "-")}
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">
+                    <span class="hero-pill">🏫 ${escapeHtml(clsLabel)}</span>
+                    <span class="hero-pill">SR: ${escapeHtml(s.admissionNo || "-")}</span>
+                    ${s.rollNo ? `<span class="hero-pill">रोल: ${escapeHtml(s.rollNo)}</span>` : ""}
+                    ${s.isRte ? `<span class="hero-pill rte">⭐ RTE छात्र</span>` : ""}
+                    ${s.isBusUser ? `<span class="hero-pill">🚌 बस सुविधा</span>` : ""}
+                    <span class="hero-pill ${active ? "active" : "inactive"}">${active ? "● सक्रिय" : "● निष्क्रिय"}</span>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" href="./students.html">← सूची</a>
+                ${isStandardUser ? `<a class="btn btn-sm" style="background:#ffffff;color:#123666;font-weight:800;" href="./studentEdit.html?id=${encodeURIComponent(s.id)}">✏️ एडिट प्रोफ़ाइल</a>` : ""}
+                ${isStandardUser ? `<a class="btn btn-sm" style="background:#f59e0b;color:#111827;font-weight:800;" href="./money.html">💳 फीस जमा</a>` : ""}
+                <button type="button" id="printStudentProfileBtn" class="btn btn-sm" style="background:#0f766e;color:#ffffff;border:1px solid rgba(255,255,255,0.3);font-weight:800;">🖨️ प्रिंट</button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("printStudentProfileBtn")?.addEventListener("click", printStudentProfile);
+      };
+
+      const renderProfileTab = () => {
+        const s = state.student;
+        const cls = state.schoolClass;
+        const fs = state.feeSummary;
+        const busLabel = s.isBusUser
+          ? (fs?.busRoute ? `${fs.busRoute.routeName || fs.busRoute.name || "Bus"} (₹${Number(fs.busRoute.monthlyFare || 0).toLocaleString("en-IN")}/माह)` : `रूट #${s.busRouteId || "-"}`)
+          : "नहीं";
+        const genderHi = String(s.gender || "").toLowerCase() === "girl" || String(s.gender || "").toLowerCase() === "female" ? "बालिका (Girl)" : "बालक (Boy)";
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <h3 class="section-title"><span>👤 व्यक्तिगत एवं प्रवेश विवरण</span></h3>
+            <div class="info-grid">
+              ${kv("पूरा नाम", s.fullName)}
+              ${kv("कक्षा / वर्ग", cls ? `${cls.className || ""}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`)}
+              ${kv("प्रवेश क्रमांक (SR No.)", s.admissionNo)}
+              ${kv("रोल नंबर", s.rollNo)}
+              ${kv("प्रवेश दिनांक", s.admissionDate)}
+              ${kv("जन्म दिनांक (DOB)", s.dob)}
+              ${kv("लिंग (Gender)", genderHi)}
+              ${kv("श्रेणी (Category)", s.category)}
+              ${kv("जाति / धर्म", `${s.caste || "-"} / ${s.religion || "-"}`)}
+              ${kv("PEN / National Student ID", s.nationalStudentId || s.penNumber)}
+              ${kv("विद्यार्थी आधार", s.studentAadhaar)}
+              ${kv("जन-आधार (Jan Aadhaar)", s.fatherJanAadhaar || s.janAadhaar)}
+              ${kv("RTE छात्र", s.isRte ? "हाँ (निःशुल्क शिक्षा)" : "नहीं")}
+              ${kv("बस सुविधा", busLabel)}
+              ${kv("पूर्व विद्यालय", s.previousSchoolName || s.previousSchool)}
+              ${kv("वर्तमान स्थिति", s.isActive === false ? "निष्क्रिय / TC" : "सक्रिय")}
+            </div>
+          </div>
+
+          <div class="section-card">
+            <h3 class="section-title"><span>👨‍👩‍👧 अभिभावक एवं संपर्क विवरण</span></h3>
+            <div class="info-grid">
+              ${kv("पिता का नाम", s.fatherName)}
+              ${kv("पिता का मोबाइल", s.fatherMobile)}
+              ${kv("पिता का व्यवसाय", s.fatherBusiness || s.fatherOccupation)}
+              ${kv("पिता का आधार", s.fatherAadhaar)}
+              ${kv("माता का नाम", s.motherName)}
+              ${kv("माता का मोबाइल", s.motherMobile)}
+              ${kv("माता का व्यवसाय", s.motherBusiness || s.motherOccupation)}
+              ${kv("अभिभावक (यदि अन्य)", s.guardianName)}
+              ${kv("वैकल्पिक मोबाइल", s.alternateMobile || s.guardianMobile)}
+              ${kv("पूरा पता", s.address || s.residentialAddress || s.village)}
+              ${kv("ब्लड ग्रुप", s.bloodGroup)}
+              ${kv("टिप्पणी / विशेष नोट", s.remarks)}
+            </div>
+          </div>
+        `;
+      };
+
+      const renderAttendanceTab = () => {
+        const allAtt = [...state.attendance].sort((a, b) => parseDateMs(b.date) - parseDateMs(a.date));
+        const monthsSet = new Set(allAtt.map((a) => getMonthKey(a.date)).filter(Boolean));
+        const months = [...monthsSet].sort().reverse();
+        const filtered = state.attMonthFilter === "ALL"
+          ? allAtt
+          : allAtt.filter((a) => getMonthKey(a.date) === state.attMonthFilter);
+
+        let fullP = 0, halfP = 0, absentCnt = 0, leaveCnt = 0, effectiveDays = 0;
+        filtered.forEach((a) => {
+          const m1 = String(a.meeting1Status || a.status || "").toUpperCase();
+          const m2 = String(a.meeting2Status || m1).toUpperCase();
+          const p1 = (m1 === "PRESENT" || m1 === "P") ? 0.5 : 0;
+          const p2 = (m2 === "PRESENT" || m2 === "P") ? 0.5 : 0;
+          const sum = p1 + p2;
+          effectiveDays += sum;
+          if (sum === 1) fullP++;
+          else if (sum === 0.5) halfP++;
+          else if (m1 === "LEAVE" || m1 === "L" || m2 === "LEAVE" || m2 === "L") leaveCnt++;
+          else if (m1 === "ABSENT" || m1 === "A" || m2 === "ABSENT" || m2 === "A") absentCnt++;
+        });
+        const pct = filtered.length > 0 ? Math.round((effectiveDays / filtered.length) * 100) : 0;
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <div class="section-title">
+              <span>✅ विद्यार्थी उपस्थिति सारांश (Meeting 1 व 2)</span>
+              <select id="attMonthSelect" class="form-control" style="width:auto;min-width:170px;">
+                <option value="ALL" ${state.attMonthFilter === "ALL" ? "selected" : ""}>सभी माह (${allAtt.length} दिन)</option>
+                ${months.map((ym) => `<option value="${escapeHtml(ym)}" ${state.attMonthFilter === ym ? "selected" : ""}>${escapeHtml(formatMonthLabel(ym))}</option>`).join("")}
+              </select>
+            </div>
+            <div class="kpi-grid" style="margin-bottom:14px;">
+              <div class="kpi-card"><div class="kpi-label">कुल दर्ज दिन</div><div class="kpi-value">${filtered.length}</div></div>
+              <div class="kpi-card"><div class="kpi-label">पूर्ण उपस्थित</div><div class="kpi-value" style="color:#15803d;">${fullP}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अर्द्ध-दिवस</div><div class="kpi-value" style="color:#b45309;">${halfP}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अनुपस्थित / अवकाश</div><div class="kpi-value" style="color:#b91c1c;">${absentCnt + leaveCnt}</div></div>
+              <div class="kpi-card"><div class="kpi-label">उपस्थिति प्रतिशत</div><div class="kpi-value" style="color:#1d4ed8;">${pct}%</div></div>
+            </div>
+            ${filtered.length === 0
+              ? `<div class="empty-state">चयनित अवधि के लिए कोई उपस्थिति रिकॉर्ड उपलब्ध नहीं है।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>दिनांक</th>
+                        <th>मीटिंग 1 (प्रातः)</th>
+                        <th>मीटिंग 2 (मध्यांतर बाद)</th>
+                        <th>कार्य दिवस</th>
+                        <th>टिप्पणी</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${filtered.map((a) => {
+                        const m1 = a.meeting1Status || a.status || "-";
+                        const m2 = a.meeting2Status || m1;
+                        const dVal = ((String(m1).toUpperCase() === "PRESENT" || String(m1).toUpperCase() === "P") ? 0.5 : 0)
+                          + ((String(m2).toUpperCase() === "PRESENT" || String(m2).toUpperCase() === "P") ? 0.5 : 0);
+                        return `
+                          <tr>
+                            <td><strong>${escapeHtml(a.date || "-")}</strong></td>
+                            <td>${attBadge(m1)}</td>
+                            <td>${attBadge(m2)}</td>
+                            <td><strong>${dVal}</strong></td>
+                            <td>${escapeHtml(a.remarks || "-")}</td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+        `;
+
+        document.getElementById("attMonthSelect")?.addEventListener("change", (e) => {
+          state.attMonthFilter = e.target.value;
+          renderAttendanceTab();
+        });
+      };
+
+      const renderFeesTab = () => {
+        const s = state.student;
+        const fs = state.feeSummary;
+        const sortedReceipts = [...fs.payments].sort((a, b) => {
+          const da = parseDateMs(b.paymentDate) || Number(b.updatedAt || 0);
+          const db = parseDateMs(a.paymentDate) || Number(a.updatedAt || 0);
+          if (da !== db) return da - db;
+          return Number(b.id || 0) - Number(a.id || 0);
+        });
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <div class="section-title">
+              <span>💰 वर्तमान सत्र फीस विवरण (कक्षा प्रोफ़ाइल आधारित)</span>
+              ${isStandardUser ? `<a class="btn btn-primary btn-sm" href="./money.html">➕ नई फीस रसीद जारी करें</a>` : ""}
+            </div>
+            ${s.isRte ? `<div style="background:#fef3c7;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 12px;font-weight:700;margin-bottom:12px;">⭐ यह विद्यार्थी RTE श्रेणी के अंतर्गत है — वर्तमान सत्र फीस ₹0 है।</div>` : ""}
+            <div class="kpi-grid" style="margin-bottom:14px;">
+              <div class="kpi-card"><div class="kpi-label">कुल सत्र फीस</div><div class="kpi-value">₹${Math.round(fs.totalSessionFee).toLocaleString("en-IN")}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अब तक जमा</div><div class="kpi-value" style="color:#15803d;">₹${Math.round(fs.totalPaid).toLocaleString("en-IN")}</div></div>
+              <div class="kpi-card"><div class="kpi-label">शेष बकाया</div><div class="kpi-value" style="color:${fs.currentDue > 0 ? "#b91c1c" : "#15803d"};">₹${Math.round(fs.currentDue).toLocaleString("en-IN")}</div></div>
+              <div class="kpi-card"><div class="kpi-label">भुगतान स्थिति</div><div class="kpi-value" style="font-size:18px;color:${fs.currentDue > 0 ? "#b91c1c" : "#15803d"};">${s.isRte ? "RTE निःशुल्क" : (fs.currentDue > 0 ? "बकाया शेष" : "पूर्ण चुकता ✓")}</div></div>
+            </div>
+
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+              <div class="fee-row-line"><span>कक्षा प्रोफ़ाइल वार्षिक फीस (Class Fee)</span><strong>₹${Math.round(fs.baseClassFee).toLocaleString("en-IN")}</strong></div>
+              ${fs.busAnnualFee > 0 ? `<div class="fee-row-line"><span>बस शुल्क (${escapeHtml(fs.busRoute?.routeName || fs.busRoute?.name || "Bus")} × 10 माह)</span><strong>₹${Math.round(fs.busAnnualFee).toLocaleString("en-IN")}</strong></div>` : ""}
+              ${fs.totalExamFee > 0 ? `<div class="fee-row-line"><span>परीक्षा शुल्क (Exam Fee)</span><strong>₹${Math.round(fs.totalExamFee).toLocaleString("en-IN")}</strong></div>` : ""}
+              ${fs.previousDues > 0 ? `<div class="fee-row-line"><span>पिछले सत्र का बकाया (Previous Dues)</span><strong style="color:#b45309;">₹${Math.round(fs.previousDues).toLocaleString("en-IN")}</strong></div>` : ""}
+              <div class="fee-row-line" style="font-weight:800;color:#123666;border-top:1.5px solid #cbd5e1;margin-top:4px;padding-top:9px;">
+                <span>कुल देय सत्र फीस</span><span>₹${Math.round(fs.totalSessionFee).toLocaleString("en-IN")}</span>
+              </div>
+            </div>
+
+            <h4 style="margin:0 0 10px;color:#123666;">🧾 जारी फीस रसीदें (${sortedReceipts.length})</h4>
+            ${sortedReceipts.length === 0
+              ? `<div class="empty-state">इस सत्र में अभी तक कोई फीस रसीद दर्ज नहीं है।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>रसीद नं.</th>
+                        <th>दिनांक</th>
+                        <th>जमा राशि</th>
+                        <th>माध्यम</th>
+                        <th>प्राप्तकर्ता / विवरण</th>
+                        <th>रसीद PDF / शेयर</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${sortedReceipts.map((p) => {
+                        const amt = Number(p.amountPaid ?? p.amount ?? p.paidAmount ?? 0);
+                        const recNo = p.receiptNo || p.receiptNumber || p.id;
+                        return `
+                          <tr>
+                            <td><strong>#${escapeHtml(String(recNo))}</strong></td>
+                            <td>${escapeHtml(p.paymentDate || "-")}</td>
+                            <td><strong style="color:#15803d;">₹${Math.round(amt).toLocaleString("en-IN")}</strong></td>
+                            <td>${escapeHtml(formatPaymentModeHi(p.paymentMode, p.upiProvider))}</td>
+                            <td>
+                              <div>${escapeHtml(p.collectedBy || "-")}</div>
+                              ${p.remarks ? `<div style="font-size:11.5px;color:#64748b;">${escapeHtml(p.remarks)}</div>` : ""}
+                            </td>
+                            <td>
+                              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                <button type="button" class="btn btn-soft btn-sm receipt-pdf-btn" data-id="${p.id}">🖨️ PDF</button>
+                                <button type="button" class="btn btn-soft btn-sm receipt-share-btn" data-id="${p.id}">📤 शेयर</button>
+                              </div>
+                            </td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+        `;
+
+        tabPanelMount.querySelectorAll(".receipt-pdf-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const pid = Number(btn.getAttribute("data-id"));
+            const pay = sortedReceipts.find((x) => Number(x.id) === pid);
+            if (!pay) return;
+            openFeeReceiptPdfWeb({
+              session,
+              student: state.student,
+              schoolClass: state.schoolClass,
+              payment: pay,
+              breakdown: computeReceiptBreakdown(pay)
+            });
+          });
+        });
+
+        tabPanelMount.querySelectorAll(".receipt-share-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const pid = Number(btn.getAttribute("data-id"));
+            const pay = sortedReceipts.find((x) => Number(x.id) === pid);
+            if (!pay) return;
+            shareFeeReceiptSummaryWeb({
+              session,
+              student: state.student,
+              schoolClass: state.schoolClass,
+              payment: pay,
+              breakdown: computeReceiptBreakdown(pay)
+            });
+          });
+        });
+      };
+
+      const renderExamsTab = () => {
+        const subMap = new Map(state.subjects.map((sb) => [Number(sb.id), sb.subjectName || sb.name || `Subject ${sb.id}`]));
+        const examMap = new Map(state.exams.map((ex) => [Number(ex.id), ex]));
+        const marksByExam = new Map();
+        state.examMarks.forEach((m) => {
+          const eid = Number(m.examId || 0);
+          if (!marksByExam.has(eid)) marksByExam.set(eid, []);
+          marksByExam.get(eid).push(m);
+        });
+
+        if (marksByExam.size === 0) {
+          tabPanelMount.innerHTML = `<div class="section-card"><div class="empty-state">इस विद्यार्थी के अभी तक कोई परीक्षा अंक दर्ज नहीं हैं।</div></div>`;
+          return;
+        }
+
+        const cardsHtml = [...marksByExam.entries()].map(([eid, rows]) => {
+          const ex = examMap.get(eid) || {};
+          const exTitle = ex.examName || ex.title || `परीक्षा #${eid}`;
+          let totObt = 0, totMax = 0, hasFail = false;
+          rows.forEach((r) => {
+            const mx = Number(r.maxMarks || 100);
+            const ob = r.isAbsent ? 0 : Number(r.marksObtained || 0);
+            const pass = Number(r.passingMarks || Math.round(mx * 0.33));
+            totObt += ob;
+            totMax += mx;
+            if (r.isAbsent || ob < pass) hasFail = true;
+          });
+          const pct = totMax > 0 ? ((totObt / totMax) * 100).toFixed(1) : "0.0";
+
+          return `
+            <div class="section-card">
+              <div class="section-title">
+                <span>📝 ${escapeHtml(exTitle)}</span>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <span class="badge badge-primary">कुल: ${totObt} / ${totMax} (${pct}%)</span>
+                  <span class="badge ${hasFail ? "badge-danger" : "badge-success"}">${hasFail ? "सुधार आवश्यक" : "उत्तीर्ण ✓"}</span>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>विषय</th>
+                      <th>लिखित</th>
+                      <th>मौखिक</th>
+                      <th>प्राप्तांक</th>
+                      <th>पूर्णांक</th>
+                      <th>ग्रेड / स्थिति</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${rows.map((r) => `
+                      <tr>
+                        <td><strong>${escapeHtml(subMap.get(Number(r.subjectId)) || `विषय #${r.subjectId}`)}</strong></td>
+                        <td>${r.isAbsent ? "-" : Number(r.writtenMarksObtained ?? r.marksObtained ?? 0)}</td>
+                        <td>${r.isAbsent ? "-" : Number(r.oralMarksObtained || 0)}</td>
+                        <td><strong>${r.isAbsent ? "अनु." : Number(r.marksObtained || 0)}</strong></td>
+                        <td>${Number(r.maxMarks || 100)}</td>
+                        <td><span class="badge ${r.isAbsent ? "badge-danger" : "badge-primary"}">${r.isAbsent ? "AB" : escapeHtml(r.grade || "-")}</span></td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        tabPanelMount.innerHTML = cardsHtml;
+      };
+
+      const renderHomeworkTab = () => {
+        const subMap = new Map(state.subjects.map((sb) => [Number(sb.id), sb.subjectName || sb.name || `Subject ${sb.id}`]));
+        const wtMap = new Map(state.weeklyTests.map((w) => [Number(w.id), w]));
+        const checks = [...state.homeworkChecks].sort((a, b) => parseDateMs(b.checkDate) - parseDateMs(a.checkDate));
+        const wtMarks = [...state.weeklyTestMarks].sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+
+        const doneCnt = checks.filter((c) => ["DONE", "COMPLETED", "CHECKED", "FULL"].includes(String(c.status || "").toUpperCase())).length;
+        const incCnt = checks.filter((c) => ["INCOMPLETE", "NOT_DONE", "PENDING", "PARTIAL"].includes(String(c.status || "").toUpperCase())).length;
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <h3 class="section-title"><span>📚 गृहकार्य जाँच रिकॉर्ड (${checks.length})</span></h3>
+            <div class="kpi-grid" style="margin-bottom:12px;">
+              <div class="kpi-card"><div class="kpi-label">कुल जाँच</div><div class="kpi-value">${checks.length}</div></div>
+              <div class="kpi-card"><div class="kpi-label">पूर्ण गृहकार्य</div><div class="kpi-value" style="color:#15803d;">${doneCnt}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अपूर्ण / शेष</div><div class="kpi-value" style="color:#b45309;">${incCnt}</div></div>
+            </div>
+            ${checks.length === 0
+              ? `<div class="empty-state">अभी तक कोई गृहकार्य जाँच रिकॉर्ड दर्ज नहीं है।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead><tr><th>दिनांक</th><th>विषय</th><th>स्थिति</th><th>टिप्पणी</th></tr></thead>
+                    <tbody>
+                      ${checks.slice(0, 60).map((c) => `
+                        <tr>
+                          <td><strong>${escapeHtml(c.checkDate || "-")}</strong></td>
+                          <td>${escapeHtml(c.subjectName || subMap.get(Number(c.subjectId)) || "-")}</td>
+                          <td><span class="badge badge-primary">${escapeHtml(c.status || "-")}</span></td>
+                          <td>${escapeHtml(c.remarks || c.note || "-")}</td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+
+          <div class="section-card">
+            <h3 class="section-title"><span>✍️ साप्ताहिक टेस्ट परिणाम (${wtMarks.length})</span></h3>
+            ${wtMarks.length === 0
+              ? `<div class="empty-state">अभी तक कोई साप्ताहिक टेस्ट अंक दर्ज नहीं हैं।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead><tr><th>टेस्ट / विषय</th><th>दिनांक</th><th>प्राप्तांक</th><th>पूर्णांक</th><th>प्रतिशत</th></tr></thead>
+                    <tbody>
+                      ${wtMarks.map((m) => {
+                        const wt = wtMap.get(Number(m.testId || m.weeklyTestId)) || {};
+                        const ob = Number(m.marksObtained ?? m.marks ?? 0);
+                        const mx = Number(m.maxMarks ?? wt.maxMarks ?? 20);
+                        const pct = mx > 0 ? Math.round((ob / mx) * 100) : 0;
+                        return `
+                          <tr>
+                            <td><strong>${escapeHtml(wt.title || wt.topic || `Test #${m.testId || m.id}`)}</strong><div style="font-size:11.5px;color:#64748b;">${escapeHtml(subMap.get(Number(wt.subjectId || m.subjectId)) || "")}</div></td>
+                            <td>${escapeHtml(wt.testDate || m.date || "-")}</td>
+                            <td><strong>${m.isAbsent ? "AB" : ob}</strong></td>
+                            <td>${mx}</td>
+                            <td><span class="badge ${pct >= 60 ? "badge-success" : "badge-primary"}">${m.isAbsent ? "AB" : `${pct}%`}</span></td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+        `;
+      };
+
+      const renderDocsTab = () => {
+        const s = state.student;
+        const certs = state.certificates || [];
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <h3 class="section-title"><span>🪪 पहचान एवं दस्तावेज़ संख्याएँ</span></h3>
+            <div class="info-grid">
+              ${kv("SR / प्रवेश संख्या", s.admissionNo)}
+              ${kv("PEN / National ID", s.nationalStudentId || s.penNumber)}
+              ${kv("विद्यार्थी आधार", s.studentAadhaar)}
+              ${kv("पिता का आधार", s.fatherAadhaar)}
+              ${kv("माता का आधार", s.motherAadhaar)}
+              ${kv("जन-आधार", s.fatherJanAadhaar || s.janAadhaar)}
+            </div>
+          </div>
+
+          <div class="section-card">
+            <h3 class="section-title"><span>📄 जारी प्रमाण-पत्र (TC / CC / Bonafide)</span></h3>
+            ${certs.length === 0
+              ? `<div class="empty-state">इस विद्यार्थी के लिए क्लाउड में अभी कोई जारी प्रमाण-पत्र रिकॉर्ड नहीं है। नया TC/CC/Bonafide PDF Android App से जारी किया जा सकता है।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead><tr><th>प्रकार</th><th>प्रमाण-पत्र नं.</th><th>जारी दिनांक</th><th>विवरण</th></tr></thead>
+                    <tbody>
+                      ${certs.map((c) => `
+                        <tr>
+                          <td><strong>${escapeHtml(c.certificateType || c.type || "Certificate")}</strong></td>
+                          <td>${escapeHtml(c.certificateNo || c.serialNo || `#${c.id}`)}</td>
+                          <td>${escapeHtml(c.issueDate || c.date || "-")}</td>
+                          <td>${escapeHtml(c.remarks || c.reason || "-")}</td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+        `;
+      };
+
+      const renderActiveTab = () => {
+        tabBarMount.querySelectorAll(".tab-pill").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-tab") === state.activeTab);
+        });
+        if (state.activeTab === "profile") renderProfileTab();
+        else if (state.activeTab === "attendance") renderAttendanceTab();
+        else if (state.activeTab === "fees") renderFeesTab();
+        else if (state.activeTab === "exams") renderExamsTab();
+        else if (state.activeTab === "homework") renderHomeworkTab();
+        else renderDocsTab();
+      };
+
+      const printStudentProfile = () => {
+        const s = state.student;
+        const cls = state.schoolClass;
+        const fs = state.feeSummary;
+        const clsName = cls ? `${cls.className || ""}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`;
+        const bodyHtml = `
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:14px;">
+            <tbody>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:25%;">विद्यार्थी का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;font-weight:800;">${escapeHtml(s.fullName || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:20%;">कक्षा</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(clsName)}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पिता का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.fatherName || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">SR / रोल नं.</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.admissionNo || "-")} / ${escapeHtml(s.rollNo || "-")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">माता का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.motherName || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">जन्म दिनांक</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.dob || "-")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">मोबाइल नंबर</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.fatherMobile || s.motherMobile || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">श्रेणी / RTE</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.category || "-")} / ${s.isRte ? "RTE" : "सामान्य"}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पता</td><td colspan="3" style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.address || "-")}</td></tr>
+            </tbody>
+          </table>
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead><tr style="background:#123666;color:#fff;"><th style="padding:7px;border:1px solid #123666;text-align:left;">फीस सारांश (वर्तमान सत्र)</th><th style="padding:7px;border:1px solid #123666;text-align:right;">राशि (₹)</th></tr></thead>
+            <tbody>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;">कुल सत्र फीस</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-weight:700;">₹ ${Math.round(fs.totalSessionFee).toLocaleString("en-IN")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;">कुल जमा फीस</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;color:#15803d;font-weight:700;">₹ ${Math.round(fs.totalPaid).toLocaleString("en-IN")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;">शेष बकाया</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;color:${fs.currentDue > 0 ? "#b91c1c" : "#15803d"};font-weight:800;">₹ ${Math.round(fs.currentDue).toLocaleString("en-IN")}</td></tr>
+            </tbody>
+          </table>
+        `;
+        openBrandedPrintDocument({
+          session,
+          title: `विद्यार्थी प्रोफ़ाइल — ${s.fullName || ""}`,
+          subtitle: `${clsName} • SR: ${s.admissionNo || "-"}`,
+          metaItems: [`सत्र: ${session.activeSessionName || ""}`],
+          bodyHtml,
+          landscape: false,
+          activityLabel: `विद्यार्थी प्रोफ़ाइल प्रिंट (${s.fullName || s.id})`
+        });
+      };
+
+      tabBarMount.querySelectorAll(".tab-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeTab = btn.getAttribute("data-tab") || "profile";
+          renderActiveTab();
+        });
+      });
+
+      const loadData = async (forceRefresh = false) => {
+        loadingEl.style.display = "block";
+        rootEl.style.display = "none";
+        try {
+          if (!studentId) {
+            loadingEl.innerHTML = `अमान्य विद्यार्थी ID। <a href="./students.html">विद्यार्थी सूची पर लौटें</a>`;
+            return;
+          }
+          const [
+            students,
+            classes,
+            teachers,
+            periods,
+            assignments,
+            subjects,
+            feeStructures,
+            busRoutes,
+            exams,
+            examMarks,
+            feePayments,
+            attendance,
+            homeworkChecks,
+            weeklyTests,
+            weeklyTestMarks,
+            certificates,
+            photosMap
+          ] = await Promise.all([
+            fetchSchoolEntity(session, "students", forceRefresh),
+            fetchSchoolEntity(session, "classes", forceRefresh),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", forceRefresh).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", forceRefresh).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", forceRefresh).catch(() => []) : Promise.resolve([]),
+            fetchSchoolEntity(session, "subjects", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "fee_structures", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "bus_routes", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "exams", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "exam_marks", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "fee_payments", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "attendance", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "homework_checks", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "weekly_tests", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "weekly_test_marks", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "certificates", forceRefresh).catch(() => []),
+            fetchStudentPhotosMap(session, forceRefresh).catch(() => new Map())
+          ]);
+
+          const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+
+          const target = (students || []).find((x) => Number(x.id) === studentId);
+          if (!target) {
+            loadingEl.innerHTML = `विद्यार्थी रिकॉर्ड नहीं मिला। <a href="./students.html">विद्यार्थी सूची पर लौटें</a>`;
+            return;
+          }
+
+          if (scope.isTeacher && !scope.canViewOrEditStudentProfile(target.classId)) {
+            loadingEl.innerHTML = `🔒 इस विद्यार्थी की प्रोफ़ाइल देखने की अनुमति केवल उसके कक्षाध्यापक या विद्यालय प्रबंधन को है। <br/><br/><a class="btn btn-primary btn-sm" href="./students.html">← विद्यार्थी सूची पर लौटें</a>`;
+            return;
+          }
+
+          state.student = target;
+          state.classes = classes || [];
+          state.schoolClass = state.classes.find((c) => Number(c.id) === Number(target.classId)) || null;
+          state.subjects = subjects || [];
+          state.feeStructures = feeStructures || [];
+          state.busRoutes = busRoutes || [];
+          state.exams = exams || [];
+          state.examMarks = (examMarks || []).filter((m) => Number(m.studentId) === studentId);
+          state.feePayments = (feePayments || []).filter((f) => Number(f.studentId) === studentId);
+          state.attendance = (attendance || []).filter(
+            (a) => String(a.targetType || "").toUpperCase() === "STUDENT" && Number(a.targetId || a.studentId) === studentId
+          );
+          state.homeworkChecks = (homeworkChecks || []).filter((h) => Number(h.studentId) === studentId);
+          state.weeklyTests = weeklyTests || [];
+          state.weeklyTestMarks = (weeklyTestMarks || []).filter((w) => Number(w.studentId) === studentId);
+          state.certificates = (certificates || []).filter((c) => Number(c.studentId) === studentId);
+          state.photosMap = photosMap || new Map();
+
+          state.feeSummary = computeWebStudentFeeSummary(target, {
+            classes: state.classes,
+            feeStructures: state.feeStructures,
+            busRoutes: state.busRoutes,
+            exams: state.exams,
+            feePayments: state.feePayments
+          });
+
+          loadingEl.style.display = "none";
+          rootEl.style.display = "block";
+          renderHero();
+          renderActiveTab();
+        } catch (err) {
+          loadingEl.textContent = `लोडिंग त्रुटि: ${err?.message || err}`;
+        }
+      };
+
+      initAppShell(session, "students", "विद्यार्थी प्रोफ़ाइल", () => loadData(true));
+
+      await loadData(false);
+    }
+  </script>
+</body>
+</html>
