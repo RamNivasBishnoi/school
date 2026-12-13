@@ -145,8 +145,13 @@
             <input type="text" id="fJanAadhaar" placeholder="वैकल्पिक" />
           </div>
           <div class="form-group">
-            <label for="fPreviousDues">पिछला बकाया (₹)</label>
-            <input type="number" id="fPreviousDues" min="0" step="1" value="0" />
+            <label for="fPreviousDues">पिछले सत्र की बकाया फीस (₹)</label>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="number" id="fPreviousDues" min="0" step="1" value="0" style="flex:1;min-width:90px;" />
+              <button type="button" class="btn btn-outline btn-sm" id="fFetchPrevDueBtn" style="white-space:nowrap;font-weight:700;border-color:#0284c7;color:#0369a1;background:#e0f2fe;" title="पिछले सत्र से वास्तविक बकाया लाएँ">
+                🔄 लाएँ
+              </button>
+            </div>
           </div>
           <div class="form-group">
             <label for="fIsRte">RTE प्रवेश</label>
@@ -188,6 +193,8 @@
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
       logWebActivity,
+      computePreviousSessionDueForStudentWeb,
+      propagateStudentDueToNextSessionWeb,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -596,6 +603,7 @@
           };
 
           await saveSchoolEntityItem(session, "students", targetId, payload);
+          await propagateStudentDueToNextSessionWeb(session, targetId).catch(() => null);
           const idx = studentsList.findIndex((x) => Number(x.id) === targetId);
           if (idx >= 0) studentsList[idx] = payload;
           else studentsList.push(payload);
@@ -617,6 +625,28 @@
         } finally {
           saveBtn.disabled = false;
           saveBtn.textContent = "💾 सहेजें";
+        }
+      });
+
+      const fFetchPrevDueBtn = document.getElementById("fFetchPrevDueBtn");
+      fFetchPrevDueBtn?.addEventListener("click", async () => {
+        fFetchPrevDueBtn.disabled = true;
+        fFetchPrevDueBtn.textContent = "⏳";
+        try {
+          const probe = {
+            id: Number(document.getElementById("fStudentId")?.value || 0),
+            admissionNo: document.getElementById("fAdmissionNo")?.value?.trim() || "",
+            fullName: document.getElementById("fFullName")?.value?.trim() || "",
+            fatherName: document.getElementById("fFatherName")?.value?.trim() || ""
+          };
+          const res = await computePreviousSessionDueForStudentWeb(session, probe);
+          if (res.found) {
+            document.getElementById("fPreviousDues").value = String(res.closingDue);
+          }
+          showToast(res.message, !res.found);
+        } finally {
+          fFetchPrevDueBtn.disabled = false;
+          fFetchPrevDueBtn.textContent = "🔄 लाएँ";
         }
       });
 
