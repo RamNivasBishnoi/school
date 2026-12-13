@@ -6906,6 +6906,9 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
       renderWebSubscriptionExpiredUi(subStatus);
     }
   }).catch(() => {});
+  import("./web-ads-manager.js")
+    .then((m) => m.initWebAdsForSession(session, activeKey))
+    .catch(() => {});
 }
 
 export {
