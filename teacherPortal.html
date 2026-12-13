@@ -290,6 +290,8 @@
       <p style="margin:0;font-size:13px;color:var(--text-muted);">सीधा आधिकारिक RBSE रिज़ल्ट वेब पेज।</p>
     </section>
 
+    <section class="card" id="teacherWebSyncMountCard" style="display:none;"></section>
+
     <div id="appOnlyMount"></div>
   </main>
 
@@ -460,6 +462,7 @@
       shareSalarySlipSummaryWeb,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
+    import { mountAuthorizedTeacherGitHubSyncCard } from "./assets/web-repo-sync.js";
 
     const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const DAYS_HI = ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"];
@@ -934,6 +937,12 @@
             null;
           activeTeacherRecord = myTeacher;
           editOwnBtn.style.display = (myTeacher && session.role === "TEACHER") ? "" : "none";
+
+          mountAuthorizedTeacherGitHubSyncCard(
+            document.getElementById("teacherWebSyncMountCard"),
+            session,
+            [myTeacher?.mobileNumber, myTeacher?.phone, session.userProfileMobile, session.mobileNumber, session.username]
+          ).catch(() => {});
 
           const makeMaskedSalaryHtml = (amountNum, compact = false) => {
             const realStr = `₹${Math.round(Number(amountNum || 0)).toLocaleString("en-IN")}`;
