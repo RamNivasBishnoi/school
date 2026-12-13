@@ -196,65 +196,42 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
   let useSeparatePublic = cfg.useSeparatePublicAccount;
   let isBusy = false;
 
-  const computeEffectiveTargetRepo = () => {
-    const owner = useSeparatePublic && cfg.publicGithubUsername
-      ? cfg.publicGithubUsername
-      : cfg.githubUsername;
-    return owner ? updateTargetRepoOwner(cfg.targetPublicRepo, owner) : cfg.targetPublicRepo;
+  const sanitizeForTeacher = (rawText, secrets = []) => {
+    let text = String(rawText || "");
+    secrets
+      .map((s) => String(s || "").trim())
+      .filter((s) => s.length >= 2)
+      .sort((a, b) => b.length - a.length)
+      .forEach((sec) => {
+        text = text.split(sec).join("[सुरक्षित]");
+      });
+    text = text.replace(/https?:\/\/[^\s\]"'<>]+/gi, "");
+    text = text.replace(/\[\s*\]/g, "");
+    return text.replace(/\s{2,}/g, " ").trim();
   };
 
   const uid = `vtWebSync_${Math.random().toString(36).slice(2, 8)}`;
   mountEl.style.display = "";
   mountEl.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:10px;margin-bottom:12px;border-bottom:1.5px solid #cbd5e1;">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <h2 style="margin:0;font-size:16px;font-weight:800;color:#0f4c81;">🔄 Web Version GitHub सिंक (Read-Only)</h2>
-        <span style="display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;background:#dcfce7;color:#166534;font-size:11.5px;font-weight:800;border:1px solid #86efac;">
-          ✓ Admin द्वारा अधिकृत
-        </span>
-      </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;margin-bottom:12px;border-bottom:1.5px solid #cbd5e1;">
+      <h2 style="margin:0;font-size:16px;font-weight:800;color:#0f4c81;">Web Version Updater</h2>
     </div>
 
-    <div style="background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;padding:12px;margin-bottom:12px;font-size:13px;line-height:1.65;color:#1e293b;">
-      <div style="font-size:12px;color:#475569;margin-bottom:6px;">
-        🔒 यह अनुभाग केवल <strong>Read-Only</strong> है — Repo सेटिंग्स और टोकन सुरक्षित रूप से एन्क्रिप्टेड हैं। आप नीचे से सीधे Private → Public Repo फ़ाइलें कॉपी कर सकते हैं।
-      </div>
-      <div><strong>Source Private Repo:</strong> <code style="background:#e2e8f0;color:#0f172a;padding:2px 6px;border-radius:5px;">${escapeHtml(cfg.sourcePrivateRepo || "सेट नहीं")}</code> (Branch: <code>${escapeHtml(cfg.sourceBranch)}</code>)</div>
-      <div><strong>Source फ़ाइल/फ़ोल्डर पाथ:</strong> <code style="background:#e2e8f0;color:#0f172a;padding:2px 6px;border-radius:5px;">${escapeHtml(cfg.sourcePaths)}</code></div>
-      <div><strong>Target Public Repo:</strong> <code id="${uid}_targetRepo" style="background:#dbeafe;color:#1e3a8a;padding:2px 6px;border-radius:5px;font-weight:800;">${escapeHtml(computeEffectiveTargetRepo() || "सेट नहीं")}</code> (Branch: <code>${escapeHtml(cfg.targetBranch)}</code>${cfg.targetBasePath ? `, Base: <code>${escapeHtml(cfg.targetBasePath)}</code>` : ""})</div>
-    </div>
-
-    <label for="${uid}_sepToggle" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;border-radius:11px;border:1.5px solid #bfdbfe;background:#eff6ff;cursor:pointer;margin-bottom:12px;">
-      <div style="min-width:0;">
-        <div style="font-size:13.5px;font-weight:800;color:#1e3a8a;">Public Repo अन्य GitHub यूज़र का है</div>
-        <div id="${uid}_sepSub" style="font-size:12px;color:#334155;margin-top:2px;"></div>
-      </div>
+    <label for="${uid}_sepToggle" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:11px;border:1.5px solid #bfdbfe;background:#eff6ff;cursor:pointer;margin-bottom:12px;">
+      <span style="font-size:14px;font-weight:800;color:#1e3a8a;">Public Repo यूजर बदलें</span>
       <input type="checkbox" id="${uid}_sepToggle" ${useSeparatePublic ? "checked" : ""} style="width:20px;height:20px;accent-color:#1a4d8f;flex-shrink:0;cursor:pointer;" />
     </label>
 
-    <button type="button" id="${uid}_copyBtn" class="btn btn-primary" style="width:100%;min-height:46px;font-size:14px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;">
-      📋 फ़ाइल कॉपी करें (Private → Public Repo)
+    <button type="button" id="${uid}_copyBtn" class="btn btn-primary" style="width:100%;min-height:46px;font-size:14.5px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;">
+      कॉपी करें
     </button>
 
     <div id="${uid}_statusBox" style="display:none;margin-top:12px;border-radius:12px;padding:12px;border:1.5px solid #cbd5e1;background:#ffffff;"></div>
   `;
 
-  const targetRepoEl = document.getElementById(`${uid}_targetRepo`);
   const sepToggleEl = document.getElementById(`${uid}_sepToggle`);
-  const sepSubEl = document.getElementById(`${uid}_sepSub`);
   const copyBtnEl = document.getElementById(`${uid}_copyBtn`);
   const statusBoxEl = document.getElementById(`${uid}_statusBox`);
-
-  const refreshToggleUi = () => {
-    const effRepo = computeEffectiveTargetRepo() || "सेट नहीं";
-    if (targetRepoEl) targetRepoEl.textContent = effRepo;
-    if (sepSubEl) {
-      sepSubEl.textContent = useSeparatePublic
-        ? `अन्य Public GitHub अकाउंट (${cfg.publicGithubUsername || "सेट नहीं"}) के Repo पर कॉपी होगा।`
-        : `मुख्य Private GitHub अकाउंट (${cfg.githubUsername || "सेट नहीं"}) के Public Repo पर कॉपी होगा।`;
-    }
-  };
-  refreshToggleUi();
 
   sepToggleEl.addEventListener("change", () => {
     if (isBusy) {
@@ -262,7 +239,6 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
       return;
     }
     useSeparatePublic = Boolean(sepToggleEl.checked);
-    refreshToggleUi();
   });
 
   const renderStatusBox = ({
@@ -281,7 +257,7 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
     let borderColor = "#93c5fd";
     let bgColor = "#f8fafc";
     let titleColor = "#1e3a8a";
-    let titleText = "⏳ फ़ाइल कॉपी प्रक्रिया चल रही है...";
+    let titleText = "⏳ अपडेट प्रक्रिया चल रही है...";
 
     if (!running) {
       if (resultOk === true) {
@@ -310,14 +286,14 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
 
     const errorDetailHtml = errorDetail ? `
       <div style="margin-top:8px;padding:9px 10px;border-radius:8px;background:#fff1f2;border:1px solid #fda4af;color:#881337;font-size:12px;line-height:1.5;word-break:break-word;">
-        <div style="font-weight:800;margin-bottom:3px;">विस्तृत त्रुटि विवरण (Full Error Details):</div>
+        <div style="font-weight:800;margin-bottom:3px;">त्रुटि विवरण:</div>
         <pre style="margin:0;white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:#881337;">${escapeHtml(errorDetail)}</pre>
       </div>
     ` : "";
 
     const logsHtml = logs.length > 0 ? `
       <div style="margin-top:8px;">
-        <div style="font-size:12px;font-weight:800;color:#334155;margin-bottom:5px;">फ़ाइल-वार कॉपी लॉग (${logs.length}):</div>
+        <div style="font-size:12px;font-weight:800;color:#334155;margin-bottom:5px;">फ़ाइल-वार स्थिति (${logs.length}):</div>
         <div style="max-height:260px;overflow-y:auto;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;padding:6px 8px;display:flex;flex-direction:column;gap:5px;">
           ${logs.map((entry) => {
             const ico = entry.status === "COPIED" ? "✅" : (entry.status === "SKIPPED" ? "⏭️" : "❌");
@@ -350,23 +326,24 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
     sepToggleEl.disabled = true;
     copyBtnEl.textContent = "⏳ कॉपी हो रही है...";
     const logs = [];
+    let secretsToRedact = [cfg.githubUsername, cfg.publicGithubUsername, cfg.sourcePrivateRepo, cfg.targetPublicRepo];
 
     try {
       renderStatusBox({
         running: true,
-        progressText: "Firebase से नवीनतम कॉन्फ़िगरेशन व अनुमति सत्यापित की जा रही है...",
+        progressText: "अपडेट कॉन्फ़िगरेशन व अनुमति सत्यापित की जा रही है...",
         logs
       });
 
       // Re-verify authorization fresh from Firebase & decrypt tokens ONLY in memory
       const freshObj = await rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/WebRepo_GitHub_Config");
       if (!freshObj || typeof freshObj !== "object") {
-        throw new Error("क्लाउड पर Admin Web GitHub सिंक कॉन्फ़िगरेशन उपलब्ध नहीं है।");
+        throw new Error("क्लाउड पर अपडेट कॉन्फ़िगरेशन उपलब्ध नहीं है।");
       }
       const freshAuthMobiles = parseAuthorizedMobiles(freshObj);
       if (!freshAuthMobiles.some((m) => candidateMobiles.has(m))) {
         mountEl.style.display = "none";
-        throw new Error("आपका मोबाइल नंबर अब Admin द्वारा अधिकृत सूची में नहीं है।");
+        throw new Error("आपका मोबाइल नंबर अब अधिकृत सूची में नहीं है।");
       }
 
       const freshCfg = {
@@ -384,27 +361,6 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
       const pubToken = await decryptAdminTokenV1(freshObj.publicCipher || "");
       const dstToken = useSeparatePublic ? pubToken : srcToken;
 
-      if (!srcToken) {
-        renderStatusBox({
-          running: false,
-          resultOk: false,
-          summaryMessage: "Private Repo का GitHub Token उपलब्ध नहीं है। कृपया Admin से सेटिंग्स सेव करवाएं।",
-          errorDetail: "Missing or undecryptable Private Repo GitHub PAT (cipher).",
-          logs
-        });
-        return;
-      }
-      if (!dstToken) {
-        renderStatusBox({
-          running: false,
-          resultOk: false,
-          summaryMessage: "अलग Public Repo अकाउंट का GitHub Token उपलब्ध नहीं है। कृपया Admin से Public Repo Token सेव करवाएं।",
-          errorDetail: "Missing or undecryptable Separate Public Repo GitHub PAT (publicCipher).",
-          logs
-        });
-        return;
-      }
-
       const effectivePublicOwner = (useSeparatePublic && freshCfg.publicGithubUsername)
         ? freshCfg.publicGithubUsername
         : freshCfg.githubUsername;
@@ -413,23 +369,41 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
         : freshCfg.targetPublicRepo;
 
       const srcPair = parseOwnerAndRepo(freshCfg.sourcePrivateRepo, freshCfg.githubUsername);
-      if (!srcPair) {
+      const dstPair = parseOwnerAndRepo(adjustedTargetRepo, effectivePublicOwner);
+
+      secretsToRedact = [
+        freshCfg.githubUsername,
+        freshCfg.publicGithubUsername,
+        freshCfg.sourcePrivateRepo,
+        freshCfg.targetPublicRepo,
+        adjustedTargetRepo,
+        srcPair ? `${srcPair.owner}/${srcPair.repo}` : "",
+        srcPair?.owner || "",
+        srcPair?.repo || "",
+        dstPair ? `${dstPair.owner}/${dstPair.repo}` : "",
+        dstPair?.owner || "",
+        dstPair?.repo || "",
+        srcToken,
+        pubToken
+      ].filter(Boolean);
+
+      if (!srcToken || !dstToken) {
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: "Private Source Repo मान्य नहीं है।",
-          errorDetail: `Invalid sourcePrivateRepo='${freshCfg.sourcePrivateRepo}' (owner='${freshCfg.githubUsername}')`,
+          summaryMessage: "अपडेट एक्सेस टोकन उपलब्ध नहीं है। कृपया एडमिन से संपर्क करें।",
+          errorDetail: "",
           logs
         });
         return;
       }
-      const dstPair = parseOwnerAndRepo(adjustedTargetRepo, effectivePublicOwner);
-      if (!dstPair) {
+
+      if (!srcPair || !dstPair) {
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: "Public Target Repo मान्य नहीं है।",
-          errorDetail: `Invalid targetPublicRepo='${adjustedTargetRepo}' (owner='${effectivePublicOwner}')`,
+          summaryMessage: "अपडेट कॉन्फ़िगरेशन अपूर्ण या अमान्य है। कृपया एडमिन से संपर्क करें।",
+          errorDetail: "",
           logs
         });
         return;
@@ -438,8 +412,8 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: "Source या Target Branch नाम अमान्य है।",
-          errorDetail: `Invalid branch: source='${freshCfg.sourceBranch}', target='${freshCfg.targetBranch}'`,
+          summaryMessage: "अपडेट कॉन्फ़िगरेशन अमान्य है। कृपया एडमिन से संपर्क करें।",
+          errorDetail: "",
           logs
         });
         return;
@@ -449,8 +423,8 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: "Target Base Path अमान्य है।",
-          errorDetail: `Invalid targetBasePath='${freshCfg.targetBasePath}'`,
+          summaryMessage: "अपडेट पाथ अमान्य है। कृपया एडमिन से संपर्क करें।",
+          errorDetail: "",
           logs
         });
         return;
@@ -468,8 +442,8 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: "कॉपी करने के लिए कोई मान्य Source फाइल/फोल्डर पाथ नहीं मिला।",
-          errorDetail: "sourcePaths is empty or invalid.",
+          summaryMessage: "कॉपी करने के लिए कोई मान्य फ़ाइल पाथ नहीं मिला।",
+          errorDetail: "",
           logs
         });
         return;
@@ -489,7 +463,7 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
       // 1. Fetch source recursive tree
       renderStatusBox({
         running: true,
-        progressText: `Private Repo (${srcPair.owner}/${srcPair.repo}) की फाइल सूची जांची जा रही है...`,
+        progressText: "फ़ाइल सूची जांची जा रही है...",
         logs
       });
 
@@ -499,19 +473,19 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
       );
       const srcTreeText = await srcTreeRes.text();
       if (!srcTreeRes.ok) {
-        const apiDetail = extractGitHubErrorMessage(srcTreeText, srcTreeRes.status);
+        const apiDetail = sanitizeForTeacher(extractGitHubErrorMessage(srcTreeText, srcTreeRes.status), secretsToRedact);
         const hint = srcTreeRes.status === 401
-          ? `Private Source टोकन अमान्य है (${apiDetail})।`
+          ? "एक्सेस प्रमाणीकरण विफल (HTTP 401)।"
           : srcTreeRes.status === 403
-            ? `Private Source टोकन में Private Repo पढ़ने की अनुमति ('repo' scope) नहीं है (${apiDetail})।`
+            ? "फ़ाइलें पढ़ने की अनुमति नहीं मिली (HTTP 403)।"
             : srcTreeRes.status === 404
-              ? `Private Repo '${srcPair.owner}/${srcPair.repo}' या branch '${freshCfg.sourceBranch}' नहीं मिला (${apiDetail})।`
-              : `Private Repo पढ़ने में त्रुटि (${apiDetail})।`;
+              ? "स्रोत फ़ाइल सूची नहीं मिली (HTTP 404)।"
+              : `फ़ाइल सूची पढ़ने में त्रुटि (HTTP ${srcTreeRes.status})।`;
         renderStatusBox({
           running: false,
           resultOk: false,
           summaryMessage: hint,
-          errorDetail: `Source Tree [${srcPair.owner}/${srcPair.repo}@${freshCfg.sourceBranch}]: ${apiDetail}`,
+          errorDetail: apiDetail,
           logs
         });
         return;
@@ -541,8 +515,8 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: `Private Repo (${srcPair.owner}/${srcPair.repo}) में '${requestedPaths.join(", ")}' पर कोई फाइल नहीं मिली।`,
-          errorDetail: `No matching blobs found for paths: ${requestedPaths.join(", ")}`,
+          summaryMessage: "अपडेट करने के लिए कोई फ़ाइल नहीं मिली।",
+          errorDetail: "",
           logs
         });
         return;
@@ -551,7 +525,7 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
       // 2. Fetch target recursive tree
       renderStatusBox({
         running: true,
-        progressText: `Public Repo (${dstPair.owner}/${dstPair.repo}) की स्थिति जांची जा रही है...`,
+        progressText: "लक्ष्य स्थिति जांची जा रही है...",
         logs
       });
 
@@ -569,22 +543,22 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
           }
         });
       } else if (dstTreeRes.status === 401 || dstTreeRes.status === 403) {
-        const apiDetail = extractGitHubErrorMessage(dstTreeText, dstTreeRes.status);
+        const apiDetail = sanitizeForTeacher(extractGitHubErrorMessage(dstTreeText, dstTreeRes.status), secretsToRedact);
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: `Target Public Repo (${dstPair.owner}/${dstPair.repo}) का टोकन अमान्य है या उसमें लिखने की अनुमति नहीं है (${apiDetail})।`,
-          errorDetail: `Target Tree [${dstPair.owner}/${dstPair.repo}@${freshCfg.targetBranch}]: ${apiDetail}`,
+          summaryMessage: `अपडेट करने की अनुमति नहीं मिली (HTTP ${dstTreeRes.status})।`,
+          errorDetail: apiDetail,
           logs
         });
         return;
       } else if (dstTreeRes.status === 404) {
-        const apiDetail = extractGitHubErrorMessage(dstTreeText, dstTreeRes.status);
+        const apiDetail = sanitizeForTeacher(extractGitHubErrorMessage(dstTreeText, dstTreeRes.status), secretsToRedact);
         renderStatusBox({
           running: false,
           resultOk: false,
-          summaryMessage: `Public Target Repo '${dstPair.owner}/${dstPair.repo}' या branch '${freshCfg.targetBranch}' नहीं मिला (${apiDetail})।`,
-          errorDetail: `Target Tree [${dstPair.owner}/${dstPair.repo}@${freshCfg.targetBranch}]: ${apiDetail}`,
+          summaryMessage: "लक्ष्य स्थान उपलब्ध नहीं मिला (HTTP 404)।",
+          errorDetail: apiDetail,
           logs
         });
         return;
@@ -636,8 +610,8 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
         const blobText = await blobRes.text();
         if (!blobRes.ok) {
           failed++;
-          const apiErr = extractGitHubErrorMessage(blobText, blobRes.status);
-          const errMsg = `Source blob पढ़ने में त्रुटि (${apiErr})`;
+          const apiErr = sanitizeForTeacher(extractGitHubErrorMessage(blobText, blobRes.status), secretsToRedact);
+          const errMsg = `फ़ाइल पढ़ने में त्रुटि (${apiErr})`;
           errorLines.push(`${dstPath} → ${errMsg}`);
           logs.push({ sourcePath: srcPath, targetPath: dstPath, status: "FAILED", detail: errMsg });
           continue;
@@ -675,8 +649,8 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
           });
         } else {
           failed++;
-          const apiErr = extractGitHubErrorMessage(putText, putRes.status);
-          const errMsg = `Public Repo पर अपलोड त्रुटि (${apiErr})`;
+          const apiErr = sanitizeForTeacher(extractGitHubErrorMessage(putText, putRes.status), secretsToRedact);
+          const errMsg = `अपलोड त्रुटि (${apiErr})`;
           errorLines.push(`${dstPath} → ${errMsg}`);
           logs.push({ sourcePath: srcPath, targetPath: dstPath, status: "FAILED", detail: errMsg });
         }
@@ -684,7 +658,7 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
 
       const fullErrDetail = errorLines.join("\n");
       if (failed === 0) {
-        const msg = `कॉपी पूर्ण ✓ (${dstPair.owner}/${dstPair.repo}) — ${copied} फ़ाइलें कॉपी/अपडेट हुईं, ${skipped} पहले से अप-टू-डेट थीं।`;
+        const msg = `कॉपी पूर्ण ✓ — ${copied} फ़ाइलें कॉपी/अपडेट हुईं, ${skipped} पहले से अप-टू-डेट थीं।`;
         renderStatusBox({
           running: false,
           resultOk: true,
@@ -692,9 +666,9 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
           errorDetail: "",
           logs
         });
-        showToast(`GitHub कॉपी पूर्ण: ${copied} कॉपी, ${skipped} अपरिवर्तित ✓`);
+        showToast(`कॉपी पूर्ण: ${copied} कॉपी, ${skipped} अपरिवर्तित ✓`);
       } else {
-        const msg = `आंशिक कॉपी (${dstPair.owner}/${dstPair.repo}): ${copied} कॉपी, ${skipped} अपरिवर्तित, ${failed} में त्रुटि।`;
+        const msg = `आंशिक कॉपी: ${copied} कॉपी, ${skipped} अपरिवर्तित, ${failed} में त्रुटि।`;
         renderStatusBox({
           running: false,
           resultOk: false,
@@ -705,19 +679,19 @@ export async function mountAuthorizedTeacherGitHubSyncCard(mountEl, session, ext
         showToast(`${failed} फ़ाइलों में कॉपी त्रुटि आई!`);
       }
     } catch (err) {
-      const errMsg = err?.message || "अज्ञात नेटवर्क/API त्रुटि";
+      const errMsg = sanitizeForTeacher(err?.message || "अज्ञात नेटवर्क त्रुटि", secretsToRedact);
       renderStatusBox({
         running: false,
         resultOk: false,
         summaryMessage: `कॉपी प्रक्रिया विफल: ${errMsg}`,
-        errorDetail: err?.stack ? `${errMsg}\n${err.stack}` : errMsg,
+        errorDetail: errMsg,
         logs
       });
     } finally {
       isBusy = false;
       copyBtnEl.disabled = false;
       sepToggleEl.disabled = false;
-      copyBtnEl.textContent = "📋 फ़ाइल कॉपी करें (Private → Public Repo)";
+      copyBtnEl.textContent = "कॉपी करें";
     }
   });
 
