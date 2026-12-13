@@ -87,6 +87,88 @@
       background: #fff7ed;
       margin-bottom: 10px;
     }
+    .marks-progress-card {
+      border-radius: 14px;
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .marks-progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .marks-progress-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .marks-progress-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .marks-progress-pct-pill {
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .marks-progress-bar-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    .marks-progress-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+    .marks-progress-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .marks-progress-stat {
+      border-radius: 10px;
+      padding: 8px 6px;
+      text-align: center;
+      border: 1px solid #e2e8f0;
+    }
+    .marks-progress-stat-val {
+      font-size: 18px;
+      font-weight: 900;
+      line-height: 1.2;
+    }
+    .marks-progress-stat-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .marks-progress-status {
+      border-radius: 9px;
+      padding: 8px 11px;
+      font-size: 12.5px;
+      font-weight: 700;
+      line-height: 1.45;
+    }
   </style>
 </head>
 <body>
@@ -132,6 +214,8 @@
             <option value="">विषय चुनें</option>
           </select>
         </div>
+
+        <div id="marksProgressCardMount" style="display:none;"></div>
 
         <div id="examMetaBar" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-size:12.5px;font-weight:700;color:var(--text);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;"></div>
 
@@ -263,7 +347,7 @@
 
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
           <button type="button" class="btn btn-primary btn-sm" id="btnBoardCloudReloadNow">
-            🔄 क्लाउड (Firebase) से ताज़ा डेटा रीलोड करें
+            🔄 क्लाउड से ताज़ा डेटा रीलोड करें
           </button>
           <a id="boardImportRbseLink" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-sm">
             🌐 RBSE Live Portal खोलें ↗
@@ -318,6 +402,8 @@
       normalizeFirebaseCollection,
       clearEntityCache,
       emitLiveSignal,
+      syncWebInternetTime,
+      getWebTrustedDate,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
     import { mountInteractiveBoardMap } from "./assets/rbse-map-module.js";
@@ -583,7 +669,7 @@
         const lockDateStr = resolveExamLockDateStr(cid, examName, subId, activeExam);
         const parsed = parseFlexibleExamDate(lockDateStr);
         if (!parsed) return { isLocked: false, lockDateStr: lockDateStr || "" };
-        const now = new Date();
+        const now = getWebTrustedDate();
         const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
         // Exact Android ResultsScreen.kt parity: locked strictly before the scheduled exam date
         const isLocked = parsed.getTime() > todayMidnight.getTime();
@@ -725,11 +811,158 @@
         }
       }
 
+      const marksProgressMount = document.getElementById("marksProgressCardMount");
+
+      function renderMarksEntryProgressCard(liveModeADrafts = null) {
+        if (!marksProgressMount) return;
+        if (session.role === "PARENTS") {
+          marksProgressMount.style.display = "none";
+          return;
+        }
+        const cid = Number(classSel.value || 0);
+        const examName = examSel.value || "";
+        const subId = Number(subSel.value || 0);
+
+        if (!cid) {
+          marksProgressMount.style.display = "none";
+          return;
+        }
+
+        const classStudents = studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false);
+        let totalRequired = 0;
+        let totalCompleted = 0;
+        let scopeTitle = getClassLabel(cid);
+        if (examName) scopeTitle += ` • ${examName}`;
+        if (subId > 0) scopeTitle += ` • ${getSubjectLabel(subId)}`;
+        else scopeTitle += " • सभी विषय";
+
+        if (liveModeADrafts && liveModeADrafts.size > 0) {
+          totalRequired = liveModeADrafts.size;
+          liveModeADrafts.forEach((d) => {
+            if (d && (d.isAbsent || String(d.marksStr).trim() !== "")) {
+              totalCompleted++;
+            }
+          });
+        } else {
+          const allowedTeacherSubs = session.role === "TEACHER"
+            ? (teacherScope?.assignedSubjectIdsByClass?.get(cid) || new Set())
+            : null;
+          const matchingExams = examsList.filter((e) => {
+            if (Number(e.classId) !== cid) return false;
+            const nm = String(e.examName || "").trim();
+            if (examName && nm !== examName) return false;
+            const exSubId = Number(e.subjectId || 0);
+            if (subId > 0 && exSubId !== subId) return false;
+            if (allowedTeacherSubs && allowedTeacherSubs.size > 0 && exSubId > 0 && !allowedTeacherSubs.has(exSubId)) {
+              return false;
+            }
+            return true;
+          });
+
+          const seenExamSubjectKeys = new Set();
+          matchingExams.forEach((ex) => {
+            const exSubId = Number(ex.subjectId || 0);
+            const exNm = String(ex.examName || "").trim();
+            const dedupeKey = `${Number(ex.classId)}_${exNm}_${exSubId}`;
+            if (seenExamSubjectKeys.has(dedupeKey)) return;
+            seenExamSubjectKeys.add(dedupeKey);
+
+            totalRequired += classStudents.length;
+            classStudents.forEach((stu) => {
+              const m = findExistingMark(stu.id, ex, exNm, exSubId);
+              if (m && (m.isAbsent || (m.marksObtained !== undefined && m.marksObtained !== null && String(m.marksObtained).trim() !== ""))) {
+                totalCompleted++;
+              }
+            });
+          });
+        }
+
+        const totalPending = Math.max(0, totalRequired - totalCompleted);
+        const rawPct = totalRequired > 0 ? Math.min(100, Math.max(0, Math.floor((totalCompleted / totalRequired) * 100))) : 0;
+        const barWidth = totalRequired <= 0
+          ? 0
+          : (totalPending <= 0 ? 100 : (totalCompleted > 0 ? Math.max(2, rawPct) : 0));
+
+        let themeColor = "#475569";
+        let themeBg = "#f1f5f9";
+        let themeBorder = "#cbd5e1";
+        let iconChar = "📈";
+        if (totalRequired > 0) {
+          if (totalPending <= 0) {
+            themeColor = "#15803d";
+            themeBg = "#dcfce7";
+            themeBorder = "#86efac";
+            iconChar = "✓";
+          } else if (rawPct >= 60) {
+            themeColor = "#0f766e";
+            themeBg = "#ccfbf1";
+            themeBorder = "#5eead4";
+          } else if (rawPct >= 30 || totalCompleted > 0) {
+            themeColor = "#c2410c";
+            themeBg = "#ffedd5";
+            themeBorder = "#fdba74";
+          } else {
+            themeColor = "#b91c1c";
+            themeBg = "#fee2e2";
+            themeBorder = "#fca5a5";
+          }
+        }
+
+        const pctDisplay = (totalCompleted > 0 && rawPct === 0) ? "<1%" : `${rawPct}%`;
+        let statusText = "";
+        if (totalRequired <= 0) {
+          statusText = "ℹ️ अभी कोई परीक्षा या लक्ष्य प्रविष्टि उपलब्ध नहीं है (0%)।";
+        } else if (totalPending <= 0) {
+          statusText = "✅ उत्कृष्ट! सभी विद्यार्थियों के अंक प्रविष्ट हो चुके हैं (100% कार्य पूर्ण)।";
+        } else if (totalCompleted > 0) {
+          statusText = `📌 कार्य प्रगति पर है (${pctDisplay} पूर्ण • ${totalCompleted} दर्ज) • ${totalPending} अंक प्रविष्टियां शेष हैं।`;
+        } else {
+          statusText = `⏳ अभी कोई अंक प्रविष्ट नहीं हुए हैं • कुल ${totalRequired} प्रविष्टियां शेष हैं।`;
+        }
+
+        marksProgressMount.style.display = "block";
+        marksProgressMount.innerHTML = `
+          <div class="marks-progress-card" style="border-color:${themeBorder};">
+            <div class="marks-progress-head">
+              <div class="marks-progress-title-wrap">
+                <span class="marks-progress-icon" style="background:${themeBg};color:${themeColor};">${iconChar}</span>
+                <div>
+                  <div style="font-size:15px;font-weight:900;color:#0f172a;line-height:1.2;">अंक प्रविष्टि प्रगति</div>
+                  <div style="font-size:12px;font-weight:700;color:#475569;margin-top:2px;">${escapeHtml(scopeTitle)}</div>
+                </div>
+              </div>
+              <span class="marks-progress-pct-pill" style="background:${themeBg};color:${themeColor};border:1px solid ${themeBorder};">${escapeHtml(pctDisplay)} पूर्ण</span>
+            </div>
+            <div class="marks-progress-bar-track">
+              <div class="marks-progress-bar-fill" style="width:${barWidth}%;background:${themeColor};"></div>
+            </div>
+            <div class="marks-progress-stats">
+              <div class="marks-progress-stat" style="background:#eff6ff;border-color:#bfdbfe;">
+                <div class="marks-progress-stat-val" style="color:#1e3a8a;">${totalRequired}</div>
+                <div class="marks-progress-stat-lbl" style="color:#1d4ed8;">कुल लक्ष्य</div>
+              </div>
+              <div class="marks-progress-stat" style="background:#f0fdf4;border-color:#bbf7d0;">
+                <div class="marks-progress-stat-val" style="color:#14532d;">${totalCompleted}</div>
+                <div class="marks-progress-stat-lbl" style="color:#15803d;">दर्ज (Done)</div>
+              </div>
+              <div class="marks-progress-stat" style="background:${totalPending > 0 ? "#fef2f2" : "#f0fdf4"};border-color:${totalPending > 0 ? "#fecaca" : "#bbf7d0"};">
+                <div class="marks-progress-stat-val" style="color:${totalPending > 0 ? "#991b1b" : "#14532d"};">${totalPending}</div>
+                <div class="marks-progress-stat-lbl" style="color:${totalPending > 0 ? "#b91c1c" : "#15803d"};">शेष (Pending)</div>
+              </div>
+            </div>
+            <div class="marks-progress-status" style="background:${themeBg};color:${themeColor};border:1px solid ${themeBorder};">
+              ${escapeHtml(statusText)}
+            </div>
+          </div>
+        `;
+      }
+
       function renderMarksView() {
         draftMap.clear();
         const cid = Number(classSel.value || 0);
         const examName = examSel.value || "";
         const subId = Number(subSel.value || 0);
+        renderMarksEntryProgressCard(null);
 
         // ===== PARENTS VIEW (Read-Only Own Children) =====
         if (session.role === "PARENTS") {
@@ -1128,6 +1361,7 @@
                 badge.className = `badge ${grade === "AB" || grade === "F" ? "badge-danger" : (grade === "-" ? "badge-warn" : "badge-success")} mark-grade-badge`;
               }
               updateDirtySaveButton();
+              renderMarksEntryProgressCard(draftMap);
             };
 
             if (isSplitMode) {
@@ -1210,6 +1444,7 @@
           };
 
           paintMarksTableBody();
+          renderMarksEntryProgressCard(draftMap);
           updateDirtySaveButton();
           return;
         }
@@ -2724,7 +2959,7 @@
       document.getElementById("btnBoardCloudReloadNow")?.addEventListener("click", async () => {
         if (!isBoardStandardUser) return;
         const statusEl = document.getElementById("boardImportStatusMsg");
-        if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary-dark);">🔄 Firebase क्लाउड से ताज़ा डेटा जांचा जा रहा है...</span>`;
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--primary-dark);">🔄 क्लाउड से ताज़ा डेटा जांचा जा रहा है...</span>`;
         await loadSelectedSchoolBoardResults();
         if (statusEl) {
           statusEl.innerHTML = boardCurrentRecords.length > 0
