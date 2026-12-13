@@ -156,7 +156,7 @@
       const modal = document.getElementById("feeStructureModal");
       const openModal = () => {
         if (!canManageFees || sortedClassesState.length === 0) return;
-        const sessName = session.sessionName || session.sessionKey || "वर्तमान सत्र";
+        const sessName = session.activeSessionName || session.sessionKey || "वर्तमान सत्र";
         document.getElementById("feeModalSessionHint").textContent = `सत्र: ${sessName} • लागू करने पर सभी कक्षाओं की प्रोफ़ाइल तुरंत अपडेट होंगी`;
         document.getElementById("copyAllFeeInput").value = "";
 
@@ -254,7 +254,7 @@
           return;
         }
         topCard.style.display = "block";
-        const sessName = session.sessionName || session.sessionKey || "वर्तमान सत्र";
+        const sessName = session.activeSessionName || session.sessionKey || "वर्तमान सत्र";
         document.getElementById("feeStructSessionLabel").textContent = sessName;
         const configured = sortedClassesState.filter((c) => Number(c.classFee || 0) > 0).length;
         document.getElementById("feeStructSubLabel").textContent = `${configured} / ${sortedClassesState.length} कक्षाओं की वार्षिक फीस प्रोफ़ाइल में सेट है • किसी भी कक्षा पर क्लिक कर एडिट करें`;
