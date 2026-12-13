@@ -431,11 +431,15 @@
       resolveEntityPhotoSrc,
       logWebActivity,
       showToast,
-      escapeHtml
+      escapeHtml,
+      syncWebInternetTime,
+      getWebTrustedDate,
+      getWebTrustedTodayIso
     } from "./assets/vidyatrack-core.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
+      await syncWebInternetTime(1500).catch(() => {});
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
         "ऑटो अनुपस्थिति SMS, कस्टम हाजिरी अंतिम समय सेटअप व बायोमेट्रिक/GPS आधारित लाइव लोकेशन हाजिरी केवल Android App में उपलब्ध है।"
       ]);
@@ -574,7 +578,7 @@
         return `${raw} | web`;
       };
 
-      const todayIso = getLocalIsoDate();
+      const todayIso = getWebTrustedTodayIso();
       const dateInput = document.getElementById("attDate");
       const repDailyDate = document.getElementById("repDailyDate");
       const repMonthSelect = document.getElementById("repMonthSelect");
@@ -585,7 +589,7 @@
       repDailyDate.value = todayIso;
 
       // Populate cross-browser Month + Year selects
-      const curNow = new Date();
+      const curNow = getWebTrustedDate();
       const curYr = curNow.getFullYear();
       const curMo = curNow.getMonth() + 1;
       repMonthSelect.innerHTML = MONTH_NAMES_HI
