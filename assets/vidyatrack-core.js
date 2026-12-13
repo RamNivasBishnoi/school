@@ -16,6 +16,12 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 
 import {
+  getDatabase,
+  ref as rtdbRef,
+  onValue as rtdbOnValue
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+
+import {
   FIREBASE_CONFIG,
   PRIMARY_RTDB_URL,
   BOARD_RESULTS_URL,
@@ -32,7 +38,114 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.4";
+export const WEB_PORTAL_VERSION = "2.5";
+
+// ================= TAMPER-RESISTANT WEB INTERNET TIME MANAGER (ANDROID PARITY) =================
+const WEB_TIME_ANCHOR_KEY = "vt_web_internet_time_anchor_v1";
+const WEB_MIN_VALID_EPOCH_MS = 1704067200000; // 2024-01-01T00:00:00Z
+const _webTimeState = {
+  syncedEpochMs: 0,
+  syncedPerfMs: 0,
+  maxKnownEpochMs: 0,
+  listenerStarted: false,
+  syncedOnce: false,
+  waiters: []
+};
+
+function _anchorWebTrustedEpoch(epochMs) {
+  const num = Number(epochMs || 0);
+  if (!Number.isFinite(num) || num < WEB_MIN_VALID_EPOCH_MS) return;
+  const perfNow = typeof performance !== "undefined" ? performance.now() : 0;
+  _webTimeState.syncedEpochMs = num;
+  _webTimeState.syncedPerfMs = perfNow;
+  _webTimeState.maxKnownEpochMs = Math.max(_webTimeState.maxKnownEpochMs, num);
+  _webTimeState.syncedOnce = true;
+  try {
+    sessionStorage.setItem(WEB_TIME_ANCHOR_KEY, JSON.stringify({
+      epochMs: num,
+      savedAtWallMs: Date.now(),
+      maxKnownEpochMs: _webTimeState.maxKnownEpochMs
+    }));
+  } catch (_) {}
+  while (_webTimeState.waiters.length > 0) {
+    const fn = _webTimeState.waiters.shift();
+    try { fn(); } catch (_) {}
+  }
+}
+
+(function _hydrateWebTimeAnchor() {
+  try {
+    const raw = sessionStorage.getItem(WEB_TIME_ANCHOR_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    const maxK = Number(parsed?.maxKnownEpochMs || 0);
+    if (Number.isFinite(maxK) && maxK >= WEB_MIN_VALID_EPOCH_MS) {
+      _webTimeState.maxKnownEpochMs = maxK;
+    }
+  } catch (_) {}
+})();
+
+export function syncWebInternetTime(maxWaitMs = 1800) {
+  if (!_webTimeState.listenerStarted) {
+    _webTimeState.listenerStarted = true;
+    try {
+      const db = getDatabase(firebaseApp, PRIMARY_RTDB_URL);
+      const offsetRef = rtdbRef(db, ".info/serverTimeOffset");
+      rtdbOnValue(offsetRef, (snap) => {
+        const offset = Number(snap.val() || 0);
+        if (Number.isFinite(offset)) {
+          _anchorWebTrustedEpoch(Date.now() + offset);
+        }
+      }, () => {});
+    } catch (_) {}
+  }
+  if (_webTimeState.syncedOnce) return Promise.resolve(getWebTrustedNowMs());
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(getWebTrustedNowMs());
+    };
+    _webTimeState.waiters.push(finish);
+    setTimeout(finish, Math.max(250, Number(maxWaitMs || 1800)));
+  });
+}
+
+export function isWebInternetTimeEnabled(schoolTimingNode = null) {
+  if (schoolTimingNode && typeof schoolTimingNode === "object" && typeof schoolTimingNode.internetTimeEnabled === "boolean") {
+    return schoolTimingNode.internetTimeEnabled;
+  }
+  return true;
+}
+
+export function getWebTrustedNowMs(schoolTimingNode = null) {
+  if (!isWebInternetTimeEnabled(schoolTimingNode)) {
+    return Date.now();
+  }
+  if (_webTimeState.syncedEpochMs >= WEB_MIN_VALID_EPOCH_MS) {
+    const perfNow = typeof performance !== "undefined" ? performance.now() : _webTimeState.syncedPerfMs;
+    const elapsed = Math.max(0, perfNow - _webTimeState.syncedPerfMs);
+    return Math.round(_webTimeState.syncedEpochMs + elapsed);
+  }
+  const sysNow = Date.now();
+  if (_webTimeState.maxKnownEpochMs >= WEB_MIN_VALID_EPOCH_MS && sysNow < _webTimeState.maxKnownEpochMs) {
+    return _webTimeState.maxKnownEpochMs;
+  }
+  return sysNow;
+}
+
+export function getWebTrustedDate(schoolTimingNode = null) {
+  return new Date(getWebTrustedNowMs(schoolTimingNode));
+}
+
+export function getWebTrustedTodayIso(schoolTimingNode = null) {
+  const dt = getWebTrustedDate(schoolTimingNode);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 const SESSION_KEY = "vt_web_session_v1";
 const REMEMBER_LOGIN_KEY = "vt_web_remember_login_v1";
@@ -363,6 +476,15 @@ export async function rtdbGet(baseUrl, path, webApiKey = "") {
   const token = await getAuthTokenForUrl(cleanBase, webApiKey);
   const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
   const res = await fetch(url, { method: "GET" });
+  try {
+    const dateHdr = res.headers?.get?.("Date");
+    if (dateHdr) {
+      const parsedMs = Date.parse(dateHdr);
+      if (Number.isFinite(parsedMs) && parsedMs >= WEB_MIN_VALID_EPOCH_MS) {
+        _anchorWebTrustedEpoch(parsedMs);
+      }
+    }
+  } catch (_) {}
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
     throw new Error(`क्लाउड डेटा पढ़ने में त्रुटि (${res.status}): ${txt.slice(0, 140)}`);
@@ -5754,7 +5876,7 @@ const _webPresenceState = {
   boundUnload: false
 };
 
-export function isWebTeacherOnline(info, nowMs = Date.now()) {
+export function isWebTeacherOnline(info, nowMs = getWebTrustedNowMs()) {
   if (!info || !info.isOnline) return false;
   const lastSeen = Number(info.lastSeenMs || 0);
   if (lastSeen <= 0) return false;
@@ -5762,7 +5884,7 @@ export function isWebTeacherOnline(info, nowMs = Date.now()) {
   return ageMs >= -90000 && ageMs <= WEB_PRESENCE_GRACE_MS;
 }
 
-export function formatWebTeacherLastSeen(lastSeenMs, nowMs = Date.now()) {
+export function formatWebTeacherLastSeen(lastSeenMs, nowMs = getWebTrustedNowMs()) {
   const ts = Number(lastSeenMs || 0);
   if (ts <= 0) return "";
   const diffMs = Math.max(0, nowMs - ts);
@@ -5794,7 +5916,7 @@ export function formatWebTeacherLastSeen(lastSeenMs, nowMs = Date.now()) {
 export async function pushWebTeacherPresence(session, teacherId, isOnline, useKeepalive = false) {
   const tid = Number(teacherId || 0);
   if (!session || !session.nodeName || tid <= 0) return;
-  const nowMs = Date.now();
+  const nowMs = getWebTrustedNowMs();
   if (isOnline) _webPresenceState.lastOwnWriteMs = nowMs;
   const payload = { teacherId: tid, isOnline: Boolean(isOnline), lastSeenMs: nowMs };
   const cleanBase = (session.dataUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
@@ -6178,6 +6300,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   if (session.role === "PARENTS") {
     startParentLiveNotificationWatcher(session);
   }
+  syncWebInternetTime(1200).catch(() => {});
   if (Number(session.teacherId || 0) > 0) {
     startWebTeacherPresence(session);
   }
