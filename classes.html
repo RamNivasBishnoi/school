@@ -9,6 +9,57 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
   <title>कक्षाएं व विषय — VidyaTrack Web</title>
+  <style>
+    .fee-struct-card {
+      background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+      border: 1.5px solid #93c5fd;
+    }
+    .fee-chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 10px;
+    }
+    .fee-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      cursor: pointer;
+    }
+    .fee-chip:hover {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+    .fee-chip-amt {
+      color: #1d4ed8;
+      font-weight: 800;
+    }
+    .fee-chip-amt.zero {
+      color: #b91c1c;
+    }
+    .fee-editor-row {
+      display: grid;
+      grid-template-columns: minmax(110px, 1fr) 130px auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+    @media (max-width: 480px) {
+      .fee-editor-row {
+        grid-template-columns: 1fr 110px auto;
+      }
+    }
+  </style>
 </head>
 <body>
   <main class="page-container">
@@ -28,6 +79,19 @@
       </div>
     </section>
 
+    <!-- Top Fee Structure Manager Card (Standard User & Admin Only) -->
+    <section class="card fee-struct-card" id="feeStructureTopCard" style="display:none;">
+      <div class="card-title" style="margin-bottom:6px;">
+        <div>
+          <span style="color:#1e3a8a;">💳 कक्षा-वार फीस स्ट्रक्चर (<span id="feeStructSessionLabel">वर्तमान सत्र</span>)</span>
+          <div id="feeStructSubLabel" style="font-size:12px;font-weight:600;color:#334155;margin-top:2px;">लोड हो रहा है...</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="openFeeStructureEditorBtn" style="min-height:40px;">✏️ फीस एडिट / लागू करें</button>
+      </div>
+      <div id="feeStructSuccessBanner" class="alert-box alert-success" style="display:none;margin:8px 0 4px 0;font-weight:700;"></div>
+      <div id="feeStructPillsMount" class="fee-chip-wrap"></div>
+    </section>
+
     <section class="card">
       <div class="card-title">
         <span>🏫 सभी कक्षाओं का विवरण</span>
@@ -38,28 +102,190 @@
     <div id="appOnlyMount"></div>
   </main>
 
+  <!-- Fee Structure Editor Modal (Standard User & Admin Only) -->
+  <div class="modal-overlay" id="feeStructureModal">
+    <div class="modal-card" style="max-width:600px;">
+      <div class="modal-header">
+        <div>
+          <h3 style="margin:0;">💳 कक्षा-वार फीस स्ट्रक्चर एडिट करें</h3>
+          <div id="feeModalSessionHint" style="font-size:12px;color:#1d4ed8;font-weight:700;margin-top:2px;"></div>
+        </div>
+        <button type="button" class="modal-close" id="closeFeeStructModalX" aria-label="बंद करें">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:70vh;overflow-y:auto;">
+        <div style="background:#eff6ff;border:1px solid #93c5fd;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+          <div style="font-size:12.5px;font-weight:800;color:#1e3a8a;margin-bottom:6px;">📋 सभी कक्षाओं में एक साथ कॉपी करें (Copy to All)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="number" id="copyAllFeeInput" min="0" step="1" placeholder="वार्षिक राशि (₹) दर्ज करें" style="flex:1 1 160px;" />
+            <button type="button" class="btn btn-secondary btn-sm" id="copyAllFeeBtn" style="min-height:40px;">📋 सभी कक्षाओं में कॉपी करें</button>
+          </div>
+          <div style="font-size:11.5px;color:#334155;margin-top:5px;">या नीचे किसी भी कक्षा के सामने 📋 बटन दबाकर उसकी फीस सभी कक्षाओं में कॉपी करें।</div>
+        </div>
+
+        <div id="feeEditorRowsMount" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline" id="cancelFeeStructModalBtn">रद्द करें</button>
+        <button type="button" class="btn btn-primary" id="applyFeeStructAllBtn">✅ सभी कक्षाओं में लागू करें</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      resolveWebBaseClassFee,
+      applyClassFeeStructureBatchWeb,
       renderAppOnlyNoticeBox,
+      showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
+      const canManageFees = session.role === "STANDARD_USER" || session.role === "ADMIN" || Boolean(session.isAdminModeOn);
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "नई कक्षा बनाना, सेक्शन प्रमोट करना, परीक्षा अंक सूची डिज़ाइनर PDF व स्ट्रीम सेटअप केवल Android App में उपलब्ध हैं।"
+        "नई कक्षा बनाना, सेक्शन प्रमोट करना, परीक्षा अंक सूची डिज़ाइनर PDF व स्ट्रीम सेटअप Android App में उपलब्ध हैं। वर्तमान सत्र का कक्षा-वार फीस स्ट्रक्चर अब Web व App दोनों से एडिट व लागू किया जा सकता है।"
       ]);
+
+      let sortedClassesState = [];
+      let feeStructuresState = [];
+
+      const modal = document.getElementById("feeStructureModal");
+      const openModal = () => {
+        if (!canManageFees || sortedClassesState.length === 0) return;
+        const sessName = session.sessionName || session.sessionKey || "वर्तमान सत्र";
+        document.getElementById("feeModalSessionHint").textContent = `सत्र: ${sessName} • लागू करने पर सभी कक्षाओं की प्रोफ़ाइल तुरंत अपडेट होंगी`;
+        document.getElementById("copyAllFeeInput").value = "";
+
+        const rowsMount = document.getElementById("feeEditorRowsMount");
+        rowsMount.innerHTML = sortedClassesState.map((c) => {
+          const cid = Number(c.id);
+          const clsLabel = `${c.className || `Class ${cid}`}${c.section ? ` (${c.section})` : ""}${c.stream && c.stream !== "General" ? ` • ${c.stream}` : ""}`;
+          const clsStructs = feeStructuresState.filter((fs) => Number(fs.classId) === cid);
+          const effectiveFee = resolveWebBaseClassFee(false, c, clsStructs);
+          const initVal = effectiveFee > 0 ? Math.round(effectiveFee) : "";
+          return `
+            <div class="fee-editor-row">
+              <div>
+                <div style="font-weight:800;font-size:13.5px;color:#0f172a;">${escapeHtml(clsLabel)}</div>
+                <div style="font-size:11px;color:#475569;">वर्तमान प्रोफ़ाइल: ₹${Math.round(Number(c.classFee || 0)).toLocaleString("en-IN")}</div>
+              </div>
+              <input type="number" min="0" step="1" class="fee-cls-input" data-cid="${cid}" value="${initVal}" placeholder="₹ 0" aria-label="${escapeHtml(clsLabel)} फीस" />
+              <button type="button" class="btn btn-soft btn-sm fee-row-copy-btn" data-cid="${cid}" title="इस कक्षा की फीस सभी कक्षाओं में कॉपी करें" style="min-height:38px;min-width:38px;">📋</button>
+            </div>
+          `;
+        }).join("");
+
+        rowsMount.querySelectorAll(".fee-row-copy-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const cid = btn.getAttribute("data-cid");
+            const srcInput = rowsMount.querySelector(`.fee-cls-input[data-cid="${cid}"]`);
+            const val = String(srcInput?.value || "").trim();
+            if (!val) {
+              showToast("पहले इस कक्षा की फीस राशि दर्ज करें।", "error");
+              return;
+            }
+            rowsMount.querySelectorAll(".fee-cls-input").forEach((inp) => { inp.value = val; });
+            showToast(`₹${Number(val).toLocaleString("en-IN")} सभी ${sortedClassesState.length} कक्षाओं में कॉपी की गई — अब 'लागू करें' दबाएं।`);
+          });
+        });
+
+        modal.classList.add("open");
+      };
+
+      const closeModal = () => modal.classList.remove("open");
+      document.getElementById("openFeeStructureEditorBtn").addEventListener("click", openModal);
+      document.getElementById("closeFeeStructModalX").addEventListener("click", closeModal);
+      document.getElementById("cancelFeeStructModalBtn").addEventListener("click", closeModal);
+
+      document.getElementById("copyAllFeeBtn").addEventListener("click", () => {
+        const val = String(document.getElementById("copyAllFeeInput").value || "").trim();
+        if (!val || Number(val) < 0) {
+          showToast("कृपया सही वार्षिक फीस राशि दर्ज करें।", "error");
+          return;
+        }
+        document.querySelectorAll("#feeEditorRowsMount .fee-cls-input").forEach((inp) => { inp.value = val; });
+        showToast(`₹${Number(val).toLocaleString("en-IN")} सभी ${sortedClassesState.length} कक्षाओं में कॉपी की गई — अब 'लागू करें' दबाएं।`);
+      });
+
+      document.getElementById("applyFeeStructAllBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("applyFeeStructAllBtn");
+        const inputs = [...document.querySelectorAll("#feeEditorRowsMount .fee-cls-input")];
+        const feeMap = {};
+        inputs.forEach((inp) => {
+          const cid = Number(inp.getAttribute("data-cid") || 0);
+          if (cid > 0) {
+            const v = Math.max(0, Number(inp.value || 0));
+            feeMap[cid] = Number.isFinite(v) ? v : 0;
+          }
+        });
+
+        btn.disabled = true;
+        btn.textContent = "लागू हो रहा है...";
+        try {
+          const { updatedCount, sessionName } = await applyClassFeeStructureBatchWeb(
+            session,
+            sortedClassesState,
+            feeMap,
+            feeStructuresState
+          );
+          closeModal();
+          const msg = `✅ वर्तमान सत्र (${sessionName}) की सभी ${updatedCount} कक्षाओं की प्रोफ़ाइल में फीस स्ट्रक्चर तुरंत अपडेट व लागू हो गया!`;
+          const banner = document.getElementById("feeStructSuccessBanner");
+          banner.textContent = msg;
+          banner.style.display = "block";
+          showToast(msg);
+          await loadClasses(true);
+        } catch (err) {
+          showToast(`फीस अपडेट त्रुटि: ${err.message}`, "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "✅ सभी कक्षाओं में लागू करें";
+        }
+      });
+
+      const renderTopFeeStructureCard = () => {
+        const topCard = document.getElementById("feeStructureTopCard");
+        if (!canManageFees || sortedClassesState.length === 0) {
+          topCard.style.display = "none";
+          return;
+        }
+        topCard.style.display = "block";
+        const sessName = session.sessionName || session.sessionKey || "वर्तमान सत्र";
+        document.getElementById("feeStructSessionLabel").textContent = sessName;
+        const configured = sortedClassesState.filter((c) => Number(c.classFee || 0) > 0).length;
+        document.getElementById("feeStructSubLabel").textContent = `${configured} / ${sortedClassesState.length} कक्षाओं की वार्षिक फीस प्रोफ़ाइल में सेट है • किसी भी कक्षा पर क्लिक कर एडिट करें`;
+
+        const pillsMount = document.getElementById("feeStructPillsMount");
+        pillsMount.innerHTML = sortedClassesState.map((c) => {
+          const cid = Number(c.id);
+          const lbl = `${c.className || `Class ${cid}`}${c.section ? ` (${c.section})` : ""}`;
+          const clsStructs = feeStructuresState.filter((fs) => Number(fs.classId) === cid);
+          const eff = resolveWebBaseClassFee(false, c, clsStructs);
+          return `
+            <button type="button" class="fee-chip" data-open-fee-edit="1">
+              <span>${escapeHtml(lbl)}</span>
+              <span class="fee-chip-amt ${eff > 0 ? "" : "zero"}">₹${Math.round(eff).toLocaleString("en-IN")}</span>
+            </button>
+          `;
+        }).join("");
+
+        pillsMount.querySelectorAll("[data-open-fee-edit]").forEach((el) => {
+          el.addEventListener("click", openModal);
+        });
+      };
 
       const loadClasses = async (force = false) => {
         try {
-          const [classes, students, teachers, subjects] = await Promise.all([
+          const [classes, students, teachers, subjects, feeStructures] = await Promise.all([
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
-            fetchSchoolEntity(session, "subjects", force).catch(() => [])
+            fetchSchoolEntity(session, "subjects", force).catch(() => []),
+            fetchSchoolEntity(session, "fee_structures", force).catch(() => [])
           ]);
 
           const activeStu = students.filter((s) => s.isActive !== false);
@@ -72,6 +298,9 @@
 
           const teacherMap = new Map(teachers.map((t) => [Number(t.id), t.fullName || t.name || `Teacher ${t.id}`]));
           const sorted = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
+          sortedClassesState = sorted;
+          feeStructuresState = feeStructures || [];
+          renderTopFeeStructureCard();
 
           const mount = document.getElementById("classesMount");
           if (sorted.length === 0) {
@@ -86,17 +315,22 @@
             const cGirls = cStu.length - cBoys;
             const cSubj = subjects.filter((sb) => Number(sb.classId) === cid);
             const ctName = c.classTeacherName || (Number(c.classTeacherId) > 0 ? teacherMap.get(Number(c.classTeacherId)) : "") || "निर्धारित नहीं";
+            const clsStructs = feeStructuresState.filter((fs) => Number(fs.classId) === cid);
+            const effFee = resolveWebBaseClassFee(false, c, clsStructs);
 
             return `
               <div class="card" style="background:var(--surface-alt);margin-bottom:10px;">
                 <div class="card-title" style="margin-bottom:6px;">
                   <span>📘 ${escapeHtml(c.className || `Class ${cid}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}${c.stream && c.stream !== "General" ? ` • ${escapeHtml(c.stream)}` : ""}</span>
-                  <span class="badge badge-primary">${cStu.length} विद्यार्थी</span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${effFee > 0 ? `<span class="badge badge-info">₹${Math.round(effFee).toLocaleString("en-IN")}/वार्षिक</span>` : ""}
+                    <span class="badge badge-primary">${cStu.length} विद्यार्थी</span>
+                  </div>
                 </div>
                 <div style="font-size:13px;color:var(--text-muted);margin-bottom:8px;">
                   <strong>कक्षाध्यापक:</strong> ${escapeHtml(ctName)} &nbsp;|&nbsp;
                   <strong>छात्र/छात्रा:</strong> ${cBoys} / ${cGirls}
-                  ${Number(c.classFee || 0) > 0 ? ` &nbsp;|&nbsp; <strong>कक्षा फीस:</strong> ₹${Number(c.classFee).toLocaleString("en-IN")}` : ""}
+                  ${effFee > 0 ? ` &nbsp;|&nbsp; <strong>कक्षा फीस:</strong> ₹${Math.round(effFee).toLocaleString("en-IN")}` : ""}
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
                   ${cSubj.length === 0
@@ -107,6 +341,7 @@
                   <a href="./students.html?classId=${cid}" class="btn btn-primary btn-sm">🎓 विद्यार्थी देखें</a>
                   <a href="./attendance.html?classId=${cid}" class="btn btn-soft btn-sm">✅ उपस्थिति</a>
                   <a href="./homework.html?classId=${cid}" class="btn btn-soft btn-sm">📚 गृहकार्य</a>
+                  <a href="./periods.html?classId=${cid}" class="btn btn-soft btn-sm">🕒 कालांश</a>
                 </div>
               </div>
             `;
