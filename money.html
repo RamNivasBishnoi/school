@@ -263,9 +263,9 @@
             <option value="ALL">सभी स्थिति</option>
             <option value="PENDING">बकाया फीस (Pending)</option>
             <option value="PAID">पूर्ण जमा (Paid)</option>
-            <option value="RTE">RTE नि:शुल्क</option>
           </select>
         </div>
+        <div id="stuFeeQuickFilterBar" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;"></div>
         <div id="studentFeesHubMount" class="money-subcard-grid"></div>
       </div>
 
@@ -850,6 +850,20 @@
         const prevT = sColT.value;
         sColT.innerHTML = teacherOpts;
         if (prevT) sColT.value = prevT;
+
+        // Dynamically show RTE filter ONLY when current session has >= 1 RTE student
+        const sessionRteCount = state.students.filter((s) => Boolean(s.isRte)).length;
+        const statusSel = document.getElementById("stuFeeStatusFilter");
+        if (statusSel) {
+          const prevStatus = statusSel.value || "ALL";
+          statusSel.innerHTML = `
+            <option value="ALL">सभी स्थिति</option>
+            <option value="PENDING">बकाया फीस (Pending)</option>
+            <option value="PAID">पूर्ण जमा (Paid)</option>
+            ${sessionRteCount >= 1 ? `<option value="RTE">RTE नि:शुल्क (${sessionRteCount})</option>` : ""}
+          `;
+          statusSel.value = (prevStatus === "RTE" && sessionRteCount < 1) ? "ALL" : prevStatus;
+        }
       };
 
       // =====================================================================
@@ -999,7 +1013,31 @@
       const renderStudentFeesHub = () => {
         const q = (document.getElementById("stuFeeSearch").value || "").trim().toLowerCase();
         const clsFilter = document.getElementById("stuFeeClassFilter").value || "";
-        const statusFilter = document.getElementById("stuFeeStatusFilter").value || "ALL";
+        const statusSelEl = document.getElementById("stuFeeStatusFilter");
+        const sessionRteCount = state.students.filter((s) => Boolean(s.isRte)).length;
+        if (statusSelEl && statusSelEl.value === "RTE" && sessionRteCount < 1) {
+          statusSelEl.value = "ALL";
+        }
+        const statusFilter = statusSelEl?.value || "ALL";
+        const quickBar = document.getElementById("stuFeeQuickFilterBar");
+        if (quickBar) {
+          const pills = [
+            { val: "ALL", label: "सभी (All)" },
+            { val: "PENDING", label: "बकाया फीस (Pending)" },
+            { val: "PAID", label: "पूर्ण जमा (Paid)" },
+            ...(sessionRteCount >= 1 ? [{ val: "RTE", label: `RTE (${sessionRteCount})` }] : [])
+          ];
+          quickBar.innerHTML = pills.map((p) => {
+            const active = statusFilter === p.val;
+            return `<button type="button" class="btn btn-xs" data-stu-fee-status="${p.val}" style="border:1.5px solid ${active ? "#1d4ed8" : "#cbd5e1"};background:${active ? "#1d4ed8" : "#ffffff"};color:${active ? "#ffffff" : "#0f172a"};font-weight:700;">${escapeHtml(p.label)}</button>`;
+          }).join("");
+          quickBar.querySelectorAll("[data-stu-fee-status]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              if (statusSelEl) statusSelEl.value = btn.getAttribute("data-stu-fee-status") || "ALL";
+              renderStudentFeesHub();
+            });
+          });
+        }
         const mount = document.getElementById("studentFeesHubMount");
 
         const list = state.students.filter((stu) => {
