@@ -233,8 +233,10 @@
       const closeProfileModal = () => { profileModal.classList.remove("open"); activeProfileStudent = null; };
       document.getElementById("closeModalX").addEventListener("click", closeModal);
       document.getElementById("cancelModalBtn").addEventListener("click", closeModal);
+      modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
       document.getElementById("closeProfileX").addEventListener("click", closeProfileModal);
       document.getElementById("closeProfileBtn").addEventListener("click", closeProfileModal);
+      profileModal.addEventListener("click", (e) => { if (e.target === profileModal) closeProfileModal(); });
       const canEditOrAddStudents = () => !teacherScope.isTeacher;
 
       document.getElementById("profileEditBtn").addEventListener("click", () => {
@@ -596,7 +598,7 @@
             resultClassRank: existing.resultClassRank || "",
             resultSchoolRank: existing.resultSchoolRank || "",
             apaarId: document.getElementById("fApaarId").value.trim(),
-            penNo: "",
+            penNo: existing.penNo || penVal || "",
             nicId: existing.nicId || "",
             photoUri: (existing.photoUri && String(existing.photoUri).startsWith("http")) ? existing.photoUri : "",
             updatedAt: Date.now()
@@ -634,7 +636,7 @@
         fFetchPrevDueBtn.textContent = "⏳";
         try {
           const probe = {
-            id: Number(document.getElementById("fStudentId")?.value || 0),
+            id: Number(document.getElementById("stuEditId")?.value || 0),
             admissionNo: document.getElementById("fAdmissionNo")?.value?.trim() || "",
             fullName: document.getElementById("fFullName")?.value?.trim() || "",
             fatherName: document.getElementById("fFatherName")?.value?.trim() || ""
