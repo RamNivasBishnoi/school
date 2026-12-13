@@ -488,7 +488,12 @@
             if (e.target.closest(".edit-stu-btn")) return;
             const id = Number(tr.getAttribute("data-id"));
             const target = studentsList.find((x) => Number(x.id) === id);
-            if (target) openStudentProfileModal(target);
+            if (!target) return;
+            if (!teacherScope.isTeacher || teacherScope.canViewOrEditStudentProfile(target.classId)) {
+              window.location.href = `./studentProfile.html?id=${encodeURIComponent(target.id)}`;
+            } else {
+              openStudentProfileModal(target);
+            }
           });
         });
 
