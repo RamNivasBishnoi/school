@@ -603,6 +603,7 @@
       shareSalarySlipSummaryWeb,
       formatPaymentModeHi,
       logWebActivity,
+      propagateStudentDueToNextSessionWeb,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -976,7 +977,12 @@
             btn.disabled = true;
             try {
               await moveFeePaymentToRecycleBinWeb(session, f, stu?.fullName || "");
-              showToast(`फीस रसीद #${f.receiptNo || f.id} रीसाइकिल बिन में सुरक्षित की गई।`);
+              const propRes = await propagateStudentDueToNextSessionWeb(session, f.studentId).catch(() => null);
+              showToast(
+                propRes?.updated
+                  ? `फीस रसीद #${f.receiptNo || f.id} हटाई गई व अगले सत्र (${propRes.nextSessionName}) की बकाया स्वतः ₹${Math.round(propRes.closingDue)} अपडेट हुई।`
+                  : `फीस रसीद #${f.receiptNo || f.id} रीसाइकिल बिन में सुरक्षित की गई।`
+              );
               await loadAll(true);
             } catch (err) {
               showToast(`त्रुटि: ${err.message}`);
@@ -1473,6 +1479,7 @@
             updatedAt: Date.now()
           };
           await saveSchoolEntityItem(session, "fee_payments", String(newId), payload);
+          const propNext = await propagateStudentDueToNextSessionWeb(session, stu.id).catch(() => null);
           logWebActivity(session, "SAVE_FEE", `फीस रसीद #${receiptNo} जारी की गई`, `${stu.fullName} | ${formatInr(amt)}`).catch(() => {});
 
           // Send targeted live Parent Notification
@@ -1497,7 +1504,11 @@
           }).catch(() => {});
 
           document.getElementById("feeReceiptModal").classList.remove("open");
-          showToast(`✅ फीस रसीद #${receiptNo} जारी हुई व अभिभावक को नोटिफिकेशन भेजा गया!`);
+          showToast(
+            propNext?.updated
+              ? `✅ फीस रसीद #${receiptNo} जारी हुई व अगले सत्र (${propNext.nextSessionName}) में बकाया स्वतः ₹${Math.round(propNext.closingDue)} अपडेट हुई!`
+              : `✅ फीस रसीद #${receiptNo} जारी हुई व अभिभावक को नोटिफिकेशन भेजा गया!`
+          );
           await loadAll(true);
 
           if (openPdfAfter) {
@@ -1774,7 +1785,12 @@
             const f = state.fees.find((x) => String(x.id) === String(b.dataset.mhFdel));
             if (!f || !confirm(`रसीद #${f.receiptNo || f.id} को रीसाइकिल बिन में भेजें?`)) return;
             await moveFeePaymentToRecycleBinWeb(session, f, stu.fullName || "");
-            showToast("रसीद रीसाइकिल बिन में भेजी गई।");
+            const propRes2 = await propagateStudentDueToNextSessionWeb(session, f.studentId).catch(() => null);
+            showToast(
+              propRes2?.updated
+                ? `रसीद हटाई गई व अगले सत्र (${propRes2.nextSessionName}) की बकाया स्वतः ₹${Math.round(propRes2.closingDue)} अपडेट हुई।`
+                : "रसीद रीसाइकिल बिन में भेजी गई।"
+            );
             await loadAll(true);
             openStudentHistoryModal(studentId);
           }));
