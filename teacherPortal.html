@@ -1922,12 +1922,12 @@
                 const cId = Number(st.classId || 0);
                 const structSum = feeStructByCls.get(cId) || 0;
                 const clsFee = Number(clsObjById.get(cId)?.classFee || 0);
-                const baseFee = structSum > 0 ? structSum : (clsFee > 0 ? clsFee : 22000);
+                const baseFee = clsFee > 0 ? clsFee : (structSum > 0 ? structSum : 0);
                 const busAnnual = (st.isBusUser && Number(st.busRouteId) > 0)
                   ? Number(routeByIdMap.get(Number(st.busRouteId))?.monthlyFare || 0) * 10
                   : 0;
                 const examF = examFeeByCls.get(cId) || 0;
-                const prevDue = Number(st.previousDues || 0);
+                const prevDue = Math.max(0, Number(st.previousDues || 0));
                 const paid = paidByStu.get(Number(st.id)) || 0;
                 return Math.max(0, Math.round(baseFee + busAnnual + examF + prevDue - paid));
               };
