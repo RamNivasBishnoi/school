@@ -358,7 +358,8 @@ tr:last-child td { border-bottom: none; }
   @page { margin: 11mm 10mm 16mm 10mm; }
   .app-header, .bottom-nav, .nav-drawer, .drawer-backdrop, .no-print, .app-only-box, .modal-overlay, .vt-tabs, .toast { display: none !important; }
   body { background: #ffffff; color: #0f172a; padding-bottom: 24px; }
-  .page-container { max-width: 100%; padding: 0; }
+  body.has-app-shell .page-container,
+  .page-container { margin-left: 0 !important; max-width: 100% !important; padding: 0 !important; }
   .card { box-shadow: none; border: none; padding: 0; margin: 0 0 8px 0; }
   table { font-size: 11px; border-collapse: collapse; width: 100%; }
   th, td { padding: 5px 6px; border: 1px solid #1e293b; color: #0f172a; }
@@ -700,6 +701,11 @@ tr.clickable-stu-row:active {
   background: #0f766e;
   transform: translateX(12px);
 }
+.icon-btn.active {
+  background: rgba(255, 255, 255, 0.32);
+  border-color: #ffffff;
+}
+
 @media (max-width: 480px) {
   .admin-mode-toggle {
     padding: 4px 8px;
@@ -716,3 +722,156 @@ tr.clickable-stu-row:active {
   }
 }
 
+/* Tablet & Wide Mobile Portrait Responsiveness */
+@media (min-width: 640px) and (max-width: 959px) {
+  .page-container {
+    padding: 16px 20px calc(86px + var(--safe-bottom)) 20px;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 12px;
+  }
+  .module-grid {
+    grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+    gap: 12px;
+  }
+  .modal-box {
+    width: min(680px, 94vw);
+  }
+}
+
+/* Desktop Layout (>= 960px): Persistent Left Sidebar Rail & Wide Responsive Workspace */
+@media (min-width: 960px) {
+  body.has-app-shell .menu-btn,
+  body.has-app-shell .drawer-backdrop,
+  body.has-app-shell .bottom-nav {
+    display: none !important;
+  }
+  body.has-app-shell .nav-drawer {
+    transform: translateX(0) !important;
+    width: 264px;
+    z-index: 45;
+    box-shadow: 2px 0 14px rgba(15, 23, 42, 0.06);
+    border-right: 1px solid var(--border);
+  }
+  body.has-app-shell .app-header {
+    margin-left: 264px;
+    padding: 12px 24px;
+  }
+  body.has-app-shell .page-container {
+    margin-left: 264px;
+    max-width: none;
+    padding: 20px 26px 40px 26px;
+  }
+  .header-title {
+    font-size: 18px;
+  }
+  .header-subtitle {
+    font-size: 12.5px;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+    gap: 14px;
+  }
+  .module-grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+  }
+  .form-grid {
+    grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+    gap: 14px;
+  }
+  .modal-box {
+    width: min(760px, 90vw);
+  }
+  .login-card {
+    width: min(500px, 100%);
+    padding: 26px 26px;
+  }
+  .toast {
+    bottom: 24px;
+    left: calc(50% + 132px);
+  }
+}
+
+/* Mobile & Small-Tablet Landscape Orientation Optimization */
+@media (max-height: 540px) and (orientation: landscape) {
+  .app-header {
+    padding: calc(6px + var(--safe-top)) max(12px, var(--safe-bottom)) 6px max(12px, var(--safe-top));
+  }
+  .header-title {
+    font-size: 14.5px;
+  }
+  .header-subtitle {
+    font-size: 11px;
+  }
+  .menu-btn {
+    min-width: 38px;
+    min-height: 38px;
+    font-size: 18px;
+  }
+  .icon-btn {
+    min-height: 34px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .bottom-nav {
+    padding: 3px 6px calc(3px + var(--safe-bottom)) 6px;
+  }
+  .bottom-nav a {
+    flex-direction: row;
+    gap: 5px;
+    min-height: 36px;
+    font-size: 11px;
+    padding: 4px 6px;
+  }
+  .bottom-nav .nav-ico {
+    font-size: 15px;
+  }
+  .page-container {
+    padding: 10px max(14px, var(--safe-bottom)) calc(58px + var(--safe-bottom)) max(14px, var(--safe-top));
+  }
+  .login-shell {
+    justify-content: flex-start;
+    padding: 12px 16px 24px 16px;
+  }
+  .login-card {
+    width: min(540px, 100%);
+    padding: 16px 18px;
+  }
+  .brand-crest {
+    width: 48px;
+    height: 48px;
+    font-size: 24px;
+    margin-bottom: 6px;
+  }
+  .modal-overlay {
+    padding: 8px 12px;
+  }
+  .modal-box {
+    max-height: 94dvh;
+    width: min(680px, 96vw);
+  }
+  .modal-header,
+  .modal-footer {
+    padding: 8px 14px;
+  }
+  .modal-body {
+    padding: 10px 14px;
+  }
+  .vt-live-popup-card {
+    max-height: 94dvh;
+  }
+  .vt-map-stage {
+    height: clamp(230px, 68vh, 420px);
+  }
+  .vt-map-root.fullscreen .vt-map-stage {
+    height: clamp(250px, 78vh, 88vh) !important;
+  }
+  .board-iframe {
+    height: clamp(240px, 68vh, 440px);
+  }
+  .toast {
+    bottom: calc(50px + var(--safe-bottom));
+  }
+}
