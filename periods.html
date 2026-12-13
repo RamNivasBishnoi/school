@@ -1172,6 +1172,7 @@
       const closePeriodModal = () => periodModal.classList.remove("open");
       document.getElementById("closePeriodModalX").addEventListener("click", closePeriodModal);
       document.getElementById("cancelPeriodModalBtn").addEventListener("click", closePeriodModal);
+      periodModal.addEventListener("click", (ev) => { if (ev.target === periodModal) closePeriodModal(); });
 
       const syncSlotTimingInputs = () => {
         const pNo = Number(pNumber.value || 1);
@@ -1640,6 +1641,7 @@
       const closePrintModal = () => printPdfModal.classList.remove("open");
       document.getElementById("closePrintModalX").addEventListener("click", closePrintModal);
       document.getElementById("cancelPrintModalBtn").addEventListener("click", closePrintModal);
+      printPdfModal.addEventListener("click", (ev) => { if (ev.target === printPdfModal) closePrintModal(); });
 
       const syncPdfModalFields = () => {
         const t = pdfReportType.value;
