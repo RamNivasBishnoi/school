@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>सहायता एवं गाइड (Help &amp; FAQ) — VidyaTrack Web</title>
+  <style>
+    .help-hero {
+      background: linear-gradient(135deg, #eff6ff 0%, #f0fdfa 100%);
+      border: 1.5px solid #bfdbfe;
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .help-role-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .help-role-pill {
+      min-height: 40px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .help-role-pill.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary-dark);
+      box-shadow: 0 3px 10px rgba(26, 77, 143, 0.22);
+    }
+    .help-step-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .help-step-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .help-step-head {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .help-step-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .help-step-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--primary-dark);
+      line-height: 1.3;
+    }
+    .help-step-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13px;
+      color: var(--text);
+      line-height: 1.52;
+    }
+    .help-step-list li {
+      margin-bottom: 4px;
+    }
+    .help-faq-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      margin-bottom: 9px;
+      overflow: hidden;
+    }
+    .help-faq-item[open] {
+      border-color: #93c5fd;
+      box-shadow: 0 3px 10px rgba(26, 77, 143, 0.08);
+    }
+    .help-faq-item summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 12px 14px;
+      font-weight: 800;
+      font-size: 13.8px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface-alt);
+    }
+    .help-faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+    .help-faq-item[open] summary {
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      border-bottom: 1px solid #bfdbfe;
+    }
+    .help-faq-ans {
+      padding: 12px 14px;
+      font-size: 13.2px;
+      color: var(--text);
+      line-height: 1.55;
+      background: #ffffff;
+    }
+    .help-faq-meta {
+      margin-top: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <main class="page-container">
+    <section class="help-hero">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+        <div>
+          <h2 style="margin:0;font-size:18px;font-weight:800;color:var(--primary-dark);">📘 VidyaTrack Web — संपूर्ण सहायता एवं चरणबद्ध गाइड</h2>
+          <div id="helpUserSummary" style="font-size:13px;color:var(--text-muted);margin-top:4px;font-weight:600;">
+            आपकी भूमिका के अनुसार मार्गदर्शन तैयार किया जा रहा है...
+          </div>
+        </div>
+        <span class="badge badge-primary" id="helpRoleBadge">USER</span>
+      </div>
+      <div class="help-role-pills" id="helpRoleTabs" role="tablist" aria-label="भूमिका के अनुसार सहायता गाइड चुनें">
+        <button type="button" class="help-role-pill" data-guide-tab="admin">🏫 कार्यालय / प्रधानाचार्य (Admin)</button>
+        <button type="button" class="help-role-pill" data-guide-tab="teacher">👩‍🏫 अध्यापक (Teacher)</button>
+        <button type="button" class="help-role-pill" data-guide-tab="parents">👨‍👩‍👧 अभिभावक (Parents)</button>
+        <button type="button" class="help-role-pill" data-guide-tab="common">🔐 लॉगिन, पासवर्ड व डिवाइस सेटअप</button>
+      </div>
+    </section>
+
+    <section class="card" id="guideMountSection">
+      <div class="card-title">
+        <span id="guideSectionHeading">📋 क्रमानुसार कार्यप्रणाली</span>
+        <span class="badge badge-success" id="guideStepCountBadge">0 चरण</span>
+      </div>
+      <div id="guideIntroBanner" class="alert-box alert-info" style="margin-bottom:10px;font-size:13px;"></div>
+      <div class="help-step-grid" id="guideStepsGrid"></div>
+    </section>
+
+    <section class="card" id="faqSection">
+      <div class="card-title">
+        <span>❓ अक्सर पूछे जाने वाले प्रश्न (FAQ)</span>
+        <span class="badge badge-primary" id="faqCountBadge">0 प्रश्न</span>
+      </div>
+      <div class="toolbar">
+        <div class="search-box">
+          <input type="text" id="faqSearchInput" placeholder="प्रश्न या विषय खोजें (जैसे: पासवर्ड, उपस्थिति, रसीद, बेल, नक्शा, PDF)..." />
+        </div>
+      </div>
+      <div class="vt-chip-row" id="faqCategoryRow" style="margin-bottom:12px;">
+        <button type="button" class="vt-chip active" data-faq-cat="ALL">सभी प्रश्न</button>
+        <button type="button" class="vt-chip" data-faq-cat="LOGIN">लॉगिन व पासवर्ड</button>
+        <button type="button" class="vt-chip" data-faq-cat="ATTENDANCE">उपस्थिति व बेल</button>
+        <button type="button" class="vt-chip" data-faq-cat="MONEY">फीस रसीद व सैलरी</button>
+        <button type="button" class="vt-chip" data-faq-cat="EXAMS">परीक्षा व 2011 नक्शा</button>
+        <button type="button" class="vt-chip" data-faq-cat="DEVICES">Desktop, Mobile व App</button>
+      </div>
+      <div id="faqListMount"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      getDisplayRoleLabel,
+      escapeHtml,
+      WEB_PORTAL_VERSION
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth();
+    if (session) {
+      initAppShell(session, "help", "सहायता एवं गाइड (Help & FAQ)");
+
+      const roleUpper = String(session.role || "").toUpperCase();
+      const baseRoleUpper = String(session.baseRole || roleUpper).toUpperCase();
+      const isTeacherAdminEligible = baseRoleUpper === "TEACHER" && Boolean(session.isTeacherAdminEligible);
+
+      document.getElementById("helpRoleBadge").textContent = session.isAdminModeOn
+        ? "ADMIN MODE ON"
+        : getDisplayRoleLabel(roleUpper);
+      document.getElementById("helpUserSummary").textContent =
+        `${session.displayName || session.username} • ${session.schoolName || "VidyaTrack School"} (Web v${WEB_PORTAL_VERSION})${isTeacherAdminEligible ? " • 🛡️ टीचर-एडमिन मोड योग्य" : ""}`;
+
+      const GUIDES = {
+        admin: {
+          heading: "🏫 विद्यालय कार्यालय / प्रधानाचार्य (Admin / Standard User) — क्रमानुसार गाइड",
+          intro: "कार्यालय स्तर पर पूरे विद्यालय का संचालन करने के लिए नीचे दिए गए क्रम (1 से 9) का पालन करें। यदि आप अध्यापक हैं और Admin Mode ON है, तो भी यही सभी सुविधाएं उपलब्ध हैं।",
+          steps: [
+            {
+              title: "डैशबोर्ड, विद्यालय प्रोफ़ाइल व 4 एडमिन मोबाइल नंबर",
+              link: "./dashBoard.html",
+              linkText: "डैशबोर्ड खोलें →",
+              items: [
+                "लॉगिन के बाद डैशबोर्ड पर सक्रिय विद्यार्थी, अध्यापक, कक्षाएं, आज की उपस्थिति और सत्र फीस संग्रह दिखता है।",
+                "⚙️ 'विद्यालय प्रोफ़ाइल व एडमिन मोबाइल' बटन से विद्यालय का नाम, पता, प्रधानाचार्य नाम व अधिकतम 4 एडमिन मोबाइल नंबर सेट करें।",
+                "🚌 'बस रूट समय सेटअप' से ग्रीष्मकालीन (Summer) व शीतकालीन (Winter) बस समय अपडेट करें और 🔔 'बेल समय व साउंड सूची' से स्कूल बेल जांचें।"
+              ]
+            },
+            {
+              title: "कक्षाएं, विषय व अध्यापक प्रबंधन (स्टाफ + बोर्ड वेरिफिकेशन)",
+              link: "./classes.html",
+              linkText: "कक्षाएं व विषय →",
+              extraLink: "./teachers.html",
+              extraLinkText: "अध्यापक सूची →",
+              items: [
+                "सबसे पहले 'कक्षाएं व विषय' पेज में सभी कक्षाएं, सेक्शन, कक्षाध्यापक और विषय व्यवस्थित करें।",
+                "फिर 'अध्यापक' पेज से नए स्टाफ जोड़ें या किसी अध्यापक के नाम पर क्लिक करके उसकी पूरी प्रोफ़ाइल व लास्ट-सीन देखें।",
+                "एडिट पेज (teacherEdit) पर अध्यापक की शिक्षण कक्षाओं के अनुसार विषय चुनें और 10वीं/12वीं बोर्ड परीक्षा परिणाम सीधे बोर्ड पोर्टल से वेरिफाई करें।"
+              ]
+            },
+            {
+              title: "विद्यार्थी सूची, नया प्रवेश व प्रोफ़ाइल अपडेट",
+              link: "./students.html",
+              linkText: "विद्यार्थी सूची →",
+              items: [
+                "कक्षा अनुसार विद्यार्थी खोजें, किसी छात्र की पंक्ति पर क्लिक करके तुरंत पूरा प्रोफ़ाइल व रिपोर्ट कार्ड देखें।",
+                "नया विद्यार्थी जोड़ने या पुराने रिकॉर्ड में नाम, जन्मतिथि, SR नंबर, माता-पिता मोबाइल व फोटो बदलने के लिए Edit बटन उपयोग करें।",
+                "वेब पर किए गए सभी बदलाव रीयल-टाइम में Android App व अन्य लॉगिन डिवाइस से स्वतः सिंक होते हैं।"
+              ]
+            },
+            {
+              title: "दैनिक उपस्थिति (विद्यार्थी व अध्यापक दोनों मीटिंग + CL)",
+              link: "./attendance.html",
+              linkText: "उपस्थिति पेज →",
+              items: [
+                "छात्र हाजिरी टैब में कक्षा चुनकर एक क्लिक में Present/Absent लगाएं या दिनांक अनुसार रिपोर्ट देखें।",
+                "अध्यापक हाजिरी टैब में मध्यान्ह पूर्व (Meeting 1), मध्यान्ह पश्चात (Meeting 2) व आकस्मिक अवकाश (CL) की सही प्रविष्टि करें।",
+                "समय सीमा के भीतर अपडेट करने पर पूर्व की स्थिति के साथ बदलाव का रिकॉर्ड भी सुरक्षित रहता है।"
+              ]
+            },
+            {
+              title: "गृहकार्य जांच (Homework) व कालांश टाइम-टेबल PDF",
+              link: "./homework.html",
+              linkText: "गृहकार्य →",
+              extraLink: "./periods.html",
+              extraLinkText: "कालांश PDF →",
+              items: [
+                "'गृहकार्य' पेज पर कक्षा व दिनांक के अनुसार विद्यार्थियों का होमवर्क चेक/अपडेट करें और पिछले रिकॉर्ड रीसाइकिल बिन नियम से सुरक्षित रखें।",
+                "'कालांश' पेज पर प्रथम कालांश से अंतिम कालांश तक क्रमबद्ध समय सारणी देखें, कक्षा अनुसार फ़िल्टर करें।",
+                "एक अध्यापक विशेष के लिए या पूरे विद्यालय की समय सारणी की ब्रांडेड PDF एक क्लिक में डाउनलोड/प्रिंट करें।"
+              ]
+            },
+            {
+              title: "फीस रसीद, बकाया शुल्क व स्टाफ सैलरी स्लिप (PDF + शेयर)",
+              link: "./money.html",
+              linkText: "फीस व वेतन →",
+              items: [
+                "फीस टैब में विद्यार्थी चुनकर बकाया शुल्क देखें और नई फीस रसीद जारी करें — जारी होते ही संबंधित अभिभावक को लाइव अलर्ट जाता है।",
+                "वेतन टैब में अध्यापक की बेसिक सैलरी, बोनस, कटौती जोड़कर सैलरी स्लिप जारी करें — जारी होते ही संबंधित अध्यापक को लाइव नोटिफिकेशन जाता है।",
+                "पहले से जारी किसी भी रसीद या सैलरी स्लिप की PDF निकालें/शेयर करें या गलत रसीद को रीसाइकिल बिन में भेजकर आवश्यकता पड़ने पर रिस्टोर करें।"
+              ]
+            },
+            {
+              title: "परीक्षा अंक प्रविष्टि व RBSE 2011 नक्शा (गाँव व विद्यालय रिज़ल्ट PDF)",
+              link: "./exams.html",
+              linkText: "परीक्षा व बोर्ड →",
+              extraLink: "./rbseMap.html",
+              extraLinkText: "RBSE 2011 नक्शा →",
+              items: [
+                "'परीक्षा व बोर्ड' पेज से परीक्षा चुनकर विषयवार अंक प्रविष्ट करें (बदले गए अंक पीले हाईलाइट में दिखते हैं) और एक क्लिक में सेव करें।",
+                "'RBSE 2011 नक्शा' पर जिला, तहसील, गाँव चुनकर विद्यालय पर क्लिक करें — वहां पूरे विद्यालय का लाइव परिणाम, सही Division (जैसे IIIrd Division with Grace) दिखता है।",
+                "किसी भी छात्र की पंक्ति पर क्लिक करके उसकी सभी रैंक्स (out of कुल छात्र) देखें या पहले पेज पर ग्राफ़ सहित पूरे विद्यालय का परिणाम PDF बनाएं।"
+              ]
+            },
+            {
+              title: "लाइव अध्यापक नोटिफिकेशन व अवकाश प्रबंधन",
+              link: "./dashBoard.html",
+              linkText: "लाइव अलर्ट भेजें →",
+              extraLink: "./holidays.html",
+              extraLinkText: "अवकाश सूची →",
+              items: [
+                "डैशबोर्ड से '🔔 लाइव शिक्षक नोटिफिकेशन' खोलकर सभी या चुनिंदा अध्यापकों को तुरंत पॉपअप व घंटी अलर्ट भेजें।",
+                "किस-किस अध्यापक ने किस समय संदेश पढ़ा (Seen Status), यह सूची भी वहीं तुरंत देखें।",
+                "'अवकाश सूची' में सत्र की छुट्टियां जोड़ें — अवकाश या रविवार के दिन स्वचालित स्कूल बेल स्वतः बंद रहेगी।"
+              ]
+            },
+            {
+              title: "स्वयं की प्रोफ़ाइल, पासवर्ड व सुरक्षा प्रश्न अपडेट",
+              link: "./userProfile.html",
+              linkText: "मेरी प्रोफ़ाइल →",
+              items: [
+                "'मेरी प्रोफ़ाइल व पासवर्ड' पेज से अपना नाम, मोबाइल नंबर, पासवर्ड और सुरक्षा प्रश्न-उत्तर अपडेट रखें।",
+                "यदि भविष्य में पासवर्ड भूल जाएं, तो यही सुरक्षा प्रश्न व विद्यालय विवरण पासवर्ड रिकवरी में काम आएगा।"
+              ]
+            }
+          ]
+        },
+        teacher: {
+          heading: "👩‍🏫 अध्यापक (Teacher Portal) — क्रमानुसार संपूर्ण गाइड",
+          intro: "अध्यापक लॉगिन पर आपका पोर्टल आपकी कक्षाओं, टाइम-टेबल और विषयों के अनुसार सुरक्षित रहता है। नीचे दिए क्रम से सभी कार्य आसानी से करें:",
+          steps: [
+            {
+              title: "अध्यापक पोर्टल डैशबोर्ड, साथी अध्यापक व लंबित कार्य अलर्ट",
+              link: "./teacherPortal.html",
+              linkText: "अध्यापक पोर्टल →",
+              items: [
+                "लॉगिन करते ही आपका डैशबोर्ड खुलता है, जहां आज के कालांश, कक्षा अवलोकन, साथी अध्यापक व लंबित कार्यों (Pending Attendance/Marks/Homework) का विवरण दिखता है।",
+                "लंबित कार्य कार्ड पर क्लिक करके आप सीधे उसी कार्य वाले पेज पर जा सकते हैं।",
+                "यदि विद्यालय से कोई लाइव नोटिफिकेशन आता है तो स्क्रीन पर पॉपअप अलर्ट व साउंड बजेगा — '✓ संदेश पढ़ा गया' दबाकर पुष्टि करें।"
+              ]
+            },
+            {
+              title: "स्वयं की दैनिक उपस्थिति (Self Attendance) व स्कूल बेल",
+              link: "./teacherPortal.html",
+              linkText: "उपस्थिति दर्ज करें →",
+              items: [
+                "निर्धारित समय सीमा (Meeting 1 / Meeting 2) के भीतर अध्यापक पोर्टल से अपनी आज की Present उपस्थिति दर्ज करें।",
+                "आज की Present हाजिरी सेव होने के बाद ही स्वचालित स्कूल बेल व अगले कालांश की हिन्दी वॉयस सूचना (जैसे 'आपका पहला कालांश...') सक्रिय होती है।"
+              ]
+            },
+            {
+              title: "स्वयं की प्रोफ़ाइल एडिट व 10वीं/12वीं बोर्ड वेरिफिकेशन",
+              link: "./teacherEdit.html?self=1",
+              linkText: "मेरी प्रोफ़ाइल एडिट →",
+              items: [
+                "'✏️ मेरी प्रोफाइल एडिट करें' बटन से अपनी फोटो, शैक्षणिक योग्यता, शिक्षण कक्षाएं और उन्हीं चुनी हुई कक्षाओं के विषय अपडेट करें।",
+                "10वीं व 12वीं के बोर्ड परीक्षा परिणाम का विवरण दर्ज कर सीधे आधिकारिक बोर्ड पेज से सत्यापित (Verify) करें।",
+                "संवेदनशील पद/वेतन/स्थिति जैसे फील्ड सुरक्षा हेतु केवल कार्यालय द्वारा बदले जाते हैं।"
+              ]
+            },
+            {
+              title: "छात्र हाजिरी, विद्यार्थी प्रोफ़ाइल व गृहकार्य जांच",
+              link: "./attendance.html",
+              linkText: "उपस्थिति →",
+              extraLink: "./homework.html",
+              extraLinkText: "गृहकार्य →",
+              items: [
+                "यदि आप कक्षाध्यापक (Class Teacher) हैं, तो अपनी कक्षा के विद्यार्थियों की दैनिक हाजिरी व प्रोफ़ाइल आसानी से अपडेट करें।",
+                "'गृहकार्य' पेज पर अपने आवंटित विषयों व कक्षाओं के विद्यार्थियों की होमवर्क जांच दर्ज करें।",
+                "अपने आवंटित विद्यार्थियों की सूची व विवरण 'विद्यार्थी' पेज पर देखें।"
+              ]
+            },
+            {
+              title: "परीक्षा अंक एंट्री, कालांश समय सारणी व RBSE नक्शा",
+              link: "./exams.html",
+              linkText: "परीक्षा अंक →",
+              extraLink: "./periods.html",
+              extraLinkText: "कालांश →",
+              items: [
+                "'परीक्षा व बोर्ड' पेज में अपनी कक्षा व विषय के विद्यार्थियों के प्राप्तांक दर्ज करें और परिणाम PDF डाउनलोड करें।",
+                "'कालांश' पेज पर अपने पूरे सप्ताह का टाइम-टेबल क्रम से देखें व अपनी कक्षा या स्वयं का PDF प्रिंट करें।",
+                "'RBSE 2011 नक्शा' पर राजस्थान के विद्यालयों के लाइव बोर्ड परिणाम व ग्राफ़ देख सकते हैं।"
+              ]
+            },
+            {
+              title: "सैलरी स्लिप अलर्ट, PDF डाउनलोड व टीचर-एडमिन मोड",
+              link: "./teacherPortal.html",
+              linkText: "सैलरी व अलर्ट →",
+              extraLink: "./userProfile.html",
+              extraLinkText: "पासवर्ड व सुरक्षा →",
+              items: [
+                "कार्यालय द्वारा सैलरी स्लिप जारी होने पर आपको लाइव सूचना मिलती है — आप अपनी सभी सैलरी स्लिप्स पोर्टल से PDF के रूप में सेव/शेयर कर सकते हैं।",
+                "यदि प्रधानाचार्य ने आपका मोबाइल नंबर '4 एडमिन मोबाइल' में जोड़ा है, तो ऊपर बार में '🛡️ Admin' स्विच दिखेगा — इसे ON करके आप कार्यालय मोड से पूरा डैशबोर्ड संभाल सकते हैं।"
+              ]
+            }
+          ]
+        },
+        parents: {
+          heading: "👨‍👩‍👧 अभिभावक पोर्टल (Parents Portal) — क्रमानुसार संपूर्ण गाइड",
+          intro: "अभिभावक अपने पंजीकृत मोबाइल नंबर और पासवर्ड से लॉगिन करके अपने एक या अधिक बच्चों की पढ़ाई, फीस व परिणाम की हर जानकारी देख सकते हैं:",
+          steps: [
+            {
+              title: "लॉगिन व एक से अधिक बच्चों का चयन (Child Switcher)",
+              link: "./parentsPortal.html",
+              linkText: "अभिभावक पोर्टल →",
+              items: [
+                "लॉगिन के बाद यदि आपके एक ही मोबाइल नंबर पर एक से अधिक बच्चे पंजीकृत हैं, तो ऊपर 'विद्यार्थी चुनें' ड्रॉपडाउन से किसी भी बच्चे को चुनें।",
+                "चयनित बच्चे का नाम, कक्षा, रोल नंबर, SR नंबर और विद्यालय विवरण तुरंत स्क्रीन पर दिखता है।"
+              ]
+            },
+            {
+              title: "लाइव फीस रसीद सूचना व रसीद PDF डाउनलोड / शेयर",
+              link: "./parentsPortal.html#fees",
+              linkText: "फीस रसीद देखें →",
+              items: [
+                "विद्यालय द्वारा फीस रसीद जारी होते ही पोर्टल पर हरी पट्टी में लाइव सूचना व घंटी अलर्ट दिखता है — '✓ ठीक है' पर टैप कर पुष्टि करें।",
+                "बच्चे की कुल फीस, जमा राशि, बकाया शुल्क और प्रत्येक रसीद की सूची देखें।",
+                "किसी भी रसीद की आधिकारिक विद्यालय हेडर वाली PDF डाउनलोड करें या WhatsApp/अन्य माध्यम से शेयर करें।"
+              ]
+            },
+            {
+              title: "दैनिक उपस्थिति व गृहकार्य प्रगति की जांच",
+              link: "./parentsPortal.html",
+              linkText: "हाजिरी व होमवर्क →",
+              items: [
+                "अभिभावक पोर्टल में बच्चे की कुल उपस्थिति प्रतिशत, आज की स्थिति और माहवार हाजिरी सारांश देखें।",
+                "बच्चे का दैनिक गृहकार्य (Checked / Not Done / Pending) विवरण देखकर घर पर पढ़ाई की निगरानी करें।"
+              ]
+            },
+            {
+              title: "परीक्षा परिणाम, बोर्ड अंक व RBSE 2011 नक्शा",
+              link: "./exams.html",
+              linkText: "परीक्षा परिणाम →",
+              extraLink: "./rbseMap.html",
+              extraLinkText: "RBSE नक्शा →",
+              items: [
+                "'परीक्षा व बोर्ड रिज़ल्ट' पेज पर बच्चे के विभिन्न टेस्ट, अर्धवार्षिक व वार्षिक परीक्षा के विषयवार अंक देखें।",
+                "सीधे RBSE बोर्ड परिणाम वेब पेज या RBSE 2011 गाँव नक्शा पर विद्यालय का समग्र परिणाम भी देखा जा सकता है।"
+              ]
+            },
+            {
+              title: "अवकाश कैलेंडर व पासवर्ड / सुरक्षा प्रश्न प्रबंधन",
+              link: "./holidays.html",
+              linkText: "अवकाश सूची →",
+              extraLink: "./userProfile.html",
+              extraLinkText: "प्रोफ़ाइल व पासवर्ड →",
+              items: [
+                "'अवकाश' पेज पर पूरे सत्र की घोषित छुट्टियों की तारीखें व कारण देखें।",
+                "'मेरी प्रोफ़ाइल व पासवर्ड' पेज से अपना पासवर्ड नियमित रूप से सुरक्षित बदलें और सुरक्षा प्रश्न याद रखें।"
+              ]
+            }
+          ]
+        },
+        common: {
+          heading: "🔐 लॉगिन, पासवर्ड रिकवरी व Desktop / Mobile उपयोग गाइड",
+          intro: "VidyaTrack Web पोर्टल हर डिवाइस (Mobile Portrait, Mobile Landscape, Tablet और Desktop कंप्यूटर) पर बिना किसी ऐप इंस्टॉल के चलता है:",
+          steps: [
+            {
+              title: "2-चरण सुरक्षित लॉगिन प्रक्रिया",
+              items: [
+                "चरण 1: पहले अपने Google खाते से साइन-इन करें या रजिस्टर्ड ईमेल व पासवर्ड से क्लाउड कनेक्शन सत्यापित करें।",
+                "चरण 2: अब अपना School Username (या Teacher/Parent 10-अंकीय मोबाइल नंबर) और खाता पासवर्ड डालकर लॉगिन करें।",
+                "यदि आपका मोबाइल एक से अधिक विद्यालयों से जुड़ा है, तो स्कूल चयन सूची में से अपना विद्यालय चुनें।"
+              ]
+            },
+            {
+              title: "पासवर्ड नियम व 2-स्टेप पासवर्ड रिकवरी",
+              link: "./userProfile.html",
+              linkText: "पासवर्ड बदलें →",
+              items: [
+                "नया पासवर्ड नियम: कम से कम 4 अक्षर, 1 बड़ा अक्षर (A-Z), 1 छोटा अक्षर (a-z), 1 अंक (0-9) और कोई 3 लगातार क्रमिक अक्षर/अंक (जैसे 123, abc) नहीं होने चाहिए।",
+                "पासवर्ड भूलने पर लॉगिन पेज से 'पासवर्ड भूल गए?' चुनें -> यूज़रनेम/मोबाइल डालें -> सुरक्षा प्रश्न व स्कूल/कक्षा विवरण सत्यापित होते ही तुरंत नया पासवर्ड सेट करें।"
+              ]
+            },
+            {
+              title: "Desktop, Mobile Landscape व iPhone होम स्क्रीन सेटअप",
+              items: [
+                "Desktop / लैपटॉप पर बाईं ओर स्थायी साइड मेनू (Sidebar) स्वतः खुलता है और सभी तालिकाएं व ग्राफ़ पूरी चौड़ाई में साफ दिखते हैं।",
+                "मोबाइल को Landscape (आड़ा) घुमाने पर हेडर व नीचे का नेविगेशन स्वतः कॉम्पैक्ट हो जाता है ताकि नक्शा, तालिका और फॉर्म कटें नहीं।",
+                "iPhone / iPad Safari में Share (⬆️) -> 'Add to Home Screen' दबाकर इसे सीधे होम-स्क्रीन ऐप की तरह चलाएं।"
+              ]
+            }
+          ]
+        }
+      };
+
+      const FAQS = [
+        {
+          cat: "LOGIN",
+          q: "वेब पोर्टल पर लॉगिन करने के लिए 2 चरण (Email/Google + School User) क्यों हैं?",
+          a: "पहला चरण (Google या Email साइन-इन) आपके ब्राउज़र को स्कूल के सुरक्षित Firebase सर्वर से जोड़ता है, और दूसरा चरण (School Username/Mobile + Password) आपकी विद्यालय विशेष भूमिका (Admin, Teacher या Parents) के अनुसार डेटा खोलता है। आप 'याद रखें' चुनकर बार-बार ईमेल डालने से बच सकते हैं।"
+        },
+        {
+          cat: "LOGIN",
+          q: "यदि मैं अपने खाते का पासवर्ड भूल जाऊं तो बिना Admin के रीसेट कैसे करूं?",
+          a: "लॉगिन स्क्रीन पर 'पासवर्ड भूल गए?' लिंक पर क्लिक करें। अपना यूज़रनेम या मोबाइल नंबर डालें, फिर सुरक्षा प्रश्न का उत्तर और अपनी भूमिका अनुसार विवरण (जैसे विद्यालय कोड/प्रधानाचार्य नाम या कक्षाध्यापक/रोल नंबर/कालांश या बच्चे का नाम) दर्ज करें। पहचान सत्यापित होते ही तुरंत नया पासवर्ड सेट करने का विकल्प मिल जाएगा।"
+        },
+        {
+          cat: "LOGIN",
+          q: "नया पासवर्ड सेव करते समय त्रुटि क्यों आती है? सही पासवर्ड का उदाहरण क्या है?",
+          a: "सुरक्षा नीति के अनुसार पासवर्ड में कम से कम 4 अक्षर, 1 बड़ा अक्षर (A-Z), 1 छोटा अक्षर (a-z) और 1 अंक (0-9) होना आवश्यक है। साथ ही 123, 321, abc, cba जैसे 3 लगातार क्रमिक अक्षर/अंक व वर्तमान/पिछला पासवर्ड नहीं चलेंगे। उदाहरण: 'School@48' या 'Ram#79' मान्य है।"
+        },
+        {
+          cat: "ATTENDANCE",
+          q: "अध्यापक की उपस्थिति में Meeting 1, Meeting 2 और CL कैसे काम करते हैं?",
+          a: "विद्यालय समय सेटिंग के अनुसार मध्यान्ह पूर्व (Meeting 1) और मध्यान्ह पश्चात (Meeting 2) अलग-अलग या पूरे दिन की उपस्थिति लगती है। दोनों मीटिंग Present होने या CL (आकस्मिक अवकाश) दर्ज होने का रिकॉर्ड ऐप और वेब दोनों पर समान रूप से सिंक होता है। निर्धारित समय के बाद किए गए बदलाव पर पुराने स्टेटस व बदलने वाले का नाम सुरक्षित रहता है।"
+        },
+        {
+          cat: "ATTENDANCE",
+          q: "वेब पोर्टल पर ऑटोमैटिक स्कूल बेल (School Bell) कब और कैसे बजती है?",
+          a: "स्कूल बेल डेस्कटॉप/मोबाइल ब्राउज़र पर विद्यालय समय (Summer/Winter) के अनुसार स्वतः बजती है। अध्यापक लॉगिन में आपकी आज की Present हाजिरी दर्ज होने पर ही बेल व 'आपका पहला कालांश...' जैसी हिन्दी वॉयस सूचना सक्रिय होती है। रविवार या घोषित अवकाश के दिन बेल स्वतः बंद रहती है। ऊपर '🔔 बेल' बटन से आप साउंड ऑफ़लाइन डाउनलोड व टेस्ट कर सकते हैं।"
+        },
+        {
+          cat: "MONEY",
+          q: "फीस रसीद या सैलरी स्लिप जारी करने पर नोटिफिकेशन और PDF शेयर कैसे काम करता है?",
+          a: "जैसे ही कार्यालय (Standard User/Admin) द्वारा किसी छात्र की फीस रसीद जारी की जाती है, संबंधित माता-पिता के App और Web पोर्टल पर रसीद विवरण के साथ लाइव सूचना जाती है। इसी प्रकार सैलरी स्लिप जारी होने पर संबंधित अध्यापक को लाइव अलर्ट जाता है। जारी हो चुकी किसी भी रसीद/स्लिप की PDF पुनः डाउनलोड व WhatsApp पर शेयर की जा सकती है।"
+        },
+        {
+          cat: "MONEY",
+          q: "गलती से डिलीट हुई फीस रसीद या सैलरी स्लिप वापस कैसे लाएं?",
+          a: "'फीस व वेतन' पेज में हटाई गई रसीदें व सैलरी स्लिप सीधे नष्ट होने के बजाय 30 दिनों के लिए रीसाइकिल बिन (Recycle Bin) में सुरक्षित रहती हैं। Standard User/Admin रीसाइकिल बिन टैब से एक क्लिक में उन्हें वापस Restore कर सकते हैं।"
+        },
+        {
+          cat: "EXAMS",
+          q: "RBSE 2011 नक्शे में विद्यालय परिणाम PDF और सभी रैंक्स कैसे देखें?",
+          a: "'RBSE 2011 नक्शा' खोलकर जिला -> तहसील -> गाँव चुनें और विद्यालय नाम पर क्लिक करें। वहां हर छात्र का सही परिणाम (जैसे 'IIIrd Division with Grace') दिखेगा। किसी भी छात्र की पंक्ति पर टैप करने पर उसकी विद्यालय/कक्षा/जिले की सभी रैंक्स (out of कुल विद्यार्थी) दिखती हैं। ऊपर 'पूरे विद्यालय का रिज़ल्ट PDF' बटन से पहले पेज पर तुलनात्मक ग्राफ़ सहित संपूर्ण PDF निकलती है।"
+        },
+        {
+          cat: "EXAMS",
+          q: "अध्यापक प्रोफ़ाइल में 10वीं/12वीं बोर्ड रिजल्ट वेरिफाई करते समय किन बातों का ध्यान रखें?",
+          a: "सबसे पहले अपनी शिक्षण कक्षाएं चुनें — उसके बाद शिक्षण विषय सूची में केवल उन्हीं चुनी गई कक्षाओं के विषय दिखेंगे। बोर्ड परिणाम सत्यापन के लिए सही वर्ष, कक्षा (10वीं या 12वीं) और रोल नंबर/कोड डालकर Verify बटन दबाएं; आधिकारिक पोर्टल का सत्यापन विंडो सीधे खुलेगा।"
+        },
+        {
+          cat: "DEVICES",
+          q: "कौन-सी सुविधाएं केवल Android App में उपलब्ध हैं और Web पर क्या चलता है?",
+          a: "Web पोर्टल (Mobile + Desktop) पर डैशबोर्ड, छात्र/अध्यापक प्रबंधन, दोनों मीटिंग उपस्थिति, गृहकार्य, कालांश PDF, परीक्षा अंक, लाइव RBSE नक्शा, फीस रसीद/सैलरी स्लिप व लाइव अलर्ट पूरी तरह चलते हैं। केवल लाइव स्कूल बस GPS ट्रैकिंग, ड्राइवर/बस लॉगिन, ऑफ़लाइन एडमिट कार्ड जनरेशन और पूर्ण बैकअप जैसी हार्डवेयर आधारित सुविधाएं Android App के लिए आरक्षित हैं।"
+        },
+        {
+          cat: "DEVICES",
+          q: "मैं Desktop कंप्यूटर या Mobile Landscape मोड में पोर्टल को बेहतर कैसे चलाऊं?",
+          a: "कंप्यूटर/लैपटॉप (चौड़ाई 960px या अधिक) पर खुलते ही बाईं ओर स्थायी नेविगेशन पैनल आ जाता है और सभी कार्ड्स व तालिकाएं चौड़ी स्क्रीन में व्यवस्थित दिखती हैं। मोबाइल को आड़ा (Landscape) घुमाने पर हेडर व नीचे का मेनू स्वतः छोटा हो जाता है ताकि कोई भी बटन या सामग्री कटे नहीं।"
+        }
+      ];
+
+      const defaultGuideKey = roleUpper === "PARENTS"
+        ? "parents"
+        : (roleUpper === "TEACHER" && !session.isAdminModeOn ? "teacher" : "admin");
+
+      let activeGuideKey = defaultGuideKey;
+      let activeFaqCat = "ALL";
+      let faqQuery = "";
+
+      const isAdminCapable = roleUpper === "STANDARD_USER" || roleUpper === "ADMIN" || Boolean(session.isAdminModeOn);
+
+      const renderGuide = () => {
+        const guide = GUIDES[activeGuideKey] || GUIDES.admin;
+        document.querySelectorAll("#helpRoleTabs .help-role-pill").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-guide-tab") === activeGuideKey);
+        });
+        document.getElementById("guideSectionHeading").textContent = guide.heading;
+        document.getElementById("guideStepCountBadge").textContent = `${guide.steps.length} चरण`;
+        document.getElementById("guideIntroBanner").textContent = guide.intro;
+
+        const grid = document.getElementById("guideStepsGrid");
+        grid.innerHTML = guide.steps.map((st, idx) => {
+          const canShowLinks =
+            activeGuideKey === "common" ||
+            (activeGuideKey === "parents" && (roleUpper === "PARENTS" || isAdminCapable)) ||
+            (activeGuideKey === "teacher" && (baseRoleUpper === "TEACHER" || isAdminCapable)) ||
+            (activeGuideKey === "admin" && isAdminCapable);
+
+          const linksHtml = canShowLinks && (st.link || st.extraLink)
+            ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px;">
+                ${st.link ? `<a href="${st.link}" class="btn btn-soft btn-sm">${escapeHtml(st.linkText || "खोलें →")}</a>` : ""}
+                ${st.extraLink ? `<a href="${st.extraLink}" class="btn btn-outline btn-sm">${escapeHtml(st.extraLinkText || "खोलें →")}</a>` : ""}
+               </div>`
+            : "";
+
+          return `
+            <article class="help-step-card">
+              <div class="help-step-head">
+                <span class="help-step-num">${idx + 1}</span>
+                <div class="help-step-title">${escapeHtml(st.title)}</div>
+              </div>
+              <ul class="help-step-list">
+                ${st.items.map((it) => `<li>${escapeHtml(it)}</li>`).join("")}
+              </ul>
+              ${linksHtml}
+            </article>
+          `;
+        }).join("");
+      };
+
+      const renderFaqs = () => {
+        const qNorm = faqQuery.trim().toLowerCase();
+        const filtered = FAQS.filter((item) => {
+          if (activeFaqCat !== "ALL" && item.cat !== activeFaqCat) return false;
+          if (!qNorm) return true;
+          return (
+            item.q.toLowerCase().includes(qNorm) ||
+            item.a.toLowerCase().includes(qNorm)
+          );
+        });
+
+        document.getElementById("faqCountBadge").textContent = `${filtered.length} प्रश्न`;
+        const mount = document.getElementById("faqListMount");
+        if (filtered.length === 0) {
+          mount.innerHTML = `<div class="empty-state">इस खोज के लिए कोई प्रश्न नहीं मिला। कृपया शब्द बदलकर जांचें।</div>`;
+          return;
+        }
+        const catNames = {
+          LOGIN: "लॉगिन व पासवर्ड",
+          ATTENDANCE: "उपस्थिति व बेल",
+          MONEY: "फीस व सैलरी",
+          EXAMS: "परीक्षा व नक्शा",
+          DEVICES: "Desktop, Mobile व App"
+        };
+        mount.innerHTML = filtered.map((item, i) => `
+          <details class="help-faq-item" ${i === 0 ? "open" : ""}>
+            <summary>
+              <span>${escapeHtml(item.q)}</span>
+              <span class="badge badge-primary" style="flex-shrink:0;">${escapeHtml(catNames[item.cat] || item.cat)}</span>
+            </summary>
+            <div class="help-faq-ans">
+              ${escapeHtml(item.a)}
+            </div>
+          </details>
+        `).join("");
+      };
+
+      document.querySelectorAll("#helpRoleTabs .help-role-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeGuideKey = btn.getAttribute("data-guide-tab") || defaultGuideKey;
+          renderGuide();
+        });
+      });
+
+      document.querySelectorAll("#faqCategoryRow .vt-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          document.querySelectorAll("#faqCategoryRow .vt-chip").forEach((c) => c.classList.remove("active"));
+          chip.classList.add("active");
+          activeFaqCat = chip.getAttribute("data-faq-cat") || "ALL";
+          renderFaqs();
+        });
+      });
+
+      document.getElementById("faqSearchInput").addEventListener("input", (e) => {
+        faqQuery = e.target.value || "";
+        renderFaqs();
+      });
+
+      renderGuide();
+      renderFaqs();
+    }
+  </script>
+</body>
+</html>
