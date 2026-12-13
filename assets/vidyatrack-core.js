@@ -5417,6 +5417,52 @@ function playFallbackWebBellChime() {
   });
 }
 
+function syncBellModalPlayButtons() {
+  const modal = document.getElementById("vtBellStatusModal");
+  if (!modal) return;
+  const activeKey = _bellState.manualPlayingKey || null;
+  modal.querySelectorAll(".vt-manual-bell-btn").forEach((btn) => {
+    const key = btn.getAttribute("data-bell-key");
+    const title = btn.getAttribute("data-bell-title") || "स्कूल बेल";
+    const isThisPlaying = Boolean(activeKey && key === activeKey);
+    btn.disabled = false;
+    if (isThisPlaying) {
+      btn.textContent = "⏸ रोकें";
+      btn.setAttribute("aria-label", `${title} रोकें`);
+      btn.style.background = "#c2410c";
+      btn.style.color = "#ffffff";
+      btn.style.borderColor = "#9a3412";
+    } else {
+      btn.textContent = "▶ बजाएं";
+      btn.setAttribute("aria-label", `${title} बजाएं`);
+      btn.style.background = "";
+      btn.style.color = "";
+      btn.style.borderColor = "";
+    }
+  });
+}
+
+function stopActiveBellPlayback() {
+  _bellState.playToken = (_bellState.playToken || 0) + 1;
+  if (_bellState.activeAudio) {
+    try {
+      _bellState.activeAudio.pause();
+      _bellState.activeAudio.currentTime = 0;
+    } catch (_) {}
+    _bellState.activeAudio = null;
+  }
+  if (typeof _bellState.activeAudioDone === "function") {
+    const fn = _bellState.activeAudioDone;
+    _bellState.activeAudioDone = null;
+    try { fn(false); } catch (_) {}
+  }
+  try { window.speechSynthesis?.cancel(); } catch (_) {}
+  _bellState.manualPlayingKey = null;
+  _bellState.playing = false;
+  bellUpdateHeaderButtonUi();
+  syncBellModalPlayButtons();
+}
+
 async function playSingleBellAudioKey(key) {
   const meta = bellLoadMeta();
   const url = meta.keyToUrl[key] || _bellState.cachedKeys[key] || "";
@@ -5440,29 +5486,34 @@ async function playSingleBellAudioKey(key) {
 
   return await new Promise((resolve) => {
     let settled = false;
+    let safetyTimer = null;
     const done = (ok) => {
       if (settled) return;
       settled = true;
+      if (safetyTimer) clearTimeout(safetyTimer);
+      if (_bellState.activeAudioDone === done) _bellState.activeAudioDone = null;
+      if (_bellState.activeAudio === audioRef) _bellState.activeAudio = null;
       if (revokeUrl) {
         try { URL.revokeObjectURL(revokeUrl); } catch (_) {}
       }
       resolve(ok);
     };
+    let audioRef = null;
     try {
       const audio = new Audio(playSrc);
+      audioRef = audio;
+      _bellState.activeAudio = audio;
+      _bellState.activeAudioDone = done;
       audio.volume = 1.0;
-      const safetyTimer = setTimeout(() => {
+      safetyTimer = setTimeout(() => {
         try { audio.pause(); } catch (_) {}
         done(true);
       }, 30000);
-      audio.onended = () => { clearTimeout(safetyTimer); done(true); };
-      audio.onerror = () => { clearTimeout(safetyTimer); done(false); };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
       const p = audio.play();
       if (p && typeof p.catch === "function") {
-        p.catch(() => {
-          clearTimeout(safetyTimer);
-          done(false);
-        });
+        p.catch(() => done(false));
       }
     } catch (_) {
       done(false);
@@ -5494,26 +5545,40 @@ function speakBellHindiAnnouncement(text) {
   });
 }
 
-async function executeScheduledBellEvent(ev) {
-  if (!ev || _bellState.playing) return;
+async function executeScheduledBellEvent(ev, { manualKey = null } = {}) {
+  if (!ev) return;
+  if (manualKey) {
+    stopActiveBellPlayback();
+  } else if (_bellState.playing) {
+    return;
+  }
+  const myToken = (_bellState.playToken || 0) + 1;
+  _bellState.playToken = myToken;
   _bellState.playing = true;
+  _bellState.manualPlayingKey = manualKey || null;
   bellUpdateHeaderButtonUi();
+  syncBellModalPlayButtons();
   try {
     showToast(`🔔 ${ev.eventTitle || "स्कूल बेल"}`);
     let playedAny = false;
     for (const k of ev.soundKeys || []) {
+      if (_bellState.playToken !== myToken) break;
       const ok = await playSingleBellAudioKey(k);
       if (ok) playedAny = true;
     }
-    if (!playedAny) {
+    if (!playedAny && _bellState.playToken === myToken) {
       await playFallbackWebBellChime();
     }
-    if (ev.ttsAnnouncement && _bellState.allowVoice) {
+    if (ev.ttsAnnouncement && _bellState.allowVoice && _bellState.playToken === myToken) {
       await speakBellHindiAnnouncement(ev.ttsAnnouncement);
     }
   } finally {
-    _bellState.playing = false;
-    bellUpdateHeaderButtonUi();
+    if (_bellState.playToken === myToken) {
+      _bellState.playing = false;
+      _bellState.manualPlayingKey = null;
+      bellUpdateHeaderButtonUi();
+      syncBellModalPlayButtons();
+    }
   }
 }
 
@@ -5763,6 +5828,7 @@ function checkBellTicker() {
 }
 
 export function stopVidyaTrackBellEngine() {
+  stopActiveBellPlayback();
   if (_bellState.timerId) {
     clearInterval(_bellState.timerId);
     _bellState.timerId = null;
@@ -5970,25 +6036,26 @@ export function openBellStatusModal() {
         const key = btn.getAttribute("data-bell-key");
         const title = btn.getAttribute("data-bell-title") || "स्कूल बेल";
         unlockBellAudioContext();
-        const prevTxt = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = "🔊 बज रहा...";
-        try {
-          await executeScheduledBellEvent({
+        if (_bellState.manualPlayingKey && _bellState.manualPlayingKey === key) {
+          stopActiveBellPlayback();
+          return;
+        }
+        await executeScheduledBellEvent(
+          {
             soundKeys: [key],
             eventTitle: title,
             ttsAnnouncement: ""
-          });
-        } finally {
-          btn.disabled = false;
-          btn.textContent = prevTxt;
-        }
+          },
+          { manualKey: key }
+        );
       });
     });
+    syncBellModalPlayButtons();
   };
 
   renderModalBody();
   document.body.appendChild(overlay);
+  syncBellModalPlayButtons();
 }
 
 // ==================== BUS ROUTE TIMING SETUP MODAL (SUMMER & WINTER, 1–10 ROUTES) ====================
@@ -6063,19 +6130,19 @@ export async function openBusRouteTimingModal(session, onSaved = null) {
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
                 <div>
                   <label style="display:block;font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:3px;">सुबह: अन्तिम स्टेशन से प्रस्थान</label>
-                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="morningStartTime" value="${escapeHtml(toHtmlTimeInputValue(entry.morningStartTime))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                  <input type="time" class="vt-br-time-inp" data-vt-clock="24h" data-idx="${idx}" data-field="morningStartTime" value="${escapeHtml(toHtmlTimeInputValue(entry.morningStartTime))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
                 </div>
                 <div>
                   <label style="display:block;font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:3px;">सुबह: विद्यालय आगमन</label>
-                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="morningSchoolArrival" value="${escapeHtml(toHtmlTimeInputValue(entry.morningSchoolArrival))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                  <input type="time" class="vt-br-time-inp" data-vt-clock="24h" data-idx="${idx}" data-field="morningSchoolArrival" value="${escapeHtml(toHtmlTimeInputValue(entry.morningSchoolArrival))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
                 </div>
                 <div>
                   <label style="display:block;font-size:11.5px;font-weight:700;color:#9a3412;margin-bottom:3px;">शाम: विद्यालय से प्रस्थान (बेल)</label>
-                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="eveningSchoolDeparture" value="${escapeHtml(toHtmlTimeInputValue(entry.eveningSchoolDeparture))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                  <input type="time" class="vt-br-time-inp" data-vt-clock="24h" data-idx="${idx}" data-field="eveningSchoolDeparture" value="${escapeHtml(toHtmlTimeInputValue(entry.eveningSchoolDeparture))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
                 </div>
                 <div>
                   <label style="display:block;font-size:11.5px;font-weight:700;color:#9a3412;margin-bottom:3px;">शाम: अन्तिम स्टेशन आगमन</label>
-                  <input type="time" class="vt-br-time-inp" data-idx="${idx}" data-field="eveningLastStopArrival" value="${escapeHtml(toHtmlTimeInputValue(entry.eveningLastStopArrival))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
+                  <input type="time" class="vt-br-time-inp" data-vt-clock="24h" data-idx="${idx}" data-field="eveningLastStopArrival" value="${escapeHtml(toHtmlTimeInputValue(entry.eveningLastStopArrival))}" onkeydown="return false;" style="width:100%;min-height:40px;cursor:pointer;" />
                 </div>
               </div>
             </div>
@@ -6892,6 +6959,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   }
 
   installGlobalModalScrollLock();
+  initGlobalWebDateTimePickers();
   injectPrintBrandingForCurrentPage(session, pageTitle);
   flushPendingWebActivityLogs(session).catch(() => {});
   try {
@@ -6933,6 +7001,777 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
     import("./web-ads-manager.js")
       .then((m) => m.initWebAdsForSession(session, activeKey))
       .catch(() => {});
+  }
+}
+
+// ==================== GLOBAL WEB ANALOG CLOCK & CALENDAR PICKERS (NO MANUAL TYPING) ====================
+const VT_PICKER_TIME_IDS = new Set(["pStartTime", "pEndTime"]);
+const VT_PICKER_DMY_IDS = new Set([
+  "fDob", "fAdmissionDate",
+  "sAdmissionDate", "sDob",
+  "tDob", "tJoiningDate", "tServiceJoin", "tSchoolJoin", "tRelievingDate",
+  "tpDob", "tpServiceJoin", "tpSchoolJoin"
+]);
+const VT_PICKER_DATETIME_IDS = new Set([
+  "feeTxnDateTimeInput", "feeBankDateTimeInput",
+  "salTxnDateTimeInput", "salBankDateTimeInput"
+]);
+
+function vtPad2(n) {
+  return String(Math.max(0, Number(n) || 0)).padStart(2, "0");
+}
+
+function vtParseFlexibleTime(rawVal) {
+  const s = String(rawVal || "").trim();
+  const m12 = s.match(/^(\d{1,2})\s*:\s*(\d{1,2})(?:\s*:\s*\d{1,2})?\s*(AM|PM)$/i);
+  if (m12) {
+    let h = Number(m12[1]);
+    const min = Math.min(59, Math.max(0, Number(m12[2])));
+    const ap = m12[3].toUpperCase();
+    if (h < 1 || h > 12) h = 12;
+    return { hour12: h, minute: min, ampm: ap };
+  }
+  const m24 = s.match(/(\d{1,2})\s*:\s*(\d{1,2})/);
+  if (m24) {
+    let h24 = Number(m24[1]);
+    const min = Math.min(59, Math.max(0, Number(m24[2])));
+    if (h24 >= 0 && h24 <= 23) {
+      const ap = h24 >= 12 ? "PM" : "AM";
+      const h12 = (h24 % 12) || 12;
+      return { hour12: h12, minute: min, ampm: ap };
+    }
+  }
+  return { hour12: 8, minute: 0, ampm: "AM" };
+}
+
+function vtFormatTimeFromParts(hour12, minute, ampm, formatMode = "12h") {
+  const h12 = ((Number(hour12) - 1 + 12) % 12) + 1;
+  const m = Math.min(59, Math.max(0, Number(minute) || 0));
+  const ap = String(ampm || "AM").toUpperCase() === "PM" ? "PM" : "AM";
+  if (formatMode === "24h") {
+    let h24 = h12 % 12;
+    if (ap === "PM") h24 += 12;
+    return `${vtPad2(h24)}:${vtPad2(m)}`;
+  }
+  return `${vtPad2(h12)}:${vtPad2(m)} ${ap}`;
+}
+
+function vtParseFlexibleDate(rawVal) {
+  const s = String(rawVal || "").trim();
+  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    return { year: Number(iso[1]), month: Number(iso[2]) - 1, day: Number(iso[3]) };
+  }
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmy) {
+    return { year: Number(dmy[3]), month: Number(dmy[2]) - 1, day: Number(dmy[1]) };
+  }
+  return null;
+}
+
+function vtFormatDateFromParts(year, month0, day, formatMode = "iso") {
+  const y = Number(year);
+  const m = Number(month0) + 1;
+  const d = Number(day);
+  if (formatMode === "dmy") return `${vtPad2(d)}/${vtPad2(m)}/${y}`;
+  return `${y}-${vtPad2(m)}-${vtPad2(d)}`;
+}
+
+function vtEnsurePickerStyles() {
+  if (document.getElementById("vtDateTimePickerStyles")) return;
+  const style = document.createElement("style");
+  style.id = "vtDateTimePickerStyles";
+  style.textContent = `
+    .vt-picker-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: rgba(15, 23, 42, 0.58);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .vt-picker-card {
+      width: 100%;
+      max-width: 356px;
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 22px 50px rgba(15, 23, 42, 0.35);
+      border: 1px solid #cbd5e1;
+      font-family: inherit;
+    }
+    .vt-picker-header {
+      background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+      color: #ffffff;
+      padding: 14px 16px;
+    }
+    .vt-picker-title {
+      font-size: 12px;
+      font-weight: 700;
+      opacity: 0.92;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .vt-clock-readout {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .vt-clock-digit-btn {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      border: 1.5px solid transparent;
+      border-radius: 10px;
+      font-size: 32px;
+      font-weight: 800;
+      padding: 4px 12px;
+      min-width: 68px;
+      cursor: pointer;
+      line-height: 1.15;
+    }
+    .vt-clock-digit-btn.active {
+      background: #ffffff;
+      color: #1e3a8a;
+      border-color: #fde047;
+    }
+    .vt-clock-colon {
+      font-size: 30px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+    .vt-clock-ampm-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-left: 6px;
+    }
+    .vt-clock-ampm-btn {
+      border: 1.5px solid rgba(255, 255, 255, 0.45);
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+    .vt-clock-ampm-btn.active {
+      background: #fde047;
+      color: #0f172a;
+      border-color: #fde047;
+    }
+    .vt-clock-dial-wrap {
+      padding: 16px 14px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #ffffff;
+    }
+    .vt-clock-svg {
+      width: 248px;
+      height: 248px;
+      max-width: 100%;
+      touch-action: none;
+      user-select: none;
+      cursor: pointer;
+    }
+    .vt-picker-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px 14px;
+      border-top: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .vt-cal-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 10px 12px 6px;
+      background: #ffffff;
+    }
+    .vt-cal-nav-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #f1f5f9;
+      color: #0f172a;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .vt-cal-select {
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 13px;
+      min-height: 36px;
+    }
+    .vt-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+      padding: 6px 12px 12px;
+      background: #ffffff;
+    }
+    .vt-cal-dow {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #475569;
+      padding: 4px 0;
+    }
+    .vt-cal-dow.sun { color: #b91c1c; }
+    .vt-cal-day {
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .vt-cal-day:hover:not(:disabled) {
+      background: #dbeafe;
+      color: #1e3a8a;
+    }
+    .vt-cal-day.sun { color: #b91c1c; }
+    .vt-cal-day.today {
+      border-color: #1d4ed8;
+      color: #1d4ed8;
+      background: #eff6ff;
+    }
+    .vt-cal-day.selected {
+      background: #1d4ed8 !important;
+      color: #ffffff !important;
+      border-color: #1e40af !important;
+    }
+    .vt-cal-day:disabled {
+      opacity: 0.32;
+      cursor: not-allowed;
+    }
+    input[data-vt-picker-bound="1"] {
+      cursor: pointer !important;
+      caret-color: transparent !important;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+export function openAnalogClockPicker({
+  initialValue = "",
+  formatMode = "12h",
+  title = "🕒 समय चुनें (Analog Clock)",
+  allowClear = false,
+  onSelect = null
+} = {}) {
+  vtEnsurePickerStyles();
+  document.getElementById("vtAnalogClockModal")?.remove();
+
+  const parsed = vtParseFlexibleTime(initialValue);
+  let selHour = parsed.hour12;
+  let selMin = parsed.minute;
+  let selAmPm = parsed.ampm;
+  let mode = "HOUR"; // "HOUR" | "MINUTE"
+
+  const overlay = document.createElement("div");
+  overlay.id = "vtAnalogClockModal";
+  overlay.className = "vt-picker-overlay";
+
+  overlay.innerHTML = `
+    <div class="vt-picker-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+      <div class="vt-picker-header">
+        <div class="vt-picker-title">
+          <span>${escapeHtml(title)}</span>
+          <span id="vtClockModeHint" style="font-size:11px;background:rgba(255,255,255,0.2);padding:2px 8px;border-radius:999px;">घंटा चुनें</span>
+        </div>
+        <div class="vt-clock-readout">
+          <button type="button" class="vt-clock-digit-btn active" id="vtClockHourBtn">${vtPad2(selHour)}</button>
+          <span class="vt-clock-colon">:</span>
+          <button type="button" class="vt-clock-digit-btn" id="vtClockMinBtn">${vtPad2(selMin)}</button>
+          <div class="vt-clock-ampm-col">
+            <button type="button" class="vt-clock-ampm-btn ${selAmPm === "AM" ? "active" : ""}" id="vtClockAmBtn">AM</button>
+            <button type="button" class="vt-clock-ampm-btn ${selAmPm === "PM" ? "active" : ""}" id="vtClockPmBtn">PM</button>
+          </div>
+        </div>
+      </div>
+      <div class="vt-clock-dial-wrap">
+        <svg class="vt-clock-svg" id="vtClockSvg" viewBox="0 0 240 240" aria-label="एनालॉग घड़ी डायल"></svg>
+        <div style="font-size:11.5px;color:#475569;font-weight:600;margin-top:6px;">
+          घड़ी की सुई को घुमाएं या संख्या पर क्लिक करें
+        </div>
+      </div>
+      <div class="vt-picker-footer">
+        <div>
+          ${allowClear ? `<button type="button" class="btn btn-soft btn-sm" id="vtClockClearBtn">साफ़ करें</button>` : ""}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-soft btn-sm" id="vtClockCancelBtn">रद्द करें</button>
+          <button type="button" class="btn btn-primary btn-sm" id="vtClockOkBtn">✓ चुनें</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const svg = overlay.querySelector("#vtClockSvg");
+  const hourBtn = overlay.querySelector("#vtClockHourBtn");
+  const minBtn = overlay.querySelector("#vtClockMinBtn");
+  const amBtn = overlay.querySelector("#vtClockAmBtn");
+  const pmBtn = overlay.querySelector("#vtClockPmBtn");
+  const hintEl = overlay.querySelector("#vtClockModeHint");
+
+  const renderDial = () => {
+    hourBtn.textContent = vtPad2(selHour);
+    minBtn.textContent = vtPad2(selMin);
+    hourBtn.classList.toggle("active", mode === "HOUR");
+    minBtn.classList.toggle("active", mode === "MINUTE");
+    amBtn.classList.toggle("active", selAmPm === "AM");
+    pmBtn.classList.toggle("active", selAmPm === "PM");
+    hintEl.textContent = mode === "HOUR" ? "1. घंटा चुनें" : "2. मिनट चुनें";
+
+    const cx = 120;
+    const cy = 120;
+    const rOuter = 94;
+    const angleDeg = mode === "HOUR" ? (selHour % 12) * 30 : selMin * 6;
+    const rad = ((angleDeg - 90) * Math.PI) / 180;
+    const hx = cx + rOuter * Math.cos(rad);
+    const hy = cy + rOuter * Math.sin(rad);
+
+    let ticksHtml = "";
+    for (let i = 0; i < 60; i++) {
+      const a = ((i * 6 - 90) * Math.PI) / 180;
+      const isMajor = i % 5 === 0;
+      const r1 = isMajor ? 110 : 113;
+      const r2 = 116;
+      ticksHtml += `<line x1="${(cx + r1 * Math.cos(a)).toFixed(1)}" y1="${(cy + r1 * Math.sin(a)).toFixed(1)}" x2="${(cx + r2 * Math.cos(a)).toFixed(1)}" y2="${(cy + r2 * Math.sin(a)).toFixed(1)}" stroke="${isMajor ? "#94a3b8" : "#cbd5e1"}" stroke-width="${isMajor ? "2" : "1"}" />`;
+    }
+
+    let labelsHtml = "";
+    for (let i = 0; i < 12; i++) {
+      const a = ((i * 30 - 90) * Math.PI) / 180;
+      const lx = cx + rOuter * Math.cos(a);
+      const ly = cy + rOuter * Math.sin(a);
+      const val = mode === "HOUR" ? (i === 0 ? 12 : i) : i * 5;
+      const isSelected = mode === "HOUR" ? selHour === val : selMin === val;
+      const lbl = mode === "HOUR" ? String(val) : vtPad2(val);
+      labelsHtml += `
+        <g>
+          ${isSelected ? `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="17" fill="#1d4ed8" />` : ""}
+          <text x="${lx.toFixed(1)}" y="${(ly + 5).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="800" fill="${isSelected ? "#ffffff" : "#0f172a"}">${lbl}</text>
+        </g>
+      `;
+    }
+
+    const showSmallSelDot = mode === "MINUTE" && selMin % 5 !== 0;
+
+    svg.innerHTML = `
+      <circle cx="${cx}" cy="${cy}" r="118" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2" />
+      ${ticksHtml}
+      <line x1="${cx}" y1="${cy}" x2="${hx.toFixed(1)}" y2="${hy.toFixed(1)}" stroke="#1d4ed8" stroke-width="3" stroke-linecap="round" />
+      <circle cx="${cx}" cy="${cy}" r="5.5" fill="#1d4ed8" />
+      ${showSmallSelDot ? `<circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="11" fill="#1d4ed8" fill-opacity="0.92" /><circle cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="3.5" fill="#ffffff" />` : ""}
+      ${labelsHtml}
+    `;
+  };
+
+  const applyPointer = (clientX, clientY, commitModeSwitch = false) => {
+    const rect = svg.getBoundingClientRect();
+    const x = clientX - (rect.left + rect.width / 2);
+    const y = clientY - (rect.top + rect.height / 2);
+    let deg = (Math.atan2(y, x) * 180) / Math.PI + 90;
+    if (deg < 0) deg += 360;
+    if (mode === "HOUR") {
+      const h = Math.round(deg / 30) % 12;
+      selHour = h === 0 ? 12 : h;
+      if (commitModeSwitch) mode = "MINUTE";
+    } else {
+      selMin = Math.round(deg / 6) % 60;
+    }
+    renderDial();
+  };
+
+  let dragging = false;
+  svg.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    dragging = true;
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+    applyPointer(e.clientX, e.clientY, false);
+  });
+  svg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    applyPointer(e.clientX, e.clientY, false);
+  });
+  svg.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    applyPointer(e.clientX, e.clientY, true);
+  });
+  svg.addEventListener("pointercancel", () => { dragging = false; });
+
+  hourBtn.addEventListener("click", () => { mode = "HOUR"; renderDial(); });
+  minBtn.addEventListener("click", () => { mode = "MINUTE"; renderDial(); });
+  amBtn.addEventListener("click", () => { selAmPm = "AM"; renderDial(); });
+  pmBtn.addEventListener("click", () => { selAmPm = "PM"; renderDial(); });
+
+  overlay.querySelector("#vtClockCancelBtn")?.addEventListener("click", () => overlay.remove());
+  overlay.querySelector("#vtClockClearBtn")?.addEventListener("click", () => {
+    overlay.remove();
+    if (typeof onSelect === "function") onSelect("");
+  });
+  overlay.querySelector("#vtClockOkBtn")?.addEventListener("click", () => {
+    const formatted = vtFormatTimeFromParts(selHour, selMin, selAmPm, formatMode);
+    overlay.remove();
+    if (typeof onSelect === "function") onSelect(formatted);
+  });
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
+
+  renderDial();
+}
+
+export function openCalendarDatePicker({
+  initialValue = "",
+  formatMode = "iso",
+  minIso = "",
+  maxIso = "",
+  title = "📅 दिनांक चुनें (Calendar)",
+  allowClear = false,
+  onSelect = null
+} = {}) {
+  vtEnsurePickerStyles();
+  document.getElementById("vtCalendarDateModal")?.remove();
+
+  const today = new Date();
+  const todayIso = vtFormatDateFromParts(today.getFullYear(), today.getMonth(), today.getDate(), "iso");
+  const parsed = vtParseFlexibleDate(initialValue);
+  let viewYear = parsed ? parsed.year : today.getFullYear();
+  let viewMonth = parsed ? parsed.month : today.getMonth();
+  let selectedIso = parsed ? vtFormatDateFromParts(parsed.year, parsed.month, parsed.day, "iso") : "";
+
+  const MONTHS_HI = [
+    "जनवरी (Jan)", "फरवरी (Feb)", "मार्च (Mar)", "अप्रैल (Apr)",
+    "मई (May)", "जून (Jun)", "जुलाई (Jul)", "अगस्त (Aug)",
+    "सितंबर (Sep)", "अक्टूबर (Oct)", "नवंबर (Nov)", "दिसंबर (Dec)"
+  ];
+  const DOW_HI = ["रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि"];
+
+  const overlay = document.createElement("div");
+  overlay.id = "vtCalendarDateModal";
+  overlay.className = "vt-picker-overlay";
+
+  const minYear = 1940;
+  const maxYear = Math.max(today.getFullYear() + 15, 2040);
+
+  const renderCal = () => {
+    const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const selDisplay = selectedIso
+      ? (() => {
+          const p = vtParseFlexibleDate(selectedIso);
+          return p ? `${vtPad2(p.day)}/${vtPad2(p.month + 1)}/${p.year}` : "कोई दिनांक नहीं";
+        })()
+      : "दिनांक चुनें";
+
+    let yearOpts = "";
+    for (let y = maxYear; y >= minYear; y--) {
+      yearOpts += `<option value="${y}" ${y === viewYear ? "selected" : ""}>${y}</option>`;
+    }
+    let monthOpts = MONTHS_HI.map((m, idx) => `<option value="${idx}" ${idx === viewMonth ? "selected" : ""}>${m}</option>`).join("");
+
+    let cells = DOW_HI.map((d, i) => `<div class="vt-cal-dow ${i === 0 ? "sun" : ""}">${d}</div>`).join("");
+    for (let b = 0; b < firstDay; b++) {
+      cells += `<div></div>`;
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = vtFormatDateFromParts(viewYear, viewMonth, d, "iso");
+      const dow = new Date(viewYear, viewMonth, d).getDay();
+      const disabled = (minIso && iso < minIso) || (maxIso && iso > maxIso);
+      const cls = [
+        "vt-cal-day",
+        dow === 0 ? "sun" : "",
+        iso === todayIso ? "today" : "",
+        iso === selectedIso ? "selected" : ""
+      ].filter(Boolean).join(" ");
+      cells += `<button type="button" class="${cls}" data-iso="${iso}" ${disabled ? "disabled" : ""}>${d}</button>`;
+    }
+
+    const todayDisabled = (minIso && todayIso < minIso) || (maxIso && todayIso > maxIso);
+
+    overlay.innerHTML = `
+      <div class="vt-picker-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+        <div class="vt-picker-header">
+          <div class="vt-picker-title">
+            <span>${escapeHtml(title)}</span>
+          </div>
+          <div style="font-size:22px;font-weight:800;letter-spacing:0.3px;">${escapeHtml(selDisplay)}</div>
+        </div>
+        <div class="vt-cal-controls">
+          <button type="button" class="vt-cal-nav-btn" id="vtCalPrevBtn" aria-label="पिछला महीना">‹</button>
+          <div style="display:flex;gap:6px;flex:1;justify-content:center;">
+            <select class="vt-cal-select" id="vtCalMonthSel" aria-label="महीना">${monthOpts}</select>
+            <select class="vt-cal-select" id="vtCalYearSel" aria-label="वर्ष">${yearOpts}</select>
+          </div>
+          <button type="button" class="vt-cal-nav-btn" id="vtCalNextBtn" aria-label="अगला महीना">›</button>
+        </div>
+        <div class="vt-cal-grid">${cells}</div>
+        <div class="vt-picker-footer">
+          <div style="display:flex;gap:6px;">
+            ${!todayDisabled ? `<button type="button" class="btn btn-soft btn-sm" id="vtCalTodayBtn">आज</button>` : ""}
+            ${allowClear ? `<button type="button" class="btn btn-soft btn-sm" id="vtCalClearBtn">साफ़</button>` : ""}
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="vtCalCancelBtn">बंद करें</button>
+        </div>
+      </div>
+    `;
+
+    overlay.querySelector("#vtCalPrevBtn")?.addEventListener("click", () => {
+      viewMonth--;
+      if (viewMonth < 0) { viewMonth = 11; viewYear = Math.max(minYear, viewYear - 1); }
+      renderCal();
+    });
+    overlay.querySelector("#vtCalNextBtn")?.addEventListener("click", () => {
+      viewMonth++;
+      if (viewMonth > 11) { viewMonth = 0; viewYear = Math.min(maxYear, viewYear + 1); }
+      renderCal();
+    });
+    overlay.querySelector("#vtCalMonthSel")?.addEventListener("change", (e) => {
+      viewMonth = Number(e.target.value);
+      renderCal();
+    });
+    overlay.querySelector("#vtCalYearSel")?.addEventListener("change", (e) => {
+      viewYear = Number(e.target.value);
+      renderCal();
+    });
+    overlay.querySelector("#vtCalTodayBtn")?.addEventListener("click", () => {
+      const out = vtFormatDateFromParts(today.getFullYear(), today.getMonth(), today.getDate(), formatMode);
+      overlay.remove();
+      if (typeof onSelect === "function") onSelect(out);
+    });
+    overlay.querySelector("#vtCalClearBtn")?.addEventListener("click", () => {
+      overlay.remove();
+      if (typeof onSelect === "function") onSelect("");
+    });
+    overlay.querySelector("#vtCalCancelBtn")?.addEventListener("click", () => overlay.remove());
+    overlay.querySelectorAll(".vt-cal-day[data-iso]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const iso = btn.getAttribute("data-iso");
+        const p = vtParseFlexibleDate(iso);
+        const out = p ? vtFormatDateFromParts(p.year, p.month, p.day, formatMode) : "";
+        overlay.remove();
+        if (typeof onSelect === "function") onSelect(out);
+      });
+    });
+  };
+
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
+
+  document.body.appendChild(overlay);
+  renderCal();
+}
+
+function vtApplyInputValueAndFire(input, newValue) {
+  if (!input) return;
+  const prev = input.value;
+  input.value = newValue;
+  if (prev !== newValue) {
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
+
+function vtDetectPickerKind(el) {
+  if (!el || el.tagName !== "INPUT" || el.disabled) return null;
+  if (el.classList.contains("col-filter-input")) return null;
+  const id = String(el.id || "");
+  if (el.hasAttribute("data-vt-clock") || el.type === "time" || VT_PICKER_TIME_IDS.has(id)) {
+    const mode = el.getAttribute("data-vt-clock") || (el.type === "time" ? "24h" : "12h");
+    return { kind: "TIME", formatMode: mode };
+  }
+  if (el.hasAttribute("data-vt-datetime") || VT_PICKER_DATETIME_IDS.has(id)) {
+    return { kind: "DATETIME", formatMode: "dmy24" };
+  }
+  if (el.hasAttribute("data-vt-calendar") || el.type === "date" || VT_PICKER_DMY_IDS.has(id)) {
+    const mode = el.getAttribute("data-vt-calendar") || (el.type === "date" ? "iso" : "dmy");
+    return { kind: "DATE", formatMode: mode };
+  }
+  return null;
+}
+
+function vtPreparePickerElement(el) {
+  const info = vtDetectPickerKind(el);
+  if (!info) return;
+  if (el.getAttribute("data-vt-picker-bound") === "1") return;
+  el.setAttribute("data-vt-picker-bound", "1");
+  el.setAttribute("inputmode", "none");
+  el.setAttribute("autocomplete", "off");
+  if (el.type === "text") {
+    el.readOnly = true;
+  }
+}
+
+function vtOpenPickerForInput(el) {
+  const info = vtDetectPickerKind(el);
+  if (!info || el.disabled) return;
+  const lbl = el.id
+    ? (document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || "").trim()
+    : "";
+
+  if (info.kind === "TIME") {
+    openAnalogClockPicker({
+      initialValue: el.value,
+      formatMode: info.formatMode,
+      title: lbl ? `🕒 ${lbl}` : "🕒 समय चुनें (Analog Clock)",
+      allowClear: !el.required,
+      onSelect: (val) => vtApplyInputValueAndFire(el, val)
+    });
+    return;
+  }
+
+  if (info.kind === "DATE") {
+    const minIso = el.getAttribute("min") || "";
+    const maxIso = el.getAttribute("max") || "";
+    openCalendarDatePicker({
+      initialValue: el.value,
+      formatMode: info.formatMode,
+      minIso,
+      maxIso,
+      title: lbl ? `📅 ${lbl}` : "📅 दिनांक चुनें (Calendar)",
+      allowClear: !el.required,
+      onSelect: (val) => vtApplyInputValueAndFire(el, val)
+    });
+    return;
+  }
+
+  if (info.kind === "DATETIME") {
+    const parts = String(el.value || "").trim().split(/\s+/);
+    const curDate = parts[0] || "";
+    const curTime = parts.slice(1).join(" ") || "";
+    openCalendarDatePicker({
+      initialValue: curDate,
+      formatMode: "dmy",
+      title: lbl ? `📅 ${lbl} — दिनांक चुनें` : "📅 दिनांक चुनें",
+      allowClear: !el.required,
+      onSelect: (pickedDate) => {
+        if (!pickedDate) {
+          vtApplyInputValueAndFire(el, "");
+          return;
+        }
+        openAnalogClockPicker({
+          initialValue: curTime,
+          formatMode: "24h",
+          title: `🕒 ${pickedDate} — समय चुनें`,
+          allowClear: false,
+          onSelect: (pickedTime) => {
+            vtApplyInputValueAndFire(el, `${pickedDate} ${pickedTime}`);
+          }
+        });
+      }
+    });
+  }
+}
+
+let _vtGlobalPickersInstalled = false;
+
+export function initGlobalWebDateTimePickers() {
+  if (typeof document === "undefined") return;
+  vtEnsurePickerStyles();
+
+  const scanInputs = (root = document) => {
+    try {
+      root.querySelectorAll?.("input").forEach((inp) => vtPreparePickerElement(inp));
+    } catch (_) {}
+  };
+  scanInputs(document);
+
+  if (_vtGlobalPickersInstalled) return;
+  _vtGlobalPickersInstalled = true;
+
+  // Prevent native browser date/time popup and open custom Analog Clock / Calendar immediately
+  document.addEventListener("mousedown", (e) => {
+    const target = e.target?.closest?.("input");
+    if (!target) return;
+    const info = vtDetectPickerKind(target);
+    if (!info) return;
+    vtPreparePickerElement(target);
+    if (target.type === "date" || target.type === "time") {
+      e.preventDefault();
+    }
+  }, true);
+
+  document.addEventListener("click", (e) => {
+    const target = e.target?.closest?.("input");
+    if (!target) return;
+    const info = vtDetectPickerKind(target);
+    if (!info) return;
+    vtPreparePickerElement(target);
+    e.preventDefault();
+    try { target.blur(); } catch (_) {}
+    vtOpenPickerForInput(target);
+  }, true);
+
+  // Strictly block manual keyboard typing or pasting on all date/time inputs
+  document.addEventListener("keydown", (e) => {
+    const target = e.target?.closest?.("input");
+    if (!target) return;
+    const info = vtDetectPickerKind(target);
+    if (!info) return;
+    if (e.key === "Tab" || e.key === "Escape") return;
+    e.preventDefault();
+    if (e.key === "Enter" || e.key === " ") {
+      vtOpenPickerForInput(target);
+    }
+  }, true);
+
+  document.addEventListener("paste", (e) => {
+    const target = e.target?.closest?.("input");
+    if (!target) return;
+    if (vtDetectPickerKind(target)) e.preventDefault();
+  }, true);
+
+  // Auto-enhance dynamically injected modals/tables (e.g. Bus Route Timing, Homework slot date)
+  try {
+    const obs = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        m.addedNodes?.forEach((node) => {
+          if (node && node.nodeType === 1) {
+            if (node.tagName === "INPUT") vtPreparePickerElement(node);
+            else scanInputs(node);
+          }
+        });
+      }
+    });
+    if (document.body) {
+      obs.observe(document.body, { childList: true, subtree: true });
+    }
+  } catch (_) {}
+}
+
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => initGlobalWebDateTimePickers());
+  } else {
+    initGlobalWebDateTimePickers();
   }
 }
 
