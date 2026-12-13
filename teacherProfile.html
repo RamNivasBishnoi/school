@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>अध्यापक प्रोफ़ाइल — VidyaTrack Web Portal</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <style>
+    .profile-hero {
+      background: linear-gradient(135deg, #0f172a 0%, #123666 55%, #166534 100%);
+      color: #ffffff;
+      border-radius: 18px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24);
+    }
+    .profile-hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .profile-hero-id {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .avatar-wrap {
+      position: relative;
+      width: 80px;
+      height: 80px;
+      flex-shrink: 0;
+    }
+    .profile-avatar {
+      width: 80px;
+      height: 80px;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 3px solid rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font-size: 28px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .profile-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .online-dot {
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #22c55e;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(22, 163, 74, 0.55);
+    }
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+    .hero-pill.active { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+    .hero-pill.inactive { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+    .tab-bar {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 2px 10px;
+      margin-bottom: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tab-pill {
+      flex: 0 0 auto;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      padding: 9px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .tab-pill:hover { border-color: #1d4ed8; background: #eff6ff; color: #1e3a8a; }
+    .tab-pill.active {
+      background: #123666;
+      color: #ffffff;
+      border-color: #123666;
+      box-shadow: 0 4px 12px rgba(18, 54, 102, 0.22);
+    }
+    .section-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 15px;
+      margin-bottom: 14px;
+    }
+    .section-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: #123666;
+      margin: 0 0 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .kv-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 11px;
+      padding: 9px 12px;
+    }
+    .kv-lbl { font-size: 11.5px; font-weight: 700; color: #475569; }
+    .kv-val { font-size: 14px; font-weight: 800; color: #0f172a; margin-top: 3px; word-break: break-word; }
+    .chip-wrap { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .chip-tag {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .chip-tag.sub { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+    .board-card {
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      background: #f8fafc;
+      margin-bottom: 10px;
+    }
+    .board-card.verified {
+      border-color: #86efac;
+      background: #f0fdf4;
+    }
+    .att-badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+    .att-p { background: #dcfce7; color: #166534; }
+    .att-a { background: #fee2e2; color: #991b1b; }
+    .att-l { background: #fef3c7; color: #92400e; }
+    .att-h { background: #e0f2fe; color: #075985; }
+    .att-o { background: #f1f5f9; color: #475569; }
+    @media (max-width: 640px) {
+      .profile-hero { padding: 14px; }
+      .avatar-wrap, .profile-avatar { width: 64px; height: 64px; font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card">
+      <div id="profileLoadingState" class="empty-state">अध्यापक प्रोफ़ाइल लोड हो रही है...</div>
+      <div id="profileContentRoot" style="display:none;">
+        <div id="heroMount"></div>
+        <div class="tab-bar" id="tabBarMount" role="tablist" aria-label="अध्यापक प्रोफ़ाइल अनुभाग">
+          <button type="button" class="tab-pill active" data-tab="profile">👤 प्रोफ़ाइल व योग्यता</button>
+          <button type="button" class="tab-pill" data-tab="attendance">✅ उपस्थिति</button>
+          <button type="button" class="tab-pill" data-tab="salary">💵 सैलरी व स्लिप</button>
+          <button type="button" class="tab-pill" data-tab="timetable">⏰ कालांश (Timetable)</button>
+        </div>
+        <div id="tabPanelMount"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      fetchSchoolEntity,
+      fetchTeacherPhotosMap,
+      fetchTeacherPresenceMap,
+      resolveEntityPhotoSrc,
+      isWebTeacherOnline,
+      formatWebTeacherLastSeen,
+      openSalarySlipPdfWeb,
+      shareSalarySlipSummaryWeb,
+      openBrandedPrintDocument,
+      formatPaymentModeHi,
+      resolvePeriodTimingsFromSchoolTiming,
+      escapeHtml
+    } from "./assets/vidyatrack-core.js";
+
+    const session = await requireWebAuth(["STANDARD_USER"]);
+    if (session) {
+      const params = new URLSearchParams(window.location.search);
+      const teacherId = Number(params.get("id") || 0);
+      const initialTab = params.get("tab") || "profile";
+
+      const loadingEl = document.getElementById("profileLoadingState");
+      const rootEl = document.getElementById("profileContentRoot");
+      const heroMount = document.getElementById("heroMount");
+      const tabBarMount = document.getElementById("tabBarMount");
+      const tabPanelMount = document.getElementById("tabPanelMount");
+
+      const DAYS_ORDER = [
+        { key: "MONDAY", hi: "सोमवार" },
+        { key: "TUESDAY", hi: "मंगलवार" },
+        { key: "WEDNESDAY", hi: "बुधवार" },
+        { key: "THURSDAY", hi: "गुरुवार" },
+        { key: "FRIDAY", hi: "शुक्रवार" },
+        { key: "SATURDAY", hi: "शनिवार" }
+      ];
+
+      const state = {
+        teacher: null,
+        classes: [],
+        subjects: [],
+        attendance: [],
+        salaries: [],
+        periods: [],
+        timingSlots: new Map(),
+        photosMap: new Map(),
+        presenceMap: new Map(),
+        activeTab: ["profile", "attendance", "salary", "timetable"].includes(initialTab) ? initialTab : "profile",
+        attMonthFilter: "ALL",
+        dayFilter: "ALL",
+        salarySummary: null
+      };
+
+      const kv = (lbl, val) => `
+        <div class="kv-box">
+          <div class="kv-lbl">${escapeHtml(lbl)}</div>
+          <div class="kv-val">${escapeHtml(val === null || val === undefined || String(val).trim() === "" ? "-" : String(val))}</div>
+        </div>
+      `;
+
+      const parseDateMs = (raw) => {
+        const s = String(raw || "").trim();
+        if (!s) return 0;
+        let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+        if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+        m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+        if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])).getTime();
+        const t = Date.parse(s);
+        return Number.isFinite(t) ? t : 0;
+      };
+
+      const getMonthKey = (raw) => {
+        const ms = parseDateMs(raw);
+        if (!ms) return "";
+        const d = new Date(ms);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      };
+
+      const formatMonthLabel = (ym) => {
+        const [y, m] = String(ym || "").split("-");
+        const hiMonths = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"];
+        const idx = Number(m) - 1;
+        return (idx >= 0 && idx < 12) ? `${hiMonths[idx]} ${y}` : ym;
+      };
+
+      const attBadge = (statusRaw) => {
+        const s = String(statusRaw || "").trim().toUpperCase();
+        if (s === "PRESENT" || s === "P") return `<span class="att-badge att-p">उपस्थित (P)</span>`;
+        if (s === "ABSENT" || s === "A") return `<span class="att-badge att-a">अनुपस्थित (A)</span>`;
+        if (s === "LEAVE" || s === "L" || s === "CL") return `<span class="att-badge att-l">अवकाश (CL)</span>`;
+        if (s === "HOLIDAY" || s === "H") return `<span class="att-badge att-h">छुट्टी (H)</span>`;
+        return `<span class="att-badge att-o">${escapeHtml(s || "-")}</span>`;
+      };
+
+      const parseQualSummary = (raw, is12 = false) => {
+        const s = String(raw || "").trim();
+        if (!s) return null;
+        const parts = s.split("|").map((p) => p.trim());
+        const verified = parts.some((p) => p.toUpperCase() === "VERIFIED");
+        const rankTok = parts.find((p) => p.startsWith("RANKS:")) || "";
+        let rankText = "";
+        if (rankTok) {
+          const rp = rankTok.slice(6).split("~");
+          const tags = [];
+          if (rp[1] && !rp[1].startsWith("0/")) tags.push(`राज्य #${rp[1]}`);
+          if (rp[2] && !rp[2].startsWith("0/")) tags.push(`जिला (${rp[0] || "-"}) #${rp[2]}`);
+          if (rp[4] && !rp[4].startsWith("0/")) tags.push(`स्कूल #${rp[4]}`);
+          rankText = tags.join(" • ");
+        }
+        if (is12) {
+          return {
+            board: parts[0] || "RBSE",
+            stream: parts[1] || "-",
+            year: parts[3] || "-",
+            rollNo: parts[4] || "-",
+            marks: (parts[6] || parts[5]) ? `${parts[6] || "-"}/${parts[5] || "-"}` : "-",
+            pct: parts[7] ? `${parts[7]}%` : "-",
+            verified,
+            rankText
+          };
+        }
+        return {
+          board: parts[0] || "RBSE",
+          year: parts[1] || "-",
+          rollNo: parts[2] || "-",
+          marks: (parts[4] || parts[3]) ? `${parts[4] || "-"}/${parts[3] || "-"}` : "-",
+          pct: parts[5] ? `${parts[5]}%` : "-",
+          verified,
+          rankText
+        };
+      };
+
+      // Exact Android TeacherSalaryCalculator parity
+      const computeSalarySummary = () => {
+        const t = state.teacher;
+        const baseSalary = Number(t.baseSalary || 0);
+        const dailyRate = baseSalary / 30;
+        const nowMs = Date.now();
+        let presentDays = 0;
+        state.attendance.forEach((a) => {
+          const dMs = parseDateMs(a.date);
+          if (dMs > nowMs) return;
+          const m1 = String(a.meeting1Status || a.status || "").toUpperCase();
+          const m2 = String(a.meeting2Status || m1).toUpperCase();
+          if (m1 === "PRESENT" || m1 === "P") presentDays += 0.5;
+          if (m2 === "PRESENT" || m2 === "P") presentDays += 0.5;
+        });
+        const totalAccruedSalary = Math.round(presentDays * dailyRate);
+        const totalBonus = state.salaries.reduce((s, p) => s + Number(p.bonus || 0) + Number(p.extraAllowance || 0) + Number(p.increment || 0), 0);
+        const totalDeductions = state.salaries.reduce((s, p) => s + Number(p.deduction || 0) + Number(p.leaveDeduction || 0) + Number(p.loanDeduction || 0), 0);
+        const totalPaid = state.salaries.reduce((s, p) => s + Number(p.netPaid ?? p.amountPaid ?? p.amount ?? 0), 0);
+        const previousDues = Number(t.previousDues || 0);
+        const balanceSalary = Math.max(0, totalAccruedSalary + previousDues + totalBonus - totalDeductions - totalPaid);
+        return {
+          baseSalary,
+          dailyRate,
+          presentDays,
+          totalAccruedSalary,
+          totalBonus,
+          totalDeductions,
+          totalPaid,
+          previousDues,
+          balanceSalary
+        };
+      };
+
+      const renderHero = () => {
+        const t = state.teacher;
+        const classMap = new Map(state.classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+        const ctName = Number(t.classTeacherOfClassId) > 0 ? (classMap.get(Number(t.classTeacherOfClassId)) || `Class ${t.classTeacherOfClassId}`) : "";
+        const active = t.isActive !== false && String(t.status || "ACTIVE").toUpperCase() === "ACTIVE";
+        const nowMs = Date.now();
+        const pInfo = state.presenceMap.get(Number(t.id)) || null;
+        const online = isWebTeacherOnline(pInfo, nowMs);
+        const lastSeenText = (!online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
+          ? formatWebTeacherLastSeen(pInfo.lastSeenMs, nowMs)
+          : "";
+        const photo = resolveEntityPhotoSrc(t, state.photosMap);
+        const initials = String(t.fullName || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
+        const avatarHtml = photo
+          ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(t.fullName || "")}" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
+          : escapeHtml(initials);
+
+        heroMount.innerHTML = `
+          <div class="profile-hero">
+            <div class="profile-hero-top">
+              <div class="profile-hero-id">
+                <div class="avatar-wrap">
+                  <div class="profile-avatar">${avatarHtml}</div>
+                  ${online ? `<span class="online-dot" title="ऑनलाइन"></span>` : ""}
+                </div>
+                <div style="min-width:0;">
+                  <div style="font-size:21px;font-weight:800;line-height:1.25;">${escapeHtml(t.fullName || "-")}</div>
+                  <div style="font-size:13px;opacity:0.92;margin-top:3px;">
+                    कोड: <strong>${escapeHtml(t.employeeCode || `#${t.id}`)}</strong> • मोबाइल: ${escapeHtml(t.mobileNumber || "-")}
+                    ${online ? ` • <span style="color:#86efac;font-weight:800;">● ऑनलाइन</span>` : (lastSeenText ? ` • अंतिम सक्रिय: ${escapeHtml(lastSeenText)}` : "")}
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">
+                    <span class="hero-pill">💰 मूल वेतन: ₹${Number(t.baseSalary || 0).toLocaleString("en-IN")}/माह</span>
+                    ${ctName ? `<span class="hero-pill">🏫 कक्षाध्यापक: ${escapeHtml(ctName)}</span>` : ""}
+                    <span class="hero-pill">⏰ साप्ताहिक कालांश: ${state.periods.length}</span>
+                    <span class="hero-pill ${active ? "active" : "inactive"}">${active ? "● सक्रिय" : "● कार्यमुक्त / निष्क्रिय"}</span>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" href="./teachers.html">← सूची</a>
+                <a class="btn btn-sm" style="background:#ffffff;color:#123666;font-weight:800;" href="./teacherEdit.html?id=${encodeURIComponent(t.id)}">✏️ एडिट प्रोफ़ाइल</a>
+                <a class="btn btn-sm" style="background:#f59e0b;color:#111827;font-weight:800;" href="./money.html">💵 सैलरी भुगतान</a>
+                <button type="button" id="printTeacherProfileBtn" class="btn btn-sm" style="background:#0f766e;color:#ffffff;border:1px solid rgba(255,255,255,0.3);font-weight:800;">🖨️ प्रिंट</button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("printTeacherProfileBtn")?.addEventListener("click", printTeacherProfile);
+      };
+
+      const renderProfileTab = () => {
+        const t = state.teacher;
+        const classMap = new Map(state.classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+        const subMap = new Map(state.subjects.map((sb) => [Number(sb.id), `${sb.subjectName || sb.name || `Subject ${sb.id}`}${sb.classId ? ` (${classMap.get(Number(sb.classId)) || ""})` : ""}`]));
+
+        const classIds = String(t.teachingClassIds || "").split(/[,;]+/).map((x) => Number(x.trim())).filter((n) => n > 0);
+        const classTags = classIds.length > 0
+          ? classIds.map((id) => classMap.get(id) || `Class #${id}`)
+          : String(t.teachingClasses || "").split(/[,;|\n]+/).map((s) => s.trim()).filter(Boolean);
+
+        const subIds = String(t.teachingSubjectIds || "").split(/[,;]+/).map((x) => Number(x.trim())).filter((n) => n > 0);
+        const subTags = subIds.length > 0
+          ? subIds.map((id) => subMap.get(id) || `Subject #${id}`)
+          : String(t.teachingSubjects || "").split(/[,;|\n]+/).map((s) => s.trim()).filter(Boolean);
+
+        const q10 = parseQualSummary(t.qual10th, false);
+        const q12 = parseQualSummary(t.qual12th, true);
+        const otherParts = String(t.qualOther || "").split("|||").map((x) => x.replace(/\|/g, " • ").trim()).filter(Boolean);
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <h3 class="section-title"><span>👤 व्यक्तिगत एवं संपर्क विवरण</span></h3>
+            <div class="info-grid">
+              ${kv("पूरा नाम", t.fullName)}
+              ${kv("कर्मचारी कोड", t.employeeCode || `#${t.id}`)}
+              ${kv("पिता / पति का नाम", t.fatherName || t.fatherOrSpouseName)}
+              ${kv("जन्म दिनांक", t.dob)}
+              ${kv("लिंग", t.gender)}
+              ${kv("श्रेणी (Category)", t.category)}
+              ${kv("मोबाइल नंबर", t.mobileNumber)}
+              ${kv("वैकल्पिक मोबाइल", t.alternateMobile)}
+              ${kv("ईमेल", t.email)}
+              ${kv("आधार नंबर", t.aadhaarNumber || t.aadharNumber)}
+              ${kv("पैन नंबर (PAN)", t.panNumber)}
+              ${kv("नियुक्ति दिनांक", t.joiningDate)}
+              ${t.relievingDate ? kv("कार्यमुक्ति दिनांक", t.relievingDate) : ""}
+              ${kv("पता", t.address)}
+            </div>
+          </div>
+
+          <div class="section-card">
+            <h3 class="section-title">
+              <span>📚 शिक्षण कक्षाएं एवं विषय</span>
+              <a class="btn btn-soft btn-sm" href="./teacherEdit.html?id=${encodeURIComponent(t.id)}">✏️ कक्षा/विषय बदलें</a>
+            </h3>
+            <div style="margin-bottom:10px;">
+              <div class="kv-lbl">आवंटित शिक्षण कक्षाएं (${classTags.length})</div>
+              <div class="chip-wrap">
+                ${classTags.length > 0 ? classTags.map((c) => `<span class="chip-tag">${escapeHtml(c)}</span>`).join("") : `<span style="font-size:13px;color:#64748b;">कोई शिक्षण कक्षा सेट नहीं है</span>`}
+              </div>
+            </div>
+            <div>
+              <div class="kv-lbl">आवंटित शिक्षण विषय (${subTags.length})</div>
+              <div class="chip-wrap">
+                ${subTags.length > 0 ? subTags.map((s) => `<span class="chip-tag sub">${escapeHtml(s)}</span>`).join("") : `<span style="font-size:13px;color:#64748b;">कोई शिक्षण विषय सेट नहीं है</span>`}
+              </div>
+            </div>
+          </div>
+
+          <div class="section-card">
+            <h3 class="section-title"><span>🎓 शैक्षणिक योग्यता एवं बोर्ड वेरिफिकेशन</span></h3>
+            ${q10 ? `
+              <div class="board-card ${q10.verified ? "verified" : ""}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong>10वीं बोर्ड (${escapeHtml(q10.board)} • ${escapeHtml(q10.year)})</strong>
+                  <span class="badge ${q10.verified ? "badge-success" : "badge-primary"}">${q10.verified ? "✓ बोर्ड वेरिफाइड" : "असत्यापित"}</span>
+                </div>
+                <div style="font-size:13px;color:#334155;margin-top:5px;">रोल नं.: <strong>${escapeHtml(q10.rollNo)}</strong> • अंक: <strong>${escapeHtml(q10.marks)}</strong> (${escapeHtml(q10.pct)})</div>
+                ${q10.rankText ? `<div style="font-size:12px;color:#166534;font-weight:700;margin-top:3px;">🏆 ${escapeHtml(q10.rankText)}</div>` : ""}
+              </div>
+            ` : ""}
+            ${q12 ? `
+              <div class="board-card ${q12.verified ? "verified" : ""}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong>12वीं बोर्ड (${escapeHtml(q12.board)} • ${escapeHtml(q12.stream)} • ${escapeHtml(q12.year)})</strong>
+                  <span class="badge ${q12.verified ? "badge-success" : "badge-primary"}">${q12.verified ? "✓ बोर्ड वेरिफाइड" : "असत्यापित"}</span>
+                </div>
+                <div style="font-size:13px;color:#334155;margin-top:5px;">रोल नं.: <strong>${escapeHtml(q12.rollNo)}</strong> • अंक: <strong>${escapeHtml(q12.marks)}</strong> (${escapeHtml(q12.pct)})</div>
+                ${q12.rankText ? `<div style="font-size:12px;color:#166534;font-weight:700;margin-top:3px;">🏆 ${escapeHtml(q12.rankText)}</div>` : ""}
+              </div>
+            ` : ""}
+            <div class="info-grid">
+              ${kv("स्नातक (Graduation)", t.qualGraduation)}
+              ${kv("स्नातकोत्तर (Post Graduation)", t.qualPostGraduation)}
+              ${kv("प्रशिक्षण (B.Ed / BSTC / D.El.Ed)", t.qualProfessional || t.qualBedBstc)}
+              ${kv("अन्य योग्यताएं", otherParts.join(" | ") || t.qualOther)}
+            </div>
+          </div>
+
+          <div class="section-card">
+            <h3 class="section-title"><span>🏦 बैंक एवं वेतन खाता विवरण</span></h3>
+            <div class="info-grid">
+              ${kv("मासिक मूल वेतन", `₹${Number(t.baseSalary || 0).toLocaleString("en-IN")}`)}
+              ${kv("दैनिक दर (÷30)", `₹${Math.round(Number(t.baseSalary || 0) / 30).toLocaleString("en-IN")}/दिन`)}
+              ${kv("पिछला बकाया वेतन", `₹${Number(t.previousDues || 0).toLocaleString("en-IN")}`)}
+              ${kv("बैंक का नाम", t.bankName)}
+              ${kv("खाता संख्या", t.bankAccountNo || t.accountNumber)}
+              ${kv("IFSC कोड", t.ifscCode)}
+            </div>
+          </div>
+        `;
+      };
+
+      const renderAttendanceTab = () => {
+        const allAtt = [...state.attendance].sort((a, b) => parseDateMs(b.date) - parseDateMs(a.date));
+        const months = [...new Set(allAtt.map((a) => getMonthKey(a.date)).filter(Boolean))].sort().reverse();
+        const filtered = state.attMonthFilter === "ALL"
+          ? allAtt
+          : allAtt.filter((a) => getMonthKey(a.date) === state.attMonthFilter);
+
+        let fullP = 0, halfP = 0, clCnt = 0, absCnt = 0, workDays = 0;
+        filtered.forEach((a) => {
+          const m1 = String(a.meeting1Status || a.status || "").toUpperCase();
+          const m2 = String(a.meeting2Status || m1).toUpperCase();
+          const p1 = (m1 === "PRESENT" || m1 === "P") ? 0.5 : 0;
+          const p2 = (m2 === "PRESENT" || m2 === "P") ? 0.5 : 0;
+          const sum = p1 + p2;
+          workDays += sum;
+          if (sum === 1) fullP++;
+          else if (sum === 0.5) halfP++;
+          else if (["LEAVE", "CL", "L"].includes(m1) || ["LEAVE", "CL", "L"].includes(m2)) clCnt++;
+          else if (["ABSENT", "A"].includes(m1) || ["ABSENT", "A"].includes(m2)) absCnt++;
+        });
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <div class="section-title">
+              <span>✅ अध्यापक उपस्थिति रिकॉर्ड (Meeting 1 व 2)</span>
+              <select id="tAttMonthSelect" class="form-control" style="width:auto;min-width:170px;">
+                <option value="ALL" ${state.attMonthFilter === "ALL" ? "selected" : ""}>सभी माह (${allAtt.length} दिन)</option>
+                ${months.map((ym) => `<option value="${escapeHtml(ym)}" ${state.attMonthFilter === ym ? "selected" : ""}>${escapeHtml(formatMonthLabel(ym))}</option>`).join("")}
+              </select>
+            </div>
+            <div class="kpi-grid" style="margin-bottom:14px;">
+              <div class="kpi-card"><div class="kpi-label">कुल कार्य दिवस</div><div class="kpi-value" style="color:#1d4ed8;">${workDays}</div></div>
+              <div class="kpi-card"><div class="kpi-label">पूर्ण उपस्थित</div><div class="kpi-value" style="color:#15803d;">${fullP}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अर्द्ध-दिवस</div><div class="kpi-value" style="color:#b45309;">${halfP}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अवकाश (CL)</div><div class="kpi-value" style="color:#92400e;">${clCnt}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अनुपस्थित</div><div class="kpi-value" style="color:#b91c1c;">${absCnt}</div></div>
+            </div>
+            ${filtered.length === 0
+              ? `<div class="empty-state">चयनित अवधि में कोई उपस्थिति दर्ज नहीं है।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead><tr><th>दिनांक</th><th>मीटिंग 1</th><th>मीटिंग 2</th><th>कार्य दिवस</th><th>टिप्पणी</th></tr></thead>
+                    <tbody>
+                      ${filtered.map((a) => {
+                        const m1 = a.meeting1Status || a.status || "-";
+                        const m2 = a.meeting2Status || m1;
+                        const dVal = ((String(m1).toUpperCase() === "PRESENT" || String(m1).toUpperCase() === "P") ? 0.5 : 0)
+                          + ((String(m2).toUpperCase() === "PRESENT" || String(m2).toUpperCase() === "P") ? 0.5 : 0);
+                        return `
+                          <tr>
+                            <td><strong>${escapeHtml(a.date || "-")}</strong></td>
+                            <td>${attBadge(m1)}</td>
+                            <td>${attBadge(m2)}</td>
+                            <td><strong>${dVal}</strong></td>
+                            <td>${escapeHtml(a.remarks || "-")}</td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+        `;
+
+        document.getElementById("tAttMonthSelect")?.addEventListener("change", (e) => {
+          state.attMonthFilter = e.target.value;
+          renderAttendanceTab();
+        });
+      };
+
+      const renderSalaryTab = () => {
+        const sl = state.salarySummary;
+        const sortedSlips = [...state.salaries].sort((a, b) => {
+          const da = parseDateMs(b.paymentDate) || Number(b.updatedAt || 0);
+          const db = parseDateMs(a.paymentDate) || Number(a.updatedAt || 0);
+          if (da !== db) return da - db;
+          return Number(b.id || 0) - Number(a.id || 0);
+        });
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <div class="section-title">
+              <span>💵 वर्तमान सत्र वेतन खाता (Salary Ledger)</span>
+              <a class="btn btn-primary btn-sm" href="./money.html">➕ नई सैलरी स्लिप जारी करें</a>
+            </div>
+            <div class="kpi-grid" style="margin-bottom:14px;">
+              <div class="kpi-card"><div class="kpi-label">मासिक मूल वेतन</div><div class="kpi-value">₹${Math.round(sl.baseSalary).toLocaleString("en-IN")}</div></div>
+              <div class="kpi-card"><div class="kpi-label">अर्जित वेतन (${sl.presentDays} दिन)</div><div class="kpi-value" style="color:#1d4ed8;">₹${Math.round(sl.totalAccruedSalary).toLocaleString("en-IN")}</div></div>
+              <div class="kpi-card"><div class="kpi-label">कुल भुगतान (Paid)</div><div class="kpi-value" style="color:#15803d;">₹${Math.round(sl.totalPaid).toLocaleString("en-IN")}</div></div>
+              <div class="kpi-card"><div class="kpi-label">शेष बकाया वेतन</div><div class="kpi-value" style="color:${sl.balanceSalary > 0 ? "#b91c1c" : "#15803d"};">₹${Math.round(sl.balanceSalary).toLocaleString("en-IN")}</div></div>
+            </div>
+
+            <div class="info-grid" style="margin-bottom:14px;">
+              ${kv("दैनिक दर (मूल वेतन ÷ 30)", `₹${Math.round(sl.dailyRate).toLocaleString("en-IN")}/दिन`)}
+              ${kv("पिछला बकाया (Previous Dues)", `₹${Math.round(sl.previousDues).toLocaleString("en-IN")}`)}
+              ${kv("कुल बोनस / भत्ता", `₹${Math.round(sl.totalBonus).toLocaleString("en-IN")}`)}
+              ${kv("कुल कटौती (Deductions)", `₹${Math.round(sl.totalDeductions).toLocaleString("en-IN")}`)}
+            </div>
+
+            <h4 style="margin:0 0 10px;color:#123666;">🧾 जारी सैलरी स्लिप्स (${sortedSlips.length})</h4>
+            ${sortedSlips.length === 0
+              ? `<div class="empty-state">इस सत्र में अभी तक कोई सैलरी स्लिप दर्ज नहीं है।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>स्लिप नं.</th>
+                        <th>माह</th>
+                        <th>भुगतान दिनांक</th>
+                        <th>बोनस / कटौती</th>
+                        <th>शुद्ध भुगतान</th>
+                        <th>माध्यम</th>
+                        <th>PDF / शेयर</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${sortedSlips.map((p) => {
+                        const net = Number(p.netPaid ?? p.amountPaid ?? p.amount ?? 0);
+                        const bonus = Number(p.bonus || 0) + Number(p.extraAllowance || 0) + Number(p.increment || 0);
+                        const ded = Number(p.deduction || 0) + Number(p.leaveDeduction || 0) + Number(p.loanDeduction || 0);
+                        return `
+                          <tr>
+                            <td><strong>#${escapeHtml(String(p.slipNo || p.id))}</strong></td>
+                            <td>${escapeHtml(p.monthYear || "-")}</td>
+                            <td>${escapeHtml(p.paymentDate || "-")}</td>
+                            <td>
+                              ${bonus > 0 ? `<span style="color:#15803d;font-weight:700;">+₹${bonus.toLocaleString("en-IN")}</span> ` : ""}
+                              ${ded > 0 ? `<span style="color:#b91c1c;font-weight:700;">-₹${ded.toLocaleString("en-IN")}</span>` : (bonus <= 0 ? "-" : "")}
+                            </td>
+                            <td><strong style="color:#15803d;">₹${Math.round(net).toLocaleString("en-IN")}</strong></td>
+                            <td>${escapeHtml(formatPaymentModeHi(p.paymentMode, p.upiProvider))}</td>
+                            <td>
+                              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                                <button type="button" class="btn btn-soft btn-sm slip-pdf-btn" data-id="${p.id}">🖨️ PDF</button>
+                                <button type="button" class="btn btn-soft btn-sm slip-share-btn" data-id="${p.id}">📤 शेयर</button>
+                              </div>
+                            </td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+        `;
+
+        tabPanelMount.querySelectorAll(".slip-pdf-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = Number(btn.getAttribute("data-id"));
+            const pay = sortedSlips.find((x) => Number(x.id) === id);
+            if (!pay) return;
+            openSalarySlipPdfWeb({ session, teacher: state.teacher, payment: pay, ledger: sl });
+          });
+        });
+
+        tabPanelMount.querySelectorAll(".slip-share-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = Number(btn.getAttribute("data-id"));
+            const pay = sortedSlips.find((x) => Number(x.id) === id);
+            if (!pay) return;
+            shareSalarySlipSummaryWeb({ session, teacher: state.teacher, payment: pay, ledger: sl });
+          });
+        });
+      };
+
+      const renderTimetableTab = () => {
+        const classMap = new Map(state.classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
+        const subMap = new Map(state.subjects.map((sb) => [Number(sb.id), sb.subjectName || sb.name || `Subject ${sb.id}`]));
+        const dayIndex = (d) => {
+          const idx = DAYS_ORDER.findIndex((x) => x.key === String(d || "").toUpperCase());
+          return idx >= 0 ? idx : 99;
+        };
+        const dayHi = (d) => DAYS_ORDER.find((x) => x.key === String(d || "").toUpperCase())?.hi || d;
+
+        const filtered = (state.dayFilter === "ALL"
+          ? state.periods
+          : state.periods.filter((p) => String(p.dayOfWeek || "").toUpperCase() === state.dayFilter)
+        ).sort((a, b) => {
+          const da = dayIndex(a.dayOfWeek) - dayIndex(b.dayOfWeek);
+          if (da !== 0) return da;
+          return Number(a.periodNumber || 0) - Number(b.periodNumber || 0);
+        });
+
+        tabPanelMount.innerHTML = `
+          <div class="section-card">
+            <div class="section-title">
+              <span>⏰ आवंटित कालांश (${filtered.length})</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <select id="tDaySelect" class="form-control" style="width:auto;min-width:150px;">
+                  <option value="ALL" ${state.dayFilter === "ALL" ? "selected" : ""}>सभी दिन (सोम - शनि)</option>
+                  ${DAYS_ORDER.map((d) => `<option value="${d.key}" ${state.dayFilter === d.key ? "selected" : ""}>${d.hi}</option>`).join("")}
+                </select>
+                <a class="btn btn-primary btn-sm" href="./periods.html?mode=teacher&teacherId=${encodeURIComponent(state.teacher.id)}">✏️ कालांश प्रबंधित करें</a>
+              </div>
+            </div>
+            ${filtered.length === 0
+              ? `<div class="empty-state">चयनित दिन के लिए कोई कालांश आवंटित नहीं है।</div>`
+              : `<div class="table-wrap">
+                  <table>
+                    <thead><tr><th>दिन</th><th>कालांश</th><th>समय</th><th>कक्षा</th><th>विषय</th><th>भूमिका / कक्ष</th></tr></thead>
+                    <tbody>
+                      ${filtered.map((p) => {
+                        const pNum = Number(p.periodNumber || 0);
+                        const slot = state.timingSlots.get(pNum);
+                        const timeStr = (p.startTime && p.endTime) ? `${p.startTime} - ${p.endTime}` : (slot ? `${slot.start} - ${slot.end}` : "-");
+                        const mainCls = classMap.get(Number(p.classId)) || `Class ${p.classId}`;
+                        const mergedCls = Number(p.mergedWithClassId) > 0 ? (classMap.get(Number(p.mergedWithClassId)) || `Class ${p.mergedWithClassId}`) : "";
+                        const isCo = Number(p.secondTeacherId) === Number(state.teacher.id) && Number(p.teacherId) !== Number(state.teacher.id);
+                        const roleLbl = isCo ? (p.secondTeacherRole || "सह-शिक्षक") : (p.primaryTeacherRole || "मुख्य शिक्षक");
+                        return `
+                          <tr>
+                            <td><strong>${escapeHtml(dayHi(p.dayOfWeek))}</strong></td>
+                            <td><span class="badge badge-primary">कालांश ${pNum}</span></td>
+                            <td>${escapeHtml(timeStr)}</td>
+                            <td><strong>${escapeHtml(mainCls)}</strong>${mergedCls ? ` <span class="badge badge-success">+ ${escapeHtml(mergedCls)}</span>` : ""}</td>
+                            <td>${escapeHtml(subMap.get(Number(p.subjectId)) || `विषय #${p.subjectId}`)}</td>
+                            <td>${escapeHtml(roleLbl)}${p.roomNumber ? ` • कक्ष: ${escapeHtml(p.roomNumber)}` : ""}</td>
+                          </tr>
+                        `;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>`
+            }
+          </div>
+        `;
+
+        document.getElementById("tDaySelect")?.addEventListener("change", (e) => {
+          state.dayFilter = e.target.value;
+          renderTimetableTab();
+        });
+      };
+
+      const renderActiveTab = () => {
+        tabBarMount.querySelectorAll(".tab-pill").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-tab") === state.activeTab);
+        });
+        if (state.activeTab === "profile") renderProfileTab();
+        else if (state.activeTab === "attendance") renderAttendanceTab();
+        else if (state.activeTab === "salary") renderSalaryTab();
+        else renderTimetableTab();
+      };
+
+      const printTeacherProfile = () => {
+        const t = state.teacher;
+        const sl = state.salarySummary;
+        const bodyHtml = `
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:14px;">
+            <tbody>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:24%;">अध्यापक का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;font-weight:800;">${escapeHtml(t.fullName || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:20%;">कर्मचारी कोड</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(t.employeeCode || `#${t.id}`)}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">मोबाइल नंबर</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(t.mobileNumber || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">नियुक्ति दिनांक</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(t.joiningDate || "-")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">शिक्षण विषय</td><td colspan="3" style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(t.teachingSubjects || "-")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पता</td><td colspan="3" style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(t.address || "-")}</td></tr>
+            </tbody>
+          </table>
+          <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead><tr style="background:#166534;color:#fff;"><th style="padding:7px;border:1px solid #166534;text-align:left;">वेतन सारांश (वर्तमान सत्र)</th><th style="padding:7px;border:1px solid #166534;text-align:right;">राशि (₹)</th></tr></thead>
+            <tbody>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;">मासिक मूल वेतन</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-weight:700;">₹ ${Math.round(sl.baseSalary).toLocaleString("en-IN")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;">अर्जित वेतन (${sl.presentDays} कार्य दिवस)</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;font-weight:700;">₹ ${Math.round(sl.totalAccruedSalary).toLocaleString("en-IN")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;">कुल भुगतान</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;color:#15803d;font-weight:700;">₹ ${Math.round(sl.totalPaid).toLocaleString("en-IN")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;">शेष बकाया वेतन</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;color:${sl.balanceSalary > 0 ? "#b91c1c" : "#15803d"};font-weight:800;">₹ ${Math.round(sl.balanceSalary).toLocaleString("en-IN")}</td></tr>
+            </tbody>
+          </table>
+        `;
+        openBrandedPrintDocument({
+          session,
+          title: `अध्यापक प्रोफ़ाइल — ${t.fullName || ""}`,
+          subtitle: `कोड: ${t.employeeCode || `#${t.id}`}`,
+          metaItems: [`सत्र: ${session.activeSessionName || ""}`],
+          bodyHtml,
+          landscape: false,
+          activityLabel: `अध्यापक प्रोफ़ाइल प्रिंट (${t.fullName || t.id})`
+        });
+      };
+
+      tabBarMount.querySelectorAll(".tab-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeTab = btn.getAttribute("data-tab") || "profile";
+          renderActiveTab();
+        });
+      });
+
+      const loadData = async (forceRefresh = false) => {
+        loadingEl.style.display = "block";
+        rootEl.style.display = "none";
+        try {
+          if (!teacherId) {
+            loadingEl.innerHTML = `अमान्य अध्यापक ID। <a href="./teachers.html">अध्यापक सूची पर लौटें</a>`;
+            return;
+          }
+          const [
+            teachers,
+            classes,
+            subjects,
+            attendance,
+            salaries,
+            periods,
+            timingNode,
+            photosMap,
+            presenceMap
+          ] = await Promise.all([
+            fetchSchoolEntity(session, "teachers", forceRefresh),
+            fetchSchoolEntity(session, "classes", forceRefresh),
+            fetchSchoolEntity(session, "subjects", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "attendance", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "salary_payments", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "time_table", forceRefresh).catch(() => []),
+            fetchSchoolEntity(session, "School_Timing", forceRefresh).catch(() => null),
+            fetchTeacherPhotosMap(session, forceRefresh).catch(() => new Map()),
+            fetchTeacherPresenceMap(session).catch(() => new Map())
+          ]);
+
+          const target = (teachers || []).find((x) => Number(x.id) === teacherId);
+          if (!target) {
+            loadingEl.innerHTML = `अध्यापक रिकॉर्ड नहीं मिला। <a href="./teachers.html">अध्यापक सूची पर लौटें</a>`;
+            return;
+          }
+
+          state.teacher = target;
+          state.classes = classes || [];
+          state.subjects = subjects || [];
+          state.attendance = (attendance || []).filter(
+            (a) => String(a.targetType || "").toUpperCase() === "TEACHER" && Number(a.targetId || a.teacherId) === teacherId
+          );
+          state.salaries = (salaries || []).filter((s) => Number(s.teacherId) === teacherId);
+          state.periods = (periods || []).filter((p) => Number(p.teacherId) === teacherId || Number(p.secondTeacherId) === teacherId);
+          state.photosMap = photosMap || new Map();
+          state.presenceMap = presenceMap || new Map();
+
+          const resolvedTiming = resolvePeriodTimingsFromSchoolTiming(timingNode);
+          state.timingSlots = new Map();
+          if (resolvedTiming && resolvedTiming.periodMap instanceof Map) {
+            resolvedTiming.periodMap.forEach((slot, pNo) => {
+              state.timingSlots.set(Number(pNo), { start: slot?.startTime || "", end: slot?.endTime || "" });
+            });
+          }
+
+          state.salarySummary = computeSalarySummary();
+
+          loadingEl.style.display = "none";
+          rootEl.style.display = "block";
+          renderHero();
+          renderActiveTab();
+        } catch (err) {
+          loadingEl.textContent = `लोडिंग त्रुटि: ${err?.message || err}`;
+        }
+      };
+
+      initAppShell(session, "teachers", "अध्यापक प्रोफ़ाइल", () => loadData(true));
+
+      await loadData(false);
+    }
+  </script>
+</body>
+</html>
