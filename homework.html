@@ -502,27 +502,28 @@
           return true;
         });
 
-        // Apply Sorting
+        // Apply Sorting (strictly case-insensitive A-Z / Z-A)
+        const cmpName = (x, y) => String(x || "").trim().localeCompare(String(y || "").trim(), undefined, { sensitivity: "base" });
         filtered.sort((a, b) => {
           if (sortMode === "NAME_DESC") {
-            return String(b.stu.fullName || "").localeCompare(String(a.stu.fullName || ""));
+            return cmpName(b.stu.fullName, a.stu.fullName);
           }
           if (sortMode === "ROLL_ASC") {
             const rA = Number(a.stu.rollNo || 999999);
             const rB = Number(b.stu.rollNo || 999999);
-            return rA !== rB ? rA - rB : String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+            return rA !== rB ? rA - rB : cmpName(a.stu.fullName, b.stu.fullName);
           }
           if (sortMode === "LATEST_CHECK") {
             if (b.latestTs !== a.latestTs) return b.latestTs - a.latestTs;
-            return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+            return cmpName(a.stu.fullName, b.stu.fullName);
           }
           if (sortMode === "OLDEST_CHECK") {
             const aVal = a.latestTs || Number.MAX_SAFE_INTEGER;
             const bVal = b.latestTs || Number.MAX_SAFE_INTEGER;
             if (aVal !== bVal) return aVal - bVal;
-            return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+            return cmpName(a.stu.fullName, b.stu.fullName);
           }
-          return String(a.stu.fullName || "").localeCompare(String(b.stu.fullName || ""));
+          return cmpName(a.stu.fullName, b.stu.fullName);
         });
 
         if (filtered.length === 0) {
