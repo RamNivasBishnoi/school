@@ -1811,10 +1811,27 @@ export function clearEntityCache(session, entityName = null) {
 export async function emitLiveSignal(session, entityKey, subPathRelative) {
   try {
     const now = Date.now();
+    const cleanSubPath = `/${String(subPathRelative || "").replace(/^\/+/, "")}`;
+    const eventObj = {
+      session: session.sessionKey,
+      entity: entityKey,
+      subPath: cleanSubPath,
+      op: "put",
+      ts: now,
+      sender: "vidyatrack_web"
+    };
     await rtdbPatch(
       session.dataUrl,
       `${session.nodeName}/system_config/live_meta`,
-      { entity: entityKey, op: "put", path: `/${subPathRelative}`, scope: session.sessionKey, sender: "vidyatrack_web", ts: now },
+      {
+        entity: entityKey,
+        op: "put",
+        path: cleanSubPath,
+        scope: session.sessionKey,
+        sender: "vidyatrack_web",
+        ts: now,
+        last_event: eventObj
+      },
       session.webApiKey
     );
     const versionPatch = { [entityKey]: now };
