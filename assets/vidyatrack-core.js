@@ -38,7 +38,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.7";
+export const WEB_PORTAL_VERSION = "2.8";
 
 // ================= TAMPER-RESISTANT WEB INTERNET TIME MANAGER (ANDROID PARITY) =================
 const WEB_TIME_ANCHOR_KEY = "vt_web_internet_time_anchor_v1";
@@ -328,12 +328,22 @@ export async function checkGoogleRedirectResult() {
 export async function fullLogout() {
   stopVidyaTrackBellEngine();
   const cur = getWebSession();
+  const activeEmail = String(auth.currentUser?.email || cur?.firebaseEmail || "").trim();
   if (cur) {
     try { await stopWebTeacherPresence(cur); } catch (_) {}
     try { await stopWebUserPresence(cur); } catch (_) {}
     try {
-      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से पूर्ण लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
+      await logWebActivity(
+        cur,
+        "WEB_LOGOUT",
+        `${cur.displayName || cur.username} ने वेब पोर्टल से पूर्ण लॉगआउट किया`,
+        `Role: ${getDisplayRoleLabel(cur.role)}${activeEmail ? ` • Email: ${activeEmail}` : ""}`,
+        { immediate: true }
+      );
     } catch (_) {}
+  }
+  if (activeEmail) {
+    try { await recordWebEmailAndDeviceLog(cur || activeEmail, "WEB_EMAIL_LOGOUT"); } catch (_) {}
   }
   localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
@@ -345,12 +355,20 @@ export async function fullLogout() {
 export async function logoutSchoolUserOnly() {
   stopVidyaTrackBellEngine();
   const cur = getWebSession();
+  const activeEmail = String(auth.currentUser?.email || cur?.firebaseEmail || "").trim();
   if (cur) {
     try { await stopWebTeacherPresence(cur); } catch (_) {}
     try { await stopWebUserPresence(cur); } catch (_) {}
     try {
-      await logWebActivity(cur, "WEB_LOGOUT", `${cur.displayName || cur.username} ने वेब पोर्टल से यूज़र लॉगआउट किया`, `Role: ${getDisplayRoleLabel(cur.role)}`);
+      await logWebActivity(
+        cur,
+        "WEB_LOGOUT",
+        `${cur.displayName || cur.username} ने वेब पोर्टल से यूज़र लॉगआउट किया`,
+        `Role: ${getDisplayRoleLabel(cur.role)}${activeEmail ? ` • Email: ${activeEmail}` : ""}`,
+        { immediate: true }
+      );
     } catch (_) {}
+    try { await recordWebEmailAndDeviceLog(cur, "WEB_LOGOUT"); } catch (_) {}
   }
   localStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SESSION_KEY);
@@ -1101,13 +1119,18 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
   };
 
   saveWebSession(sessionObj, Boolean(rememberSession));
-  pushWebUserPresence(sessionObj, true, false).catch(() => {});
-  logWebActivity(
-    sessionObj,
-    "WEB_LOGIN",
-    `${sessionObj.displayName || sessionObj.username} (${getDisplayRoleLabel(sessionObj.role)}) ने वेब पोर्टल पर लॉगिन किया`,
-    `School: ${sessionObj.schoolName} (${sessionObj.schoolCodeNumber || "-"}) • Session: ${sessionObj.activeSessionName}`
-  ).catch(() => {});
+  const loginEmailTag = sessionObj.firebaseEmail ? ` • Email: ${sessionObj.firebaseEmail}` : "";
+  await Promise.allSettled([
+    pushWebUserPresence(sessionObj, true, false),
+    recordWebEmailAndDeviceLog(sessionObj, "WEB_LOGIN"),
+    logWebActivity(
+      sessionObj,
+      "WEB_LOGIN",
+      `${sessionObj.displayName || sessionObj.username} (${getDisplayRoleLabel(sessionObj.role)}) ने वेब पोर्टल पर लॉगिन किया`,
+      `School: ${sessionObj.schoolName} (${sessionObj.schoolCodeNumber || "-"}) • Session: ${sessionObj.activeSessionName}${loginEmailTag}`,
+      { immediate: true }
+    )
+  ]);
   return { needsSchoolSelection: false, session: sessionObj };
 }
 
@@ -2575,6 +2598,20 @@ export async function saveStudentAttendanceItem(session, payloadObj) {
   await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
   clearEntityCache(session, "attendance");
   await emitLiveSignal(session, "attendance", `${session.sessionKey}/attendance/student_attendance/${attKey}`);
+  // Auto-notify linked Parent via unified notification hub (fire-and-forget)
+  import("./web-experience-hub.js").then(({ publishUnifiedAppNotification }) => {
+    const st1 = String(payloadObj.meeting1Status || payloadObj.status || "").toUpperCase();
+    const statusHi = st1 === "PRESENT" || st1 === "P" ? "उपस्थित (Present)" : (st1 === "LEAVE" || st1 === "L" ? "अवकाश (Leave)" : "अनुपस्थित (Absent)");
+    publishUnifiedAppNotification(session, {
+      triggerKey: "studentAttendanceToParent",
+      category: "ATTENDANCE",
+      title: `✅ विद्यार्थी उपस्थिति अपडेट (${sanitizedDate})`,
+      message: `दिनांक ${sanitizedDate} को विद्यार्थी उपस्थिति स्थिति: ${statusHi} दर्ज की गई।`,
+      targetRoles: ["PARENTS"],
+      targetStudentIds: targetId > 0 ? [targetId] : [],
+      targetClassIds: Number(payloadObj.classId || 0) > 0 ? [Number(payloadObj.classId)] : []
+    }).catch(() => {});
+  }).catch(() => {});
   return attKey;
 }
 
@@ -2590,6 +2627,22 @@ export async function saveTeacherAttendanceItem(session, payloadObj) {
   await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
   clearEntityCache(session, "attendance");
   await emitLiveSignal(session, "attendance", `${session.sessionKey}/attendance/teacher_attendance/${attKey}`);
+  // Auto-notify Teacher if saved/updated by Admin or Standard User
+  const byMgmt = isTeacherRecordLockedByManagement(payloadObj) || session.role === "STANDARD_USER" || isWebAdminRole(session.role, session.username) || Boolean(session.isAdminModeOn);
+  if (byMgmt && targetId > 0 && Number(session.teacherId || 0) !== targetId) {
+    import("./web-experience-hub.js").then(({ publishUnifiedAppNotification }) => {
+      const m1 = String(payloadObj.meeting1Status || payloadObj.status || "").toUpperCase();
+      const m2 = String(payloadObj.meeting2Status || m1).toUpperCase();
+      publishUnifiedAppNotification(session, {
+        triggerKey: "teacherAttendanceByMgmtToTeacher",
+        category: "ATTENDANCE",
+        title: `👩‍🏫 आपकी उपस्थिति प्रबंधन द्वारा अपडेट की गई`,
+        message: `दिनांक ${sanitizedDate} के लिए आपकी उपस्थिति (${m1}/${m2}) विद्यालय प्रबंधन (${session.displayName || session.username}) द्वारा सहेजी गई है।`,
+        targetRoles: ["TEACHER"],
+        targetTeacherIds: [targetId]
+      }).catch(() => {});
+    }).catch(() => {});
+  }
   return attKey;
 }
 
@@ -2630,6 +2683,22 @@ export async function saveHomeworkCheckItem(session, payloadObj) {
   await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
   clearEntityCache(session, "homework_checks");
   await emitLiveSignal(session, "homework_checks", `${session.sessionKey}/${relPath}`);
+  // Auto-notify linked Parent on Homework Check saved
+  const stuId = Number(payloadObj.studentId || 0);
+  if (stuId > 0) {
+    import("./web-experience-hub.js").then(({ publishUnifiedAppNotification }) => {
+      const done = Boolean(payloadObj.isCompleted || String(payloadObj.status || "").toUpperCase() === "COMPLETED");
+      publishUnifiedAppNotification(session, {
+        triggerKey: "homeworkCheckToParent",
+        category: "HOMEWORK",
+        title: `📚 गृहकार्य जांच अपडेट (${payloadObj.subjectName || "विषय"})`,
+        message: `दिनांक ${payloadObj.checkDate || ""} को गृहकार्य जांच: ${done ? "पूर्ण (Completed) ✓" : "अपूर्ण (Pending)"} दर्ज की गई।`,
+        targetRoles: ["PARENTS"],
+        targetStudentIds: [stuId],
+        targetClassIds: cid > 0 ? [cid] : []
+      }).catch(() => {});
+    }).catch(() => {});
+  }
   return relPath;
 }
 
@@ -2761,14 +2830,121 @@ function saveActivityQueue(list) {
   } catch (_) {}
 }
 
-export async function logWebActivity(session, actionType, description, targetDetails = "") {
+// Sync Web Device + Email Login/Logout history to App_User/<webDeviceKey> (exact Android AppUserDeviceTracker parity)
+// AND write Web_Email_Logs/<logId> so Step 1 Email auth + Step 2 School Login/Logout are ALWAYS recorded!
+const WEB_EMAIL_HISTORY_KEY = "vt_web_email_history_v1";
+const WEB_EMAIL_USER_MAP_KEY = "vt_web_email_user_map_v1";
+
+export async function recordWebEmailAndDeviceLog(sessionOrEmail, eventType = "WEB_EMAIL_LOGIN") {
+  try {
+    const isSessionObj = Boolean(sessionOrEmail && typeof sessionOrEmail === "object");
+    const sess = isSessionObj ? sessionOrEmail : null;
+    const rawEmail = String(
+      (sess ? (sess.firebaseEmail || "") : sessionOrEmail) ||
+      auth.currentUser?.email ||
+      ""
+    ).trim();
+    const now = Date.now();
+    const deviceId = getOrCreateWebDeviceId();
+    const deviceLabel = getWebDeviceLabel();
+    const safeDeviceNode = `WEB_${deviceId}`.replace(/[.#$\[\]\/\s]+/g, "_");
+
+    let emailHistory = [];
+    try { emailHistory = JSON.parse(localStorage.getItem(WEB_EMAIL_HISTORY_KEY) || "[]"); } catch (_) {}
+    if (!Array.isArray(emailHistory)) emailHistory = [];
+    if (rawEmail) {
+      emailHistory = [rawEmail, ...emailHistory.filter((e) => String(e).toLowerCase() !== rawEmail.toLowerCase())].slice(0, 20);
+      try { localStorage.setItem(WEB_EMAIL_HISTORY_KEY, JSON.stringify(emailHistory)); } catch (_) {}
+    }
+
+    let emailUserMap = {};
+    try { emailUserMap = JSON.parse(localStorage.getItem(WEB_EMAIL_USER_MAP_KEY) || "{}"); } catch (_) {}
+    if (!emailUserMap || typeof emailUserMap !== "object") emailUserMap = {};
+    if (sess && sess.username) {
+      const eKey = rawEmail || "बिना ईमेल (No Email)";
+      const label = `${sess.displayName || sess.username} (${sess.username}) [${getDisplayRoleLabel(sess.role)} • स्कूल: ${sess.schoolCodeNumber || "-"}]`;
+      const prevList = Array.isArray(emailUserMap[eKey]) ? emailUserMap[eKey] : [];
+      if (!prevList.includes(label)) {
+        emailUserMap[eKey] = [label, ...prevList].slice(0, 20);
+      }
+      try { localStorage.setItem(WEB_EMAIL_USER_MAP_KEY, JSON.stringify(emailUserMap)); } catch (_) {}
+    }
+
+    const emailUserLogins = Object.entries(emailUserMap).map(([email, users]) => ({ email, users }));
+    const cleanBase = PRIMARY_RTDB_URL.replace(/\/+$/, "");
+    const token = await getAuthTokenForUrl(cleanBase, "").catch(() => "");
+    if (!token) return false;
+
+    const appUserPatch = {
+      deviceName: safeDeviceNode,
+      brand: "Web",
+      deviceModel: deviceLabel,
+      platform: "WEB",
+      installationUuid: deviceId,
+      LatestVersion: `Web v${WEB_PORTAL_VERSION}`,
+      LastOnline: formatActivityDateTime(now),
+      activeUser: sess
+        ? `${sess.displayName || sess.username}${rawEmail ? ` <${rawEmail}>` : ""} [${getDisplayRoleLabel(sess.role)} • स्कूल: ${sess.schoolCodeNumber || "-"}]`
+        : (rawEmail || "Web Guest"),
+      currentEmail: rawEmail,
+      emailHistory,
+      emailUserLogins,
+      Schools: sess?.schoolCodeNumber || "",
+      lastEvent: String(eventType || "WEB_EMAIL_LOGIN"),
+      lastSyncTimestamp: now
+    };
+
+    const logId = `${now}_${Math.random().toString(36).slice(2, 6)}`;
+    const emailEventPayload = {
+      id: logId,
+      eventType: String(eventType || "WEB_EMAIL_LOGIN").toUpperCase(),
+      email: rawEmail,
+      username: String(sess?.username || "").trim(),
+      displayName: String(sess?.displayName || sess?.username || rawEmail || "Web User").trim(),
+      role: String(sess?.role || "EMAIL_AUTH").trim().toUpperCase(),
+      schoolCode: String(sess?.schoolCodeNumber || "").trim(),
+      schoolName: String(sess?.schoolName || "").trim(),
+      sessionName: String(sess?.activeSessionName || "").trim(),
+      platform: "WEB",
+      deviceId,
+      deviceName: deviceLabel,
+      appVersion: `Web v${WEB_PORTAL_VERSION}`,
+      timestamp: now,
+      dateTimeFormatted: formatActivityDateTime(now)
+    };
+
+    await Promise.allSettled([
+      fetch(`${cleanBase}/App_User/${encodeURIComponent(safeDeviceNode)}.json?auth=${encodeURIComponent(token)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify(appUserPatch),
+        keepalive: true
+      }),
+      fetch(`${cleanBase}/Web_Email_Logs/${encodeURIComponent(logId)}.json?auth=${encodeURIComponent(token)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify(emailEventPayload),
+        keepalive: true
+      })
+    ]);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function logWebActivity(session, actionType, description, targetDetails = "", opts = {}) {
   if (!session || !session.dataUrl || !session.nodeName) return false;
   const now = Date.now();
   _activitySeq = (_activitySeq + 1) % 90;
   const logId = now * 100 + 10 + _activitySeq;
   const sessId = Number(session.activeSessionId || 1);
+  const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim();
+  const deviceLabel = getWebDeviceLabel();
   const cleanTarget = String(targetDetails || "").trim();
-  const taggedTarget = cleanTarget ? `${cleanTarget} [Web]` : "[Web]";
+  const hasEmailInTarget = loginEmail && cleanTarget.toLowerCase().includes(loginEmail.toLowerCase());
+  const emailSuffix = (loginEmail && !hasEmailInTarget) ? ` | Email: ${loginEmail}` : "";
+  const taggedTarget = `${cleanTarget ? `${cleanTarget}${emailSuffix} ` : (emailSuffix ? `${emailSuffix.slice(3)} ` : "")}[Web • ${deviceLabel}]`;
 
   const plainLog = {
     id: logId,
@@ -2776,11 +2952,16 @@ export async function logWebActivity(session, actionType, description, targetDet
     sessionId: sessId,
     userId: 0,
     username: String(session.username || "").trim(),
+    loginEmail,
+    role: String(session.role || "").trim().toUpperCase(),
+    schoolCode: String(session.schoolCodeNumber || "").trim(),
+    platform: "WEB",
+    deviceName: deviceLabel,
     teacherId: Number(session.teacherId || 0),
     teacherName: String(session.displayName || session.username || "Web User").trim(),
     actionType: String(actionType || "WEB_ACTION").trim().toUpperCase(),
     description: String(description || "").trim().slice(0, 260),
-    targetDetails: taggedTarget.slice(0, 240),
+    targetDetails: taggedTarget.slice(0, 280),
     timestamp: now,
     dateTimeFormatted: formatActivityDateTime(now),
     updatedAt: now
@@ -2799,13 +2980,34 @@ export async function logWebActivity(session, actionType, description, targetDet
     };
   }
 
+  const relPath = resolveSchoolPath(session, `activity_logs/${logId}`);
+
+  // For critical auth logs (LOGIN / LOGOUT), send directly with keepalive:true so navigation NEVER drops the log!
+  if (opts && opts.immediate) {
+    try {
+      const cleanBase = String(session.dataUrl || "").replace(/\/+$/, "");
+      const token = await getAuthTokenForUrl(cleanBase, session.webApiKey || "");
+      const putUrl = `${cleanBase}/${relPath}.json?auth=${encodeURIComponent(token)}`;
+      const resp = await fetch(putUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: JSON.stringify(payloadToSend),
+        keepalive: true
+      });
+      if (resp.ok) {
+        emitLiveSignal(session, "activity_logs", `${session.sessionKey}/activity_logs`).catch(() => {});
+        return true;
+      }
+    } catch (_) {}
+  }
+
   const queueItem = {
     id: logId,
     dataUrl: session.dataUrl,
     webApiKey: session.webApiKey || "",
     nodeName: session.nodeName,
     sessionKey: session.sessionKey,
-    path: resolveSchoolPath(session, `activity_logs/${logId}`),
+    path: relPath,
     payload: payloadToSend
   };
 
@@ -2817,8 +3019,12 @@ export async function logWebActivity(session, actionType, description, targetDet
 }
 
 let _flushingLogs = false;
+let _flushPendingAgain = false;
 export async function flushPendingWebActivityLogs(session = null) {
-  if (_flushingLogs) return true;
+  if (_flushingLogs) {
+    _flushPendingAgain = true;
+    return true;
+  }
   const queue = loadActivityQueue();
   if (queue.length === 0) return true;
   _flushingLogs = true;
@@ -2850,6 +3056,10 @@ export async function flushPendingWebActivityLogs(session = null) {
     return remaining.length === 0;
   } finally {
     _flushingLogs = false;
+    if (_flushPendingAgain) {
+      _flushPendingAgain = false;
+      setTimeout(() => flushPendingWebActivityLogs(lastSessionMeta).catch(() => {}), 50);
+    }
   }
 }
 
@@ -6687,6 +6897,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
           </button>
         ` : ""}
         ${showBellBtn ? `<button type="button" class="icon-btn" id="shellBellBtn" title="स्वचालित स्कूल बेल व वॉयस अलर्ट">🔔 बेल</button>` : ""}
+        <button type="button" class="icon-btn" id="shellNotifHubBtn" title="नोटिफिकेशन कंट्रोल सेंटर व अलर्ट">📬 सूचना</button>
         <a href="./help.html" class="icon-btn ${activeKey === "help" ? "active" : ""}" id="shellHelpBtn" title="सहायता व चरणबद्ध गाइड (Help & FAQ)">❓ मदद</a>
         ${onRefresh ? `<button type="button" class="icon-btn" id="shellRefreshBtn" title="डेटा रीफ़्रेश करें">↻</button>` : ""}
         <button type="button" class="icon-btn" id="shellLogoutBtn" title="लॉगआउट">बाहर</button>
@@ -7017,6 +7228,9 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   if (!isMandatoryPasswordChangeActive(session)) {
     import("./web-ads-manager.js")
       .then((m) => m.initWebAdsForSession(session, activeKey))
+      .catch(() => {});
+    import("./web-experience-hub.js")
+      .then((m) => m.initWebExperienceHub(session, activeKey, onRefresh))
       .catch(() => {});
   }
 }
