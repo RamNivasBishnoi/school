@@ -397,6 +397,7 @@
       fetchSchoolEntity,
       allocateNextEntityId,
       saveSchoolEntityItem,
+      normalizeRollKeyWeb,
       fetchStudentPhotosMap,
       uploadStudentPhotoWeb,
       deleteStudentPhotoWeb,
@@ -592,11 +593,30 @@
         const fullName = document.getElementById("sFullName").value.trim();
         const fatherName = document.getElementById("sFatherName").value.trim();
         const classId = Number(document.getElementById("sClassId").value || 0);
+        const rollNoVal = document.getElementById("sRollNo").value.trim();
         if (!fullName || !fatherName || !classId) {
           errBox.textContent = "कृपया विद्यार्थी का नाम, कक्षा और पिता का नाम अवश्य भरें।";
           errBox.style.display = "block";
           errBox.scrollIntoView({ behavior: "smooth", block: "center" });
           return;
+        }
+
+        const rollKey = normalizeRollKeyWeb(rollNoVal);
+        const currentStuId = isAddMode ? 0 : Number(existingStudent?.id || 0);
+        const isSavingActive = document.getElementById("sIsActive").value !== "false";
+        if (rollKey && isSavingActive) {
+          const conflictStu = studentsList.find((s) =>
+            Number(s.classId) === classId &&
+            s.isActive !== false &&
+            Number(s.id) !== currentStuId &&
+            normalizeRollKeyWeb(s.rollNo) === rollKey
+          );
+          if (conflictStu) {
+            errBox.textContent = `रोल नंबर "${rollNoVal}" इस कक्षा में पहले से "${conflictStu.fullName || `Student #${conflictStu.id}`}" को आवंटित है। कृपया अलग रोल नंबर दर्ज करें।`;
+            errBox.style.display = "block";
+            errBox.scrollIntoView({ behavior: "smooth", block: "center" });
+            return;
+          }
         }
 
         const saveBtn = document.getElementById("saveStudentBtn");
