@@ -339,6 +339,7 @@
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   <a href="./students.html?classId=${cid}" class="btn btn-primary btn-sm">🎓 विद्यार्थी देखें</a>
+                  ${canManageFees ? `<a href="./students.html?classId=${cid}&openRollManager=1" class="btn btn-outline btn-sm" style="border-color:#1d4ed8;color:#1e3a8a;background:#eff6ff;font-weight:700;">🔢 रोल नंबर</a>` : ""}
                   <a href="./attendance.html?classId=${cid}" class="btn btn-soft btn-sm">✅ उपस्थिति</a>
                   <a href="./homework.html?classId=${cid}" class="btn btn-soft btn-sm">📚 गृहकार्य</a>
                   <a href="./periods.html?classId=${cid}" class="btn btn-soft btn-sm">🕒 कालांश</a>
