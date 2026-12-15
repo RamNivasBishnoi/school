@@ -219,9 +219,12 @@
       isStandaloneInstalled,
       escapeHtml,
       BOARD_RESULTS_URL,
-      WEB_PORTAL_VERSION
+      WEB_PORTAL_VERSION,
+      recordWebEmailAndDeviceLog
     } from "./assets/vidyatrack-core.js";
+    import { initAndroidBrowserAppFab } from "./assets/web-experience-hub.js";
 
+    initAndroidBrowserAppFab();
     const vBadge = document.getElementById("webPortalVersionBadge");
     if (vBadge) vBadge.textContent = `v${WEB_PORTAL_VERSION}`;
 
@@ -337,6 +340,7 @@
       try {
         const res = await firebaseGoogleSignIn();
         if (res?.user) {
+          await recordWebEmailAndDeviceLog(res.user.email || "", "WEB_GOOGLE_EMAIL_LOGIN").catch(() => {});
           showStatus("", "info");
           switchToStep(2, res.user);
         }
@@ -359,6 +363,7 @@
           rememberEmail: rememberEmailChk.checked,
           savedEmail: rememberEmailChk.checked ? email : ""
         });
+        await recordWebEmailAndDeviceLog(res?.user?.email || email, "WEB_EMAIL_LOGIN").catch(() => {});
         showStatus("", "info");
         switchToStep(2, res.user);
       } catch (err) {
@@ -383,6 +388,7 @@
           rememberEmail: rememberEmailChk.checked,
           savedEmail: rememberEmailChk.checked ? email : ""
         });
+        await recordWebEmailAndDeviceLog(res?.user?.email || email, "WEB_EMAIL_SIGNUP").catch(() => {});
         showStatus("ईमेल खाता सफलतापूर्वक बन गया! अब Step 2 में स्कूल यूज़रनेम/मोबाइल व पासवर्ड दर्ज करें।", "success");
         switchToStep(2, res.user);
       } catch (err) {
