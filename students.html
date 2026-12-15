@@ -9,13 +9,165 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./assets/styles.css" />
   <title>विद्यार्थी प्रबंधन — VidyaTrack Web</title>
+  <style>
+    .roll-mgr-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+      padding: 10px 12px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      margin-bottom: 10px;
+    }
+    .roll-mgr-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .roll-mgr-preset-btn {
+      min-height: 36px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid #93c5fd;
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .roll-mgr-preset-btn:hover {
+      background: #dbeafe;
+      border-color: #2563eb;
+    }
+    .roll-mgr-stats {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .roll-mgr-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 46vh;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .roll-mgr-row {
+      display: grid;
+      grid-template-columns: auto minmax(140px, 1fr) 118px;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+    }
+    .roll-mgr-row.is-changed {
+      border-color: #3b82f6;
+      background: #eff6ff;
+    }
+    .roll-mgr-row.is-dup {
+      border-color: #dc2626;
+      background: #fef2f2;
+    }
+    .roll-mgr-move {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .roll-mgr-move button {
+      width: 30px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+    .roll-mgr-move button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .roll-mgr-input-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+    }
+    .roll-mgr-input {
+      width: 100%;
+      min-height: 38px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 14px;
+      color: #0f172a;
+      background: #ffffff;
+      border: 1.5px solid #94a3b8;
+      border-radius: 8px;
+      padding: 4px 6px;
+    }
+    .roll-mgr-input:focus {
+      outline: none;
+      border-color: #1d4ed8;
+      box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.16);
+    }
+    .roll-mgr-row.is-dup .roll-mgr-input {
+      border-color: #dc2626;
+      background: #fff5f5;
+      color: #991b1b;
+    }
+    .roll-mgr-status-tag {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .roll-mgr-status-tag.dup {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fca5a5;
+    }
+    .roll-mgr-status-tag.chg {
+      background: #dbeafe;
+      color: #1e40af;
+      border: 1px solid #93c5fd;
+    }
+    @media (max-width: 520px) {
+      .roll-mgr-row {
+        grid-template-columns: auto minmax(110px, 1fr) 96px;
+        padding: 7px 8px;
+      }
+    }
+  </style>
 </head>
 <body>
   <main class="page-container">
     <section class="card">
-      <div class="card-title">
+      <div class="card-title" style="flex-wrap:wrap;gap:8px;">
         <span>🎓 विद्यार्थी सूची (<span id="studentCountLabel">0</span>)</span>
-        <button type="button" class="btn btn-primary btn-sm" id="addStudentBtn">➕ नया विद्यार्थी जोड़ें</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-outline btn-sm" id="openRollManagerBtn" style="display:none;min-height:38px;border-color:#1d4ed8;color:#1e3a8a;background:#eff6ff;font-weight:700;">🔢 रोल नंबर व्यवस्थित करें</button>
+          <button type="button" class="btn btn-primary btn-sm" id="addStudentBtn" style="min-height:38px;">➕ नया विद्यार्थी जोड़ें</button>
+        </div>
       </div>
       <div id="teacherScopeBanner" style="display:none;margin-bottom:10px;"></div>
       <div class="toolbar">
@@ -181,6 +333,66 @@
     </div>
   </div>
 
+  <!-- Bulk Class Roll Number Rearrange Modal (Admin / Standard User Only) -->
+  <div class="modal-overlay" id="rollManagerModal">
+    <div class="modal-box" style="max-width:740px;width:96%;">
+      <div class="modal-header">
+        <div>
+          <h3 style="margin:0;">🔢 कक्षा रोल नंबर व्यवस्थित करें (Bulk Roll No.)</h3>
+          <div style="font-size:12px;color:#334155;font-weight:600;margin-top:2px;">एक साथ पूरी कक्षा के रोल नंबर क्रमबद्ध करें — डुप्लीकेट रोल नंबर स्वतः ब्लॉक होंगे</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-soft" id="closeRollMgrX" aria-label="बंद करें">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="roll-mgr-controls">
+          <div>
+            <label for="rollMgrClassSelect" style="display:block;font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:4px;">कक्षा चुनें *</label>
+            <select id="rollMgrClassSelect" style="width:100%;min-height:38px;"></select>
+          </div>
+          <div>
+            <label for="rollMgrStartNum" style="display:block;font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:4px;">प्रारंभिक संख्या (Start)</label>
+            <input type="number" id="rollMgrStartNum" min="1" step="1" value="1" style="width:100%;min-height:38px;" />
+          </div>
+          <div>
+            <label for="rollMgrPrefix" style="display:block;font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:4px;">प्रिफिक्स (वैकल्पिक)</label>
+            <input type="text" id="rollMgrPrefix" maxlength="8" placeholder="उदा. खाली या 10" style="width:100%;min-height:38px;" />
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button type="button" class="btn btn-primary btn-sm" id="rollMgrApplySeqBtn" style="width:100%;min-height:38px;font-weight:700;">⚡ क्रम से भरें (1, 2, 3...)</button>
+          </div>
+        </div>
+
+        <div class="roll-mgr-presets">
+          <button type="button" class="roll-mgr-preset-btn" data-roll-sort="NAME_AZ">🔤 नाम (A→Z)</button>
+          <button type="button" class="roll-mgr-preset-btn" data-roll-sort="GIRLS_FIRST">👧👦 लड़कियाँ पहले (A→Z)</button>
+          <button type="button" class="roll-mgr-preset-btn" data-roll-sort="BOYS_FIRST">👦👧 लड़के पहले (A→Z)</button>
+          <button type="button" class="roll-mgr-preset-btn" data-roll-sort="SR_ASC">🆔 SR नं. अनुसार</button>
+          <button type="button" class="roll-mgr-preset-btn" data-roll-sort="CURRENT_ROLL">🔢 वर्तमान रोल क्रम से सुधारें</button>
+          <button type="button" class="roll-mgr-preset-btn" id="rollMgrResetBtn" style="border-color:#cbd5e1;background:#ffffff;color:#334155;">↩️ रीसेट</button>
+        </div>
+
+        <div class="roll-mgr-stats">
+          <div id="rollMgrStatsText">कुल सक्रिय विद्यार्थी: 0</div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#1e3a8a;cursor:pointer;">
+            <input type="checkbox" id="rollMgrSwapOnMove" checked />
+            ▲/▼ से स्थान बदलने पर रोल नंबर भी बदलें
+          </label>
+        </div>
+
+        <div id="rollMgrDupAlert" class="alert-box alert-danger" style="display:none;margin-bottom:10px;font-size:12.5px;font-weight:700;"></div>
+
+        <div id="rollMgrListMount" class="roll-mgr-list"></div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div id="rollMgrFooterHint" style="font-size:12px;font-weight:700;color:#475569;"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="cancelRollMgrBtn" style="min-height:38px;">रद्द करें</button>
+          <button type="button" class="btn btn-primary btn-sm" id="saveRollMgrBtn" style="min-height:38px;font-weight:700;" disabled>💾 सभी रोल नंबर सुरक्षित करें</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
@@ -190,6 +402,9 @@
       resolveEntityPhotoSrc,
       allocateNextEntityId,
       saveSchoolEntityItem,
+      normalizeRollKeyWeb,
+      findDuplicateRollNumbersWeb,
+      saveClassRollNumbersBatchWeb,
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
       logWebActivity,
@@ -221,22 +436,30 @@
 
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
+      const shouldAutoOpenRollMgr = params.get("openRollManager") === "1";
+      let autoOpenedRollMgrOnce = false;
 
       const modal = document.getElementById("studentModal");
       const profileModal = document.getElementById("studentProfileModal");
+      const rollMgrModal = document.getElementById("rollManagerModal");
       const form = document.getElementById("studentForm");
       const errBox = document.getElementById("formErrorBox");
       const saveBtn = document.getElementById("saveStudentBtn");
       const addStudentBtn = document.getElementById("addStudentBtn");
+      const openRollManagerBtn = document.getElementById("openRollManagerBtn");
 
       const closeModal = () => modal.classList.remove("open");
       const closeProfileModal = () => { profileModal.classList.remove("open"); activeProfileStudent = null; };
+      const closeRollMgrModal = () => rollMgrModal.classList.remove("open");
       document.getElementById("closeModalX").addEventListener("click", closeModal);
       document.getElementById("cancelModalBtn").addEventListener("click", closeModal);
       modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
       document.getElementById("closeProfileX").addEventListener("click", closeProfileModal);
       document.getElementById("closeProfileBtn").addEventListener("click", closeProfileModal);
       profileModal.addEventListener("click", (e) => { if (e.target === profileModal) closeProfileModal(); });
+      document.getElementById("closeRollMgrX").addEventListener("click", closeRollMgrModal);
+      document.getElementById("cancelRollMgrBtn").addEventListener("click", closeRollMgrModal);
+      rollMgrModal.addEventListener("click", (e) => { if (e.target === rollMgrModal) closeRollMgrModal(); });
       const canEditOrAddStudents = () => !teacherScope.isTeacher;
 
       document.getElementById("profileEditBtn").addEventListener("click", () => {
@@ -255,8 +478,9 @@
           : sortedAll;
         editableClassesList = canEditOrAddStudents() ? sortedAll : [];
 
-        // Strictly allow Add/Edit Students ONLY for STANDARD_USER (School Office / Admin) — never Teachers
+        // Strictly allow Add/Edit Students & Bulk Roll Rearrange ONLY for STANDARD_USER / ADMIN — never Teachers
         addStudentBtn.style.display = canEditOrAddStudents() ? "" : "none";
+        openRollManagerBtn.style.display = canEditOrAddStudents() && sortedAll.length > 0 ? "" : "none";
 
         const bannerEl = document.getElementById("teacherScopeBanner");
         if (teacherScope.isTeacher) {
@@ -526,10 +750,29 @@
         const fullName = document.getElementById("fFullName").value.trim();
         const fatherName = document.getElementById("fFatherName").value.trim();
         const classId = Number(document.getElementById("fClassId").value || 0);
+        const rollNoInput = document.getElementById("fRollNo").value.trim();
         if (!fullName || !fatherName || !classId) {
           errBox.textContent = "कृपया विद्यार्थी का नाम, कक्षा और पिता का नाम अवश्य भरें।";
           errBox.style.display = "block";
           return;
+        }
+
+        // Prevent saving duplicate roll number within the same class (active students)
+        const rollKey = normalizeRollKeyWeb(rollNoInput);
+        const editIdCheck = Number(document.getElementById("stuEditId").value || 0);
+        const isSavingActive = document.getElementById("fIsActive").value !== "false";
+        if (rollKey && isSavingActive) {
+          const conflictStu = studentsList.find((s) =>
+            Number(s.classId) === classId &&
+            s.isActive !== false &&
+            Number(s.id) !== editIdCheck &&
+            normalizeRollKeyWeb(s.rollNo) === rollKey
+          );
+          if (conflictStu) {
+            errBox.textContent = `रोल नंबर "${rollNoInput}" इस कक्षा में पहले से "${conflictStu.fullName || `Student #${conflictStu.id}`}" को आवंटित है। कृपया अलग रोल नंबर दर्ज करें।`;
+            errBox.style.display = "block";
+            return;
+          }
         }
 
         saveBtn.disabled = true;
@@ -652,6 +895,339 @@
         }
       });
 
+      // ==================== BULK CLASS ROLL NUMBER REARRANGE MANAGER ====================
+      let rollMgrClassId = 0;
+      let rollMgrRows = []; // [{ id, fullName, fatherName, admissionNo, gender, oldRollNo, rollNo }]
+
+      const parseNumForSort = (val) => {
+        const s = String(val ?? "").trim();
+        const m = s.match(/\d+/);
+        return m ? parseInt(m[0], 10) : Number.MAX_SAFE_INTEGER;
+      };
+      const isGirlStudent = (g) => {
+        const v = String(g || "").trim().toLowerCase();
+        return v.startsWith("g") || v === "female" || v.includes("छात्रा");
+      };
+
+      const buildRollRowsForClass = (cid) => {
+        const activeInClass = studentsList.filter((s) => Number(s.classId) === Number(cid) && s.isActive !== false);
+        const sorted = [...activeInClass].sort((a, b) => {
+          const ra = parseNumForSort(a.rollNo);
+          const rb = parseNumForSort(b.rollNo);
+          if (ra !== rb) return ra - rb;
+          return String(a.fullName || "").localeCompare(String(b.fullName || ""), "hi");
+        });
+        return sorted.map((s) => ({
+          id: Number(s.id),
+          fullName: String(s.fullName || "").trim() || `Student #${s.id}`,
+          fatherName: String(s.fatherName || "").trim(),
+          admissionNo: String(s.admissionNo || "").trim(),
+          gender: String(s.gender || "").trim(),
+          oldRollNo: String(s.rollNo ?? "").trim(),
+          rollNo: String(s.rollNo ?? "").trim()
+        }));
+      };
+
+      const applySequentialRollNumbers = () => {
+        const startRaw = parseInt(document.getElementById("rollMgrStartNum").value, 10);
+        const startNum = Number.isFinite(startRaw) && startRaw >= 1 ? startRaw : 1;
+        const prefix = String(document.getElementById("rollMgrPrefix").value || "").trim();
+        rollMgrRows.forEach((row, idx) => {
+          row.rollNo = `${prefix}${startNum + idx}`;
+        });
+      };
+
+      const updateRollMgrValidationUI = () => {
+        const dupList = findDuplicateRollNumbersWeb(rollMgrRows);
+        const dupKeys = new Set(dupList.map((d) => d.key));
+        let changedCount = 0;
+        let blankCount = 0;
+
+        rollMgrRows.forEach((row) => {
+          const clean = String(row.rollNo ?? "").trim();
+          if (clean !== row.oldRollNo) changedCount++;
+          if (!clean) blankCount++;
+        });
+
+        const listMount = document.getElementById("rollMgrListMount");
+        listMount.querySelectorAll(".roll-mgr-row").forEach((rowEl) => {
+          const sid = Number(rowEl.getAttribute("data-sid") || 0);
+          const row = rollMgrRows.find((r) => r.id === sid);
+          if (!row) return;
+          const clean = String(row.rollNo ?? "").trim();
+          const key = normalizeRollKeyWeb(clean);
+          const isDup = Boolean(key) && dupKeys.has(key);
+          const isChg = clean !== row.oldRollNo;
+          rowEl.classList.toggle("is-dup", isDup);
+          rowEl.classList.toggle("is-changed", !isDup && isChg);
+          const tagEl = rowEl.querySelector(".roll-mgr-status-tag");
+          if (tagEl) {
+            if (isDup) {
+              tagEl.textContent = "⚠️ डुप्लीकेट";
+              tagEl.className = "roll-mgr-status-tag dup";
+              tagEl.style.display = "inline-block";
+            } else if (isChg) {
+              tagEl.textContent = `बदलाव (${row.oldRollNo || "खाली"} → ${clean || "खाली"})`;
+              tagEl.className = "roll-mgr-status-tag chg";
+              tagEl.style.display = "inline-block";
+            } else {
+              tagEl.textContent = "";
+              tagEl.style.display = "none";
+            }
+          }
+        });
+
+        const statsText = document.getElementById("rollMgrStatsText");
+        statsText.innerHTML =
+          `कुल सक्रिय: <strong>${rollMgrRows.length}</strong> &nbsp;•&nbsp; ` +
+          `बदलाव: <strong style="color:#1d4ed8;">${changedCount}</strong>` +
+          (blankCount > 0 ? ` &nbsp;•&nbsp; खाली: <strong style="color:#b45309;">${blankCount}</strong>` : "") +
+          (dupList.length > 0 ? ` &nbsp;•&nbsp; <strong style="color:#dc2626;">⚠️ डुप्लीकेट: ${dupList.length}</strong>` : ` &nbsp;•&nbsp; <strong style="color:#15803d;">✅ कोई डुप्लीकेट नहीं</strong>`);
+
+        const dupAlert = document.getElementById("rollMgrDupAlert");
+        if (dupList.length > 0) {
+          dupAlert.innerHTML =
+            `🚫 <strong>डुप्लीकेट रोल नंबर पाए गए — सहेजना लॉक है:</strong><br>` +
+            dupList
+              .slice(0, 6)
+              .map((d) => `• रोल नं. <u>${escapeHtml(d.rollNo)}</u>: ${d.students.map((s) => escapeHtml(s.fullName)).join(", ")}`)
+              .join("<br>") +
+            (dupList.length > 6 ? `<br>…और ${dupList.length - 6} अन्य डुप्लीकेट` : "");
+          dupAlert.style.display = "block";
+        } else {
+          dupAlert.style.display = "none";
+          dupAlert.innerHTML = "";
+        }
+
+        const saveRollBtn = document.getElementById("saveRollMgrBtn");
+        const footerHint = document.getElementById("rollMgrFooterHint");
+        if (rollMgrRows.length === 0) {
+          saveRollBtn.disabled = true;
+          footerHint.textContent = "इस कक्षा में कोई सक्रिय विद्यार्थी नहीं है।";
+          footerHint.style.color = "#475569";
+        } else if (dupList.length > 0) {
+          saveRollBtn.disabled = true;
+          footerHint.textContent = "कृपया पहले सभी डुप्लीकेट रोल नंबर ठीक करें।";
+          footerHint.style.color = "#b91c1c";
+        } else if (changedCount === 0) {
+          saveRollBtn.disabled = true;
+          footerHint.textContent = "अभी कोई बदलाव नहीं हुआ है।";
+          footerHint.style.color = "#475569";
+        } else {
+          saveRollBtn.disabled = false;
+          footerHint.textContent = `${changedCount} विद्यार्थियों के रोल नंबर अपडेट होने के लिए तैयार हैं।`;
+          footerHint.style.color = "#15803d";
+        }
+      };
+
+      const renderRollMgrList = () => {
+        const listMount = document.getElementById("rollMgrListMount");
+        if (rollMgrRows.length === 0) {
+          listMount.innerHTML = `<div class="empty-state" style="padding:20px;">इस कक्षा में कोई सक्रिय विद्यार्थी नहीं है।</div>`;
+          updateRollMgrValidationUI();
+          return;
+        }
+
+        listMount.innerHTML = rollMgrRows.map((row, idx) => {
+          const gIcon = isGirlStudent(row.gender) ? "👧" : "👦";
+          return `
+            <div class="roll-mgr-row" data-sid="${row.id}">
+              <div class="roll-mgr-move">
+                <button type="button" class="roll-move-up" data-idx="${idx}" title="ऊपर ले जाएं" aria-label="ऊपर ले जाएं" ${idx === 0 ? "disabled" : ""}>▲</button>
+                <button type="button" class="roll-move-down" data-idx="${idx}" title="नीचे ले जाएं" aria-label="नीचे ले जाएं" ${idx === rollMgrRows.length - 1 ? "disabled" : ""}>▼</button>
+              </div>
+              <div style="min-width:0;">
+                <div style="font-size:13.5px;font-weight:800;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  <span style="color:#64748b;margin-right:4px;">${idx + 1}.</span>${gIcon} ${escapeHtml(row.fullName)}
+                </div>
+                <div style="font-size:11.5px;color:#475569;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  पिता: ${escapeHtml(row.fatherName || "-")} ${row.admissionNo ? `• SR: ${escapeHtml(row.admissionNo)}` : ""} • पुराना रोल: <strong>${escapeHtml(row.oldRollNo || "खाली")}</strong>
+                </div>
+              </div>
+              <div class="roll-mgr-input-wrap">
+                <input type="text" class="roll-mgr-input" data-sid="${row.id}" value="${escapeHtml(row.rollNo)}" placeholder="रोल नं." inputmode="text" autocomplete="off" aria-label="${escapeHtml(row.fullName)} रोल नंबर" />
+                <span class="roll-mgr-status-tag" style="display:none;"></span>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        listMount.querySelectorAll(".roll-mgr-input").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            const sid = Number(inp.getAttribute("data-sid") || 0);
+            const target = rollMgrRows.find((r) => r.id === sid);
+            if (target) {
+              target.rollNo = inp.value.trim();
+              updateRollMgrValidationUI();
+            }
+          });
+        });
+
+        const swapRows = (fromIdx, toIdx) => {
+          if (fromIdx < 0 || toIdx < 0 || fromIdx >= rollMgrRows.length || toIdx >= rollMgrRows.length) return;
+          const swapRollVals = document.getElementById("rollMgrSwapOnMove").checked;
+          if (swapRollVals) {
+            const tmpRoll = rollMgrRows[fromIdx].rollNo;
+            rollMgrRows[fromIdx].rollNo = rollMgrRows[toIdx].rollNo;
+            rollMgrRows[toIdx].rollNo = tmpRoll;
+          }
+          const tmp = rollMgrRows[fromIdx];
+          rollMgrRows[fromIdx] = rollMgrRows[toIdx];
+          rollMgrRows[toIdx] = tmp;
+          renderRollMgrList();
+        };
+
+        listMount.querySelectorAll(".roll-move-up").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const i = Number(btn.getAttribute("data-idx"));
+            swapRows(i, i - 1);
+          });
+        });
+        listMount.querySelectorAll(".roll-move-down").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const i = Number(btn.getAttribute("data-idx"));
+            swapRows(i, i + 1);
+          });
+        });
+
+        updateRollMgrValidationUI();
+      };
+
+      const loadRollMgrForClass = (cid) => {
+        rollMgrClassId = Number(cid || 0);
+        rollMgrRows = buildRollRowsForClass(rollMgrClassId);
+        renderRollMgrList();
+      };
+
+      const openRollManagerModal = (preferredClassId = "") => {
+        if (!canEditOrAddStudents()) {
+          showToast("रोल नंबर व्यवस्थित करने की अनुमति केवल Admin / Standard User को है।");
+          return;
+        }
+        if (editableClassesList.length === 0) {
+          showToast("कोई कक्षा उपलब्ध नहीं है।");
+          return;
+        }
+        const sel = document.getElementById("rollMgrClassSelect");
+        sel.innerHTML = editableClassesList
+          .map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`)
+          .join("");
+        const currentFilterCls = preferredClassId || document.getElementById("classFilter").value;
+        if (currentFilterCls && editableClassesList.some((c) => String(c.id) === String(currentFilterCls))) {
+          sel.value = String(currentFilterCls);
+        } else {
+          sel.value = String(editableClassesList[0].id);
+        }
+        document.getElementById("rollMgrStartNum").value = "1";
+        document.getElementById("rollMgrPrefix").value = "";
+        loadRollMgrForClass(sel.value);
+        rollMgrModal.classList.add("open");
+      };
+
+      openRollManagerBtn.addEventListener("click", () => openRollManagerModal());
+
+      document.getElementById("rollMgrClassSelect").addEventListener("change", (e) => {
+        loadRollMgrForClass(e.target.value);
+      });
+
+      document.getElementById("rollMgrApplySeqBtn").addEventListener("click", () => {
+        if (rollMgrRows.length === 0) return;
+        applySequentialRollNumbers();
+        renderRollMgrList();
+        showToast("सभी विद्यार्थियों को क्रमबद्ध यूनिक रोल नंबर आवंटित हो गए — सहेजने के लिए 'सुरक्षित करें' दबाएं।");
+      });
+
+      document.querySelectorAll("[data-roll-sort]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (rollMgrRows.length === 0) return;
+          const mode = btn.getAttribute("data-roll-sort");
+          if (mode === "NAME_AZ") {
+            rollMgrRows.sort((a, b) => a.fullName.localeCompare(b.fullName, "hi") || a.fatherName.localeCompare(b.fatherName, "hi"));
+          } else if (mode === "GIRLS_FIRST") {
+            rollMgrRows.sort((a, b) => {
+              const ga = isGirlStudent(a.gender) ? 0 : 1;
+              const gb = isGirlStudent(b.gender) ? 0 : 1;
+              if (ga !== gb) return ga - gb;
+              return a.fullName.localeCompare(b.fullName, "hi") || a.fatherName.localeCompare(b.fatherName, "hi");
+            });
+          } else if (mode === "BOYS_FIRST") {
+            rollMgrRows.sort((a, b) => {
+              const ga = isGirlStudent(a.gender) ? 1 : 0;
+              const gb = isGirlStudent(b.gender) ? 1 : 0;
+              if (ga !== gb) return ga - gb;
+              return a.fullName.localeCompare(b.fullName, "hi") || a.fatherName.localeCompare(b.fatherName, "hi");
+            });
+          } else if (mode === "SR_ASC") {
+            rollMgrRows.sort((a, b) => {
+              const sa = parseNumForSort(a.admissionNo);
+              const sb = parseNumForSort(b.admissionNo);
+              if (sa !== sb) return sa - sb;
+              return a.admissionNo.localeCompare(b.admissionNo) || a.fullName.localeCompare(b.fullName, "hi");
+            });
+          } else if (mode === "CURRENT_ROLL") {
+            rollMgrRows.sort((a, b) => {
+              const ra = parseNumForSort(a.oldRollNo);
+              const rb = parseNumForSort(b.oldRollNo);
+              if (ra !== rb) return ra - rb;
+              return a.fullName.localeCompare(b.fullName, "hi");
+            });
+          }
+          applySequentialRollNumbers();
+          renderRollMgrList();
+        });
+      });
+
+      document.getElementById("rollMgrResetBtn").addEventListener("click", () => {
+        loadRollMgrForClass(rollMgrClassId);
+      });
+
+      document.getElementById("saveRollMgrBtn").addEventListener("click", async () => {
+        if (!canEditOrAddStudents()) return;
+        const dupList = findDuplicateRollNumbersWeb(rollMgrRows);
+        if (dupList.length > 0) {
+          updateRollMgrValidationUI();
+          showToast("डुप्लीकेट रोल नंबर सहेजे नहीं जा सकते। कृपया पहले सुधार करें।", "error");
+          return;
+        }
+        const saveRollBtn = document.getElementById("saveRollMgrBtn");
+        saveRollBtn.disabled = true;
+        saveRollBtn.textContent = "⏳ सहेजा जा रहा है...";
+        try {
+          const activeInClass = studentsList.filter((s) => Number(s.classId) === Number(rollMgrClassId) && s.isActive !== false);
+          const clsLabel = classMap.get(Number(rollMgrClassId)) || `Class ${rollMgrClassId}`;
+          const { changedCount, updatedAt } = await saveClassRollNumbersBatchWeb(
+            session,
+            rollMgrClassId,
+            clsLabel,
+            rollMgrRows,
+            activeInClass
+          );
+          if (changedCount > 0) {
+            const byId = new Map(rollMgrRows.map((r) => [r.id, r.rollNo]));
+            studentsList.forEach((stu) => {
+              const sid = Number(stu.id);
+              if (byId.has(sid)) {
+                stu.rollNo = byId.get(sid);
+                stu.updatedAt = updatedAt || Date.now();
+              }
+            });
+            renderTable();
+            showToast(`✅ ${clsLabel} के ${changedCount} विद्यार्थियों के रोल नंबर सुरक्षित हो गए!`);
+          } else {
+            showToast("कोई बदलाव नहीं था।");
+          }
+          closeRollMgrModal();
+        } catch (err) {
+          const dupAlert = document.getElementById("rollMgrDupAlert");
+          dupAlert.textContent = err.message || "रोल नंबर सहेजने में त्रुटि हुई।";
+          dupAlert.style.display = "block";
+          showToast(err.message || "रोल नंबर सहेजने में त्रुटि हुई।", "error");
+        } finally {
+          saveRollBtn.textContent = "💾 सभी रोल नंबर सुरक्षित करें";
+          updateRollMgrValidationUI();
+        }
+      });
+
       document.getElementById("searchInput").addEventListener("input", renderTable);
       document.getElementById("classFilter").addEventListener("change", renderTable);
       document.getElementById("statusFilter").addEventListener("change", renderTable);
@@ -672,6 +1248,10 @@
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           populateClassDropdowns();
           renderTable();
+          if (shouldAutoOpenRollMgr && !autoOpenedRollMgrOnce && canEditOrAddStudents()) {
+            autoOpenedRollMgrOnce = true;
+            openRollManagerModal(initialClassId);
+          }
         } catch (err) {
           document.getElementById("studentsTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
