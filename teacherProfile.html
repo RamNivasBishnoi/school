@@ -206,6 +206,14 @@
       openBrandedPrintDocument,
       formatPaymentModeHi,
       resolvePeriodTimingsFromSchoolTiming,
+      saveTeacherAttendanceItem,
+      allocateNextEntityId,
+      TEACHER_ATT_REMARKS,
+      getLocalIsoDate,
+      getWebTrustedTodayIso,
+      isWebAdminRole,
+      logWebActivity,
+      showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
 
@@ -240,6 +248,8 @@
         timingSlots: new Map(),
         photosMap: new Map(),
         presenceMap: new Map(),
+        holidays: [],
+        timingNode: null,
         activeTab: ["profile", "attendance", "salary", "timetable"].includes(initialTab) ? initialTab : "profile",
         attMonthFilter: "ALL",
         dayFilter: "ALL",
@@ -359,6 +369,163 @@
         };
       };
 
+      const getTodayTeacherAttInfo = () => {
+        const todayIso = getWebTrustedTodayIso(state.timingNode) || getLocalIsoDate();
+        const dt = new Date(`${todayIso}T12:00:00`);
+        const isSunday = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
+        const matchedHol = (state.holidays || []).find((h) => {
+          const st = String(h.startDate || h.date || "").slice(0, 10);
+          const en = String(h.endDate || st).slice(0, 10);
+          return st && todayIso >= st && todayIso <= (en || st);
+        });
+        const isHoliday = isSunday || Boolean(matchedHol);
+        const rec = state.attendance.find((a) => String(a.date || "").slice(0, 10) === todayIso) || null;
+        const m1 = String(rec?.meeting1Status || rec?.status || "").trim().toUpperCase();
+        const m2 = String(rec?.meeting2Status || m1).trim().toUpperCase();
+        let label = "दर्ज करें";
+        let icon = "➕";
+        let style = "background:#fef3c7;color:#78350f;border:1.5px solid #f59e0b;font-weight:800;";
+        let saved = false;
+        if (isHoliday && !m1 && !m2) {
+          label = matchedHol ? `अवकाश (${matchedHol.name || "छुट्टी"})` : "रविवार अवकाश";
+          icon = "🏖️";
+          style = "background:#e0f2fe;color:#075985;border:1.5px solid #38bdf8;font-weight:800;";
+        } else if (m1 || m2) {
+          saved = true;
+          const p1 = m1 === "PRESENT" || m1 === "P";
+          const p2 = m2 === "PRESENT" || m2 === "P";
+          const l1 = m1 === "LEAVE" || m1 === "L" || m1 === "CL";
+          const l2 = m2 === "LEAVE" || m2 === "L" || m2 === "CL";
+          if (p1 && p2) {
+            label = "उपस्थित (P)";
+            icon = "✅";
+            style = "background:#dcfce7;color:#14532d;border:1.5px solid #22c55e;font-weight:800;";
+          } else if (p1 || p2) {
+            label = "अर्ध-दिवस (Half Day)";
+            icon = "🕒";
+            style = "background:#fef3c7;color:#78350f;border:1.5px solid #f59e0b;font-weight:800;";
+          } else if (l1 || l2) {
+            label = "अवकाश (CL)";
+            icon = "🟡";
+            style = "background:#ffedd5;color:#9a3412;border:1.5px solid #fb923c;font-weight:800;";
+          } else {
+            label = "अनुपस्थित (A)";
+            icon = "❌";
+            style = "background:#fee2e2;color:#7f1d1d;border:1.5px solid #ef4444;font-weight:800;";
+          }
+        }
+        return { todayIso, isHoliday, rec, m1, m2, saved, label, icon, style };
+      };
+
+      const openQuickTodayTeacherAttModal = () => {
+        const info = getTodayTeacherAttInfo();
+        const t = state.teacher;
+        if (!t) return;
+        let overlay = document.getElementById("tpTodayAttModalOverlay");
+        if (!overlay) {
+          overlay = document.createElement("div");
+          overlay.id = "tpTodayAttModalOverlay";
+          overlay.style.cssText = "position:fixed;inset:0;z-index:9950;background:rgba(15,23,42,0.58);display:none;align-items:center;justify-content:center;padding:14px;";
+          overlay.innerHTML = `
+            <div style="width:min(460px,95vw);background:#fff;color:#0f172a;border-radius:16px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,0.35);border:1px solid #cbd5e1;" role="dialog" aria-modal="true">
+              <div style="padding:13px 16px;background:linear-gradient(135deg,#123666,#1d4ed8);color:#fff;display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:15px;">📋 आज की उपस्थिति दर्ज / अपडेट करें</strong>
+                <button type="button" id="tpAttCloseX" style="background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:8px;width:32px;height:32px;font-weight:800;cursor:pointer;">✕</button>
+              </div>
+              <div id="tpTodayAttModalBody" style="padding:15px 16px;"></div>
+            </div>
+          `;
+          document.body.appendChild(overlay);
+          overlay.addEventListener("click", (ev) => { if (ev.target === overlay) overlay.style.display = "none"; });
+          overlay.querySelector("#tpAttCloseX")?.addEventListener("click", () => { overlay.style.display = "none"; });
+        }
+        const body = overlay.querySelector("#tpTodayAttModalBody");
+        const initM1 = info.m1 === "P" ? "PRESENT" : (info.m1 === "A" ? "ABSENT" : (info.m1 === "L" || info.m1 === "CL" ? "LEAVE" : (info.m1 || "PRESENT")));
+        const initM2 = info.m2 === "P" ? "PRESENT" : (info.m2 === "A" ? "ABSENT" : (info.m2 === "L" || info.m2 === "CL" ? "LEAVE" : (info.m2 || initM1)));
+        body.innerHTML = `
+          <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#1e3a8a;font-weight:700;">
+            👩‍🏫 ${escapeHtml(t.fullName || "-")} • दिनांक: <strong>${escapeHtml(info.todayIso)}</strong>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
+            <button type="button" class="btn btn-sm tp-quick-preset" data-st="PRESENT" style="background:#dcfce7;color:#14532d;border:1.5px solid #22c55e;font-weight:800;">✅ उपस्थित</button>
+            <button type="button" class="btn btn-sm tp-quick-preset" data-st="LEAVE" style="background:#fef3c7;color:#78350f;border:1.5px solid #f59e0b;font-weight:800;">🟡 अवकाश</button>
+            <button type="button" class="btn btn-sm tp-quick-preset" data-st="ABSENT" style="background:#fee2e2;color:#7f1d1d;border:1.5px solid #ef4444;font-weight:800;">❌ अनुपस्थित</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+            <div>
+              <label for="tpAttM1Sel" style="display:block;font-size:12px;font-weight:800;margin-bottom:4px;color:#334155;">प्रथम मीटिंग (M1)</label>
+              <select id="tpAttM1Sel" class="form-control">
+                <option value="PRESENT" ${initM1 === "PRESENT" ? "selected" : ""}>उपस्थित (Present)</option>
+                <option value="LEAVE" ${initM1 === "LEAVE" ? "selected" : ""}>अवकाश (Leave)</option>
+                <option value="ABSENT" ${initM1 === "ABSENT" ? "selected" : ""}>अनुपस्थित (Absent)</option>
+              </select>
+            </div>
+            <div>
+              <label for="tpAttM2Sel" style="display:block;font-size:12px;font-weight:800;margin-bottom:4px;color:#334155;">द्वितीय मीटिंग (M2)</label>
+              <select id="tpAttM2Sel" class="form-control">
+                <option value="PRESENT" ${initM2 === "PRESENT" ? "selected" : ""}>उपस्थित (Present)</option>
+                <option value="LEAVE" ${initM2 === "LEAVE" ? "selected" : ""}>अवकाश (Leave)</option>
+                <option value="ABSENT" ${initM2 === "ABSENT" ? "selected" : ""}>अनुपस्थित (Absent)</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" id="tpAttCancelBtn">रद्द करें</button>
+            <button type="button" class="btn btn-primary btn-sm" id="tpAttSaveBtn" style="font-weight:800;min-width:130px;">💾 उपस्थिति सेव करें</button>
+          </div>
+        `;
+        const m1Sel = body.querySelector("#tpAttM1Sel");
+        const m2Sel = body.querySelector("#tpAttM2Sel");
+        body.querySelectorAll(".tp-quick-preset").forEach((pb) => {
+          pb.addEventListener("click", () => {
+            const v = pb.getAttribute("data-st") || "PRESENT";
+            if (m1Sel) m1Sel.value = v;
+            if (m2Sel) m2Sel.value = v;
+          });
+        });
+        body.querySelector("#tpAttCancelBtn")?.addEventListener("click", () => { overlay.style.display = "none"; });
+        body.querySelector("#tpAttSaveBtn")?.addEventListener("click", async () => {
+          const saveBtn = body.querySelector("#tpAttSaveBtn");
+          saveBtn.disabled = true;
+          saveBtn.textContent = "सेव हो रहा है...";
+          try {
+            const allAtt = await fetchSchoolEntity(session, "attendance", false).catch(() => []);
+            const recId = Number(info.rec?.id || 0) > 0
+              ? Number(info.rec.id)
+              : await allocateNextEntityId(session, "maxAttendanceId", allAtt || []);
+            const isAdmin = isWebAdminRole(session.role, session.username) || Boolean(session.isAdminModeOn);
+            const payload = {
+              id: recId,
+              date: info.todayIso,
+              sessionId: Number(session.activeSessionId || 1),
+              currentSessionId: Number(session.activeSessionId || 1),
+              targetType: "TEACHER",
+              targetId: teacherId,
+              classId: -1,
+              meeting1Status: m1Sel.value,
+              meeting2Status: m2Sel.value,
+              remarks: isAdmin ? TEACHER_ATT_REMARKS.ADMIN : TEACHER_ATT_REMARKS.STANDARD,
+              updatedAt: Date.now()
+            };
+            await saveTeacherAttendanceItem(session, payload);
+            logWebActivity(
+              session,
+              "SAVE_TEACHER_ATTENDANCE",
+              `अध्यापक प्रोफ़ाइल से ${t.fullName} की आज की उपस्थिति (${m1Sel.value}/${m2Sel.value}) सेव की गई`,
+              `TeacherId: ${teacherId} • Date: ${info.todayIso}`
+            ).catch(() => {});
+            overlay.style.display = "none";
+            showToast("अध्यापक की आज की उपस्थिति सफलतापूर्वक सेव हो गई ✓");
+            await loadData(true);
+          } catch (err) {
+            showToast(`उपस्थिति सेव करने में त्रुटि: ${err?.message || err}`, true);
+            saveBtn.disabled = false;
+            saveBtn.textContent = "💾 उपस्थिति सेव करें";
+          }
+        });
+        overlay.style.display = "flex";
+      };
+
       const renderHero = () => {
         const t = state.teacher;
         const classMap = new Map(state.classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
@@ -375,6 +542,7 @@
         const avatarHtml = photo
           ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(t.fullName || "")}" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
           : escapeHtml(initials);
+        const todayAtt = getTodayTeacherAttInfo();
 
         heroMount.innerHTML = `
           <div class="profile-hero">
@@ -390,7 +558,10 @@
                     कोड: <strong>${escapeHtml(t.employeeCode || `#${t.id}`)}</strong> • मोबाइल: ${escapeHtml(t.mobileNumber || "-")}
                     ${online ? ` • <span style="color:#86efac;font-weight:800;">● ऑनलाइन</span>` : (lastSeenText ? ` • अंतिम सक्रिय: ${escapeHtml(lastSeenText)}` : "")}
                   </div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;align-items:center;">
+                    <button type="button" id="heroTodayTeacherAttBtn" class="hero-pill" style="${todayAtt.style}cursor:pointer;min-height:34px;padding:5px 12px;" title="आज की उपस्थिति दर्ज या अपडेट करने के लिए क्लिक करें">
+                      ${todayAtt.icon} आज की उपस्थिति: ${escapeHtml(todayAtt.label)}${todayAtt.saved ? " ✎" : ""}
+                    </button>
                     <span class="hero-pill">💰 मूल वेतन: ₹${Number(t.baseSalary || 0).toLocaleString("en-IN")}/माह</span>
                     ${ctName ? `<span class="hero-pill">🏫 कक्षाध्यापक: ${escapeHtml(ctName)}</span>` : ""}
                     <span class="hero-pill">⏰ साप्ताहिक कालांश: ${state.periods.length}</span>
@@ -408,6 +579,7 @@
           </div>
         `;
 
+        document.getElementById("heroTodayTeacherAttBtn")?.addEventListener("click", openQuickTodayTeacherAttModal);
         document.getElementById("printTeacherProfileBtn")?.addEventListener("click", printTeacherProfile);
       };
 
@@ -815,6 +987,7 @@
             salaries,
             periods,
             timingNode,
+            holidays,
             photosMap,
             presenceMap
           ] = await Promise.all([
@@ -825,6 +998,7 @@
             fetchSchoolEntity(session, "salary_payments", forceRefresh).catch(() => []),
             fetchSchoolEntity(session, "time_table", forceRefresh).catch(() => []),
             fetchSchoolEntity(session, "School_Timing", forceRefresh).catch(() => null),
+            fetchSchoolEntity(session, "holidays", forceRefresh).catch(() => []),
             fetchTeacherPhotosMap(session, forceRefresh).catch(() => new Map()),
             fetchTeacherPresenceMap(session).catch(() => new Map())
           ]);
@@ -843,6 +1017,8 @@
           );
           state.salaries = (salaries || []).filter((s) => Number(s.teacherId) === teacherId);
           state.periods = (periods || []).filter((p) => Number(p.teacherId) === teacherId || Number(p.secondTeacherId) === teacherId);
+          state.holidays = holidays || [];
+          state.timingNode = timingNode || null;
           state.photosMap = photosMap || new Map();
           state.presenceMap = presenceMap || new Map();
 
