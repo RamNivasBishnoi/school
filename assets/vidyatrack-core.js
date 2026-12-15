@@ -6885,22 +6885,31 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
         </div>
       </div>
       <div class="header-actions">
-        ${canSwitchSession ? `
-          <button type="button" class="icon-btn" id="shellSessionSwitchBtn" title="शैक्षणिक सत्र बदलें (केवल मेरे लिए या सभी यूजर्स के लिए)" style="${isPersonalSessView ? "background:#fef3c7;color:#92400e;border:1.5px solid #f59e0b;font-weight:800;" : "background:#e0f2fe;color:#075985;border:1.5px solid #38bdf8;font-weight:800;"}">
-            📅 ${escapeHtml(session.activeSessionName)} ▾
+        <div class="header-quick-group">
+          <button type="button" class="icon-btn hdr-notif-btn" id="shellNotifHubBtn" title="नोटिफिकेशन कंट्रोल सेंटर व अलर्ट" aria-label="नोटिफिकेशन कंट्रोल सेंटर">
+            <span aria-hidden="true">📬</span><span class="hdr-btn-label">सूचना</span>
           </button>
-        ` : ""}
-        ${showAdminToggle ? `
-          <button type="button" class="admin-mode-toggle ${isAdminModeOn ? "on" : ""}" id="shellAdminModeToggleBtn" role="switch" aria-checked="${isAdminModeOn ? "true" : "false"}" title="${isAdminModeOn ? "Admin Mode बंद करें (Teacher Portal)" : "Admin Mode चालू करें (Home Page)"}">
-            <span class="amt-label">🛡️ Admin</span>
-            <span class="amt-track"><span class="amt-knob"></span></span>
+          ${onRefresh ? `<button type="button" class="icon-btn hdr-square-btn" id="shellRefreshBtn" title="डेटा रीफ़्रेश करें" aria-label="डेटा रीफ़्रेश करें">↻</button>` : ""}
+          <button type="button" class="icon-btn hdr-more-btn" id="shellMoreToggleBtn" aria-haspopup="true" aria-expanded="false" aria-controls="shellHeaderOverflowPanel" aria-label="अन्य विकल्प" title="सत्र, बेल, मदद व लॉगआउट">
+            <span aria-hidden="true">⋮</span>${(isPersonalSessView || isAdminModeOn) ? `<span class="hdr-more-dot" aria-hidden="true"></span>` : ""}
           </button>
-        ` : ""}
-        ${showBellBtn ? `<button type="button" class="icon-btn" id="shellBellBtn" title="स्वचालित स्कूल बेल व वॉयस अलर्ट">🔔 बेल</button>` : ""}
-        <button type="button" class="icon-btn" id="shellNotifHubBtn" title="नोटिफिकेशन कंट्रोल सेंटर व अलर्ट">📬 सूचना</button>
-        <a href="./help.html" class="icon-btn ${activeKey === "help" ? "active" : ""}" id="shellHelpBtn" title="सहायता व चरणबद्ध गाइड (Help & FAQ)">❓ मदद</a>
-        ${onRefresh ? `<button type="button" class="icon-btn" id="shellRefreshBtn" title="डेटा रीफ़्रेश करें">↻</button>` : ""}
-        <button type="button" class="icon-btn" id="shellLogoutBtn" title="लॉगआउट">बाहर</button>
+        </div>
+        <div class="header-overflow-panel" id="shellHeaderOverflowPanel" role="menu" aria-label="शीर्ष बार विकल्प">
+          ${canSwitchSession ? `
+            <button type="button" class="icon-btn hdr-session-btn ${isPersonalSessView ? "is-personal" : ""}" id="shellSessionSwitchBtn" title="शैक्षणिक सत्र बदलें (केवल मेरे लिए या सभी यूजर्स के लिए)">
+              📅 ${escapeHtml(session.activeSessionName)} ▾
+            </button>
+          ` : ""}
+          ${showAdminToggle ? `
+            <button type="button" class="admin-mode-toggle ${isAdminModeOn ? "on" : ""}" id="shellAdminModeToggleBtn" role="switch" aria-checked="${isAdminModeOn ? "true" : "false"}" title="${isAdminModeOn ? "Admin Mode बंद करें (Teacher Portal)" : "Admin Mode चालू करें (Home Page)"}">
+              <span class="amt-label">🛡️ Admin</span>
+              <span class="amt-track"><span class="amt-knob"></span></span>
+            </button>
+          ` : ""}
+          ${showBellBtn ? `<button type="button" class="icon-btn" id="shellBellBtn" title="स्वचालित स्कूल बेल व वॉयस अलर्ट">🔔 बेल</button>` : ""}
+          <a href="./help.html" class="icon-btn ${activeKey === "help" ? "active" : ""}" id="shellHelpBtn" title="सहायता व चरणबद्ध गाइड (Help & FAQ)">❓ मदद</a>
+          <button type="button" class="icon-btn hdr-logout-btn" id="shellLogoutBtn" title="लॉगआउट">🚪 बाहर</button>
+        </div>
       </div>
     </header>
 
@@ -6993,6 +7002,34 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   };
   document.getElementById("openDrawerBtn")?.addEventListener("click", () => toggleDrawer(true));
   backdrop?.addEventListener("click", () => toggleDrawer(false));
+
+  // Responsive Top-Bar Overflow Menu (Mobile / Tablet prevents overlapping buttons)
+  const moreBtn = document.getElementById("shellMoreToggleBtn");
+  const overflowPanel = document.getElementById("shellHeaderOverflowPanel");
+  const setOverflowOpen = (open) => {
+    if (!overflowPanel || !moreBtn) return;
+    overflowPanel.classList.toggle("open", open);
+    moreBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  moreBtn?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    setOverflowOpen(!overflowPanel?.classList.contains("open"));
+  });
+  overflowPanel?.addEventListener("click", (ev) => {
+    if (ev.target.closest("button, a")) {
+      setOverflowOpen(false);
+    }
+  });
+  document.addEventListener("click", (ev) => {
+    if (!overflowPanel?.classList.contains("open")) return;
+    if (!overflowPanel.contains(ev.target) && !moreBtn?.contains(ev.target)) {
+      setOverflowOpen(false);
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") setOverflowOpen(false);
+  });
+
   document.getElementById("shellLogoutBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("switchUserBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("drawerFullLogoutBtn")?.addEventListener("click", () => fullLogout());
