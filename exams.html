@@ -1933,13 +1933,14 @@
             const wStr = d ? d.writtenStr : (existing && !existing.isAbsent && existing.writtenMarksObtained != null ? String(existing.writtenMarksObtained) : "");
             const oStr = d ? d.oralStr : (existing && !existing.isAbsent && existing.oralMarksObtained != null ? String(existing.oralMarksObtained) : "");
             const valNum = !isAb && valStr !== "" ? Number(valStr) : null;
-            const gr = computeGrade(valNum, maxMarks, isAb);
+            const hasNumericMark = !isAb && valNum !== null && Number.isFinite(valNum);
+            const gr = isAb ? "AB" : (hasNumericMark ? computeGrade(valNum, maxMarks, false) : "");
 
-            let statusHtml = "-";
+            let statusHtml = "";
             if (isAb) {
               absent++;
               statusHtml = `<span class="badge-ab">अनुपस्थित (AB)</span>`;
-            } else if (valNum !== null && Number.isFinite(valNum)) {
+            } else if (hasNumericMark) {
               appeared++;
               if (valNum >= passingMarks) {
                 passed++;
@@ -1952,11 +1953,11 @@
             return `
               <tr>
                 <td class="center">${idx + 1}</td>
-                <td class="center">${escapeHtml(stu.rollNo || "-")}</td>
-                <td><strong>${escapeHtml(stu.fullName || "-")}</strong></td>
-                <td>${escapeHtml(stu.fatherName || "-")}</td>
+                <td class="center">${escapeHtml(stu.rollNo || "")}</td>
+                <td><strong>${escapeHtml(stu.fullName || "")}</strong></td>
+                <td>${escapeHtml(stu.fatherName || "")}</td>
                 <td class="center">${escapeHtml(maxMarks)}</td>
-                ${isSplitMode ? `<td class="center">${isAb ? "-" : escapeHtml(wStr)}</td><td class="center">${isAb ? "-" : escapeHtml(oStr)}</td>` : ""}
+                ${isSplitMode ? `<td class="center">${isAb ? "AB" : escapeHtml(wStr)}</td><td class="center">${isAb ? "AB" : escapeHtml(oStr)}</td>` : ""}
                 <td class="center"><strong>${isAb ? "AB" : (valStr !== "" ? escapeHtml(valStr) : "")}</strong></td>
                 <td class="center"><strong>${escapeHtml(gr)}</strong></td>
                 <td class="center">${statusHtml}</td>
@@ -2037,7 +2038,7 @@
             const cells = colSubIds.map((sId) => {
               const exObj = findMatchingExam(cid, examName, sId);
               const m = findExistingMark(stu.id, exObj, examName, sId);
-              if (!m) return `<td class="center">-</td>`;
+              if (!m) return `<td class="center"></td>`;
               const mx = Number(m.maxMarks || exObj?.maxMarks || 100);
               sumMax += mx;
               if (m.isAbsent) return `<td class="center"><span class="badge-ab">AB</span></td>`;
@@ -2076,16 +2077,16 @@
               </thead>
               <tbody>
                 ${pdfMatrixRows.map((row, idx) => {
-                  const pct = row.pctNum !== null ? row.pctNum.toFixed(1) : "-";
-                  const gr = row.sumMax > 0 && row.hasAnyScore ? computeGrade(row.sumObt, row.sumMax, false) : "-";
+                  const pct = row.pctNum !== null ? row.pctNum.toFixed(1) : "";
+                  const gr = row.sumMax > 0 && row.hasAnyScore ? computeGrade(row.sumObt, row.sumMax, false) : "";
                   return `
                     <tr>
                       <td class="center">${idx + 1}</td>
-                      <td class="center">${escapeHtml(row.stu.rollNo || "-")}</td>
+                      <td class="center">${escapeHtml(row.stu.rollNo || "")}</td>
                       <td><strong>${escapeHtml(row.stu.fullName)}</strong>${row.stu.fatherName ? `<br><small>${escapeHtml(row.stu.fatherName)}</small>` : ""}</td>
                       ${row.cells}
-                      <td class="center"><strong>${row.sumMax > 0 ? `${row.sumObt}/${row.sumMax}` : "-"}</strong></td>
-                      <td class="center">${pct === "-" ? "-" : `${pct}%`}</td>
+                      <td class="center"><strong>${row.sumMax > 0 && row.hasAnyScore ? `${row.sumObt}/${row.sumMax}` : ""}</strong></td>
+                      <td class="center">${pct ? `${pct}%` : ""}</td>
                       <td class="center"><strong>${escapeHtml(gr)}</strong></td>
                     </tr>
                   `;
@@ -2139,8 +2140,8 @@
                     <td><strong>${escapeHtml(stu?.fullName || "-")}</strong></td>
                     <td>${escapeHtml(ex?.examName || m.examName || "-")}</td>
                     <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
-                    <td class="center">${m.isAbsent ? `<span class="badge-ab">AB</span>` : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(mx)}`}</td>
-                    <td class="center"><strong>${escapeHtml(m.grade || "-")}</strong></td>
+                    <td class="center">${m.isAbsent ? `<span class="badge-ab">AB</span>` : (m.marksObtained != null && m.marksObtained !== "" ? `<strong>${escapeHtml(m.marksObtained)}</strong> / ${escapeHtml(mx)}` : "")}</td>
+                    <td class="center"><strong>${escapeHtml(m.grade || "")}</strong></td>
                   </tr>
                 `;
               }).join("")}
