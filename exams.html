@@ -255,8 +255,11 @@
 
           <!-- STANDARD_USER ONLY ACTION BAR -->
           <div id="boardStandardActions" class="no-print" style="display:none;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac;">
-            <button type="button" class="btn btn-primary btn-sm" id="btnBoardLoadNewData">
-              📥 नया रिजल्ट डेटा लोड करें
+            <button type="button" class="btn btn-primary btn-sm" id="btnBoardAutoFetch7Step" style="background:linear-gradient(135deg,#0f766e,#0d9488);border-color:#0f766e;font-weight:800;">
+              🚀 Fetch Data
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnBoardLoadNewData">
+              📥 JSON / CSV इम्पोर्ट
             </button>
             <button type="button" class="btn btn-accent btn-sm" id="btnBoardSyncStudents" disabled>
               🔄 कक्षा में सिंक विद्यार्थी
@@ -2684,6 +2687,11 @@
             : `${boardSelectedClass} (${selSess}) का डेटा अभी क्लाउड में नहीं है`;
         }
 
+        const autoFetchBarBtn = document.getElementById("btnBoardAutoFetch7Step");
+        if (autoFetchBarBtn) {
+          autoFetchBarBtn.textContent = `🚀 Fetch Data for ${selSess || "Session"}`;
+        }
+
         if (boardCurrentRecords.length === 0) {
           if (kpiStrip) kpiStrip.style.display = "none";
           if (searchBar) searchBar.style.display = "none";
@@ -2693,13 +2701,19 @@
               <div style="font-weight:800;font-size:15px;color:var(--text);margin-bottom:6px;">
                 ${escapeHtml(boardSelectedClass)} — सत्र ${escapeHtml(selSess)} का सहेजा गया बोर्ड परिणाम उपलब्ध नहीं है
               </div>
-              <div style="font-size:13px;color:var(--text-muted);max-width:520px;margin:0 auto 12px;line-height:1.5;">
+              <div style="font-size:13px;color:var(--text-muted);max-width:520px;margin:0 auto 14px;line-height:1.5;">
                 ${isBoardStandardUser
-                  ? "ऊपर दिए गए <strong>📥 नया रिजल्ट डेटा लोड करें</strong> बटन से क्लाउड से ताज़ा डेटा रीलोड/इम्पोर्ट करें या <strong>🌐 Live Result देखें</strong> पर क्लिक कर RBSE पोर्टल व राजस्थान नक्शा देखें।"
+                  ? `नीचे दिए गए <strong>Fetch Data for ${escapeHtml(selSess)}</strong> बटन से 7-स्टेप Live Preview द्वारा RBSE पोर्टल से परिणाम सीधे प्राप्त कर क्लाउड में सेव करें।`
                   : "आप सत्र बदलकर पिछले वर्षों के परिणाम देख सकते हैं या ऊपर <strong>🌐 Live Result देखें</strong> पर क्लिक कर RBSE लाइव परिणाम व नक्शा देख सकते हैं।"}
               </div>
+              ${isBoardStandardUser ? `
+                <button type="button" class="btn btn-primary" id="btnBoardEmptyFetch7Step" style="background:linear-gradient(135deg,#0f766e,#0d9488);border-color:#0f766e;font-weight:800;padding:10px 20px;">
+                  🚀 Fetch Data for ${escapeHtml(selSess)}
+                </button>
+              ` : ""}
             </div>
           `;
+          document.getElementById("btnBoardEmptyFetch7Step")?.addEventListener("click", triggerRbse7StepFetch);
           return;
         }
 
@@ -2938,6 +2952,43 @@
       document.getElementById("boardSyncModalCloseBtn")?.addEventListener("click", () => {
         document.getElementById("boardSyncModalOverlay")?.classList.remove("open");
       });
+
+      async function triggerRbse7StepFetch() {
+        if (!isBoardStandardUser) return;
+        const selSess = boardSessionByClass[boardSelectedClass] || previousBoardSessionName(session.activeSessionName || session.sessionKey);
+        const examYear = extractBoardExamYear(selSess);
+        const defaults = { schoolCode: session.schoolCodeNumber || "", schoolName: session.schoolName || "", examYear };
+        try {
+          const { openRbse7StepFetcherModal } = await import("./assets/rbse-web-fetcher.js");
+          openRbse7StepFetcherModal({
+            session,
+            className: boardSelectedClass,
+            sessionName: selSess,
+            examYear,
+            onSaveRecords: async (rawRecords) => {
+              const normalized = (rawRecords || [])
+                .map((o) => parseBoardRecordFromFirebase(o, selSess, boardSelectedClass, defaults))
+                .filter(Boolean);
+              if (normalized.length === 0) {
+                throw new Error("कोई मान्य विद्यार्थी रिकॉर्ड प्राप्त नहीं हुआ।");
+              }
+              boardCurrentRecords = await saveSchoolBoardResultsToCloud(selSess, boardSelectedClass, normalized);
+              renderBoardSchoolResults();
+              showToast(`${boardSelectedClass} (${selSess}) के ${boardCurrentRecords.length} बोर्ड परिणाम सेव किए गए ✓`);
+              await logWebActivity(
+                session,
+                "FETCH_RBSE_BOARD_RESULTS",
+                `7-Step RBSE ऑटो-फ़ेच से ${boardSelectedClass} (${selSess}) के ${boardCurrentRecords.length} परिणाम सेव किए गए`,
+                `${boardSelectedClass} | ${selSess}`
+              ).catch(() => {});
+            }
+          });
+        } catch (err) {
+          showToast(`RBSE फ़ेचर लोड करने में त्रुटि: ${err?.message || err}`, true);
+        }
+      }
+
+      document.getElementById("btnBoardAutoFetch7Step")?.addEventListener("click", triggerRbse7StepFetch);
 
       // STANDARD_USER ONLY: Open "Load New Result Data" modal
       document.getElementById("btnBoardLoadNewData")?.addEventListener("click", () => {
