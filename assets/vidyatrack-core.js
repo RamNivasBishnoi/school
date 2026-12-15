@@ -2215,6 +2215,112 @@ export async function deleteSchoolEntityItem(session, entityName, id) {
   await emitLiveSignal(session, entityName, `${session.sessionKey}/${entityName}/${id}`);
 }
 
+export function normalizeRollKeyWeb(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  if (/^\d+$/.test(s)) {
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) ? String(n) : s;
+  }
+  return s.replace(/\s+/g, "").toLowerCase();
+}
+
+export function findDuplicateRollNumbersWeb(entries = []) {
+  const byKey = new Map();
+  for (const item of (entries || [])) {
+    const clean = String(item?.rollNo ?? "").trim();
+    const key = normalizeRollKeyWeb(clean);
+    if (!key) continue;
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push({
+      id: Number(item?.id || 0),
+      fullName: String(item?.fullName || "").trim() || `Student #${item?.id || ""}`,
+      rollNo: clean
+    });
+  }
+  const duplicates = [];
+  for (const [key, list] of byKey.entries()) {
+    if (list.length > 1) {
+      duplicates.push({ key, rollNo: list[0].rollNo, students: list });
+    }
+  }
+  return duplicates;
+}
+
+export async function saveClassRollNumbersBatchWeb(session, classId, className, updatedEntries = [], allClassActiveStudents = []) {
+  const cid = Number(classId || 0);
+  if (cid <= 0) throw new Error("कृपया सही कक्षा चुनें।");
+
+  const entryById = new Map();
+  for (const e of (updatedEntries || [])) {
+    const sid = Number(e?.id || 0);
+    if (sid <= 0) continue;
+    entryById.set(sid, {
+      id: sid,
+      fullName: String(e?.fullName || "").trim(),
+      oldRollNo: String(e?.oldRollNo ?? "").trim(),
+      rollNo: String(e?.rollNo ?? "").trim()
+    });
+  }
+
+  // Validate uniqueness across ALL active students in the class (updated + untouched)
+  const combinedForCheck = (allClassActiveStudents || []).map((stu) => {
+    const sid = Number(stu?.id || 0);
+    const edited = entryById.get(sid);
+    return {
+      id: sid,
+      fullName: stu?.fullName || edited?.fullName || `Student #${sid}`,
+      rollNo: edited ? edited.rollNo : String(stu?.rollNo ?? "").trim()
+    };
+  });
+  // Include any entry not in allClassActiveStudents (safety fallback)
+  for (const [sid, edited] of entryById.entries()) {
+    if (!combinedForCheck.some((x) => x.id === sid)) {
+      combinedForCheck.push({ id: sid, fullName: edited.fullName, rollNo: edited.rollNo });
+    }
+  }
+
+  const duplicates = findDuplicateRollNumbersWeb(combinedForCheck);
+  if (duplicates.length > 0) {
+    const summary = duplicates
+      .slice(0, 4)
+      .map((d) => `रोल नं. "${d.rollNo}" (${d.students.map((s) => s.fullName).join(", ")})`)
+      .join(" | ");
+    throw new Error(`डुप्लीकेट रोल नंबर सहेजे नहीं जा सकते: ${summary}`);
+  }
+
+  const nowTs = Date.now();
+  const patchPayload = {};
+  let changedCount = 0;
+  for (const [sid, edited] of entryById.entries()) {
+    if (edited.rollNo !== edited.oldRollNo) {
+      patchPayload[`${sid}/rollNo`] = edited.rollNo;
+      patchPayload[`${sid}/updatedAt`] = nowTs;
+      changedCount++;
+    }
+  }
+
+  if (changedCount === 0) {
+    return { changedCount: 0 };
+  }
+
+  const studentsRootPath = resolveSchoolPath(session, "students");
+  await rtdbPatch(session.dataUrl, studentsRootPath, patchPayload, session.webApiKey);
+  clearEntityCache(session, "students");
+  await emitLiveSignal(session, "students", `${session.sessionKey}/students/class_${cid}_rolls`);
+
+  try {
+    await logWebActivity(
+      session,
+      "REARRANGE_ROLL_NUMBERS",
+      `कक्षा ${className || cid} के ${changedCount} विद्यार्थियों के रोल नंबर एक साथ व्यवस्थित/अपडेट किए गए`,
+      `${className || `Class ${cid}`} | ${changedCount} छात्र अपडेट`
+    );
+  } catch (_) {}
+
+  return { changedCount, updatedAt: nowTs };
+}
+
 /**
  * Canonical Student Fee Calculation (Android FeeCalculator.kt exact parity):
  * 1. RTE student => ₹0
