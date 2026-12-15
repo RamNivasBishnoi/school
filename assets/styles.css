@@ -44,47 +44,176 @@ a { color: var(--primary); text-decoration: none; }
   z-index: 40;
   background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
   color: #ffffff;
-  padding: calc(10px + var(--safe-top)) 14px 10px 14px;
+  padding: calc(10px + var(--safe-top)) 12px 10px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   box-shadow: 0 2px 12px rgba(18, 54, 102, 0.22);
+  max-width: 100%;
 }
 
-.header-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
 .menu-btn {
   background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   border-radius: 10px;
-  min-width: 42px;
-  min-height: 42px;
-  font-size: 20px;
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 19px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
-.header-title-wrap { min-width: 0; }
-.header-title { font-size: 16px; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.header-subtitle { font-size: 11.5px; color: rgba(255, 255, 255, 0.88); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.header-title-wrap { min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.header-title { font-size: 15.5px; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-subtitle { font-size: 11.5px; color: rgba(255, 255, 255, 0.9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  position: relative;
+}
+.header-quick-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
 
 .icon-btn {
   background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.26);
   border-radius: 10px;
-  min-height: 40px;
-  padding: 0 11px;
-  font-size: 13px;
-  font-weight: 600;
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-decoration: none;
+  line-height: 1.1;
+}
+.icon-btn:hover { background: rgba(255, 255, 255, 0.25); }
+.hdr-square-btn,
+.hdr-more-btn {
+  min-width: 38px;
+  padding: 0 9px;
+  font-size: 17px;
+  position: relative;
+}
+.hdr-more-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fbbf24;
+  border: 1.5px solid #123666;
+}
+.hdr-btn-label { display: none; }
+.hdr-session-btn {
+  background: #e0f2fe !important;
+  color: #075985 !important;
+  border: 1.5px solid #38bdf8 !important;
+  font-weight: 800 !important;
+}
+.hdr-session-btn.is-personal {
+  background: #fef3c7 !important;
+  color: #92400e !important;
+  border: 1.5px solid #f59e0b !important;
+}
+
+/* Mobile & Tablet (< 1024px): Clean High-Contrast Floating Overflow Dropdown */
+.header-overflow-panel {
+  display: none;
+  position: fixed;
+  top: calc(58px + var(--safe-top));
+  right: 10px;
+  width: min(290px, calc(100vw - 20px));
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28);
+  padding: 10px;
+  z-index: 70;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.header-overflow-panel.open {
+  display: flex;
+}
+.header-overflow-panel .icon-btn {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+.header-overflow-panel .icon-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+.header-overflow-panel .icon-btn.active {
+  background: #e8f0fc;
+  color: #123666;
+  border-color: #1a4d8f;
+}
+.header-overflow-panel .hdr-logout-btn {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.header-overflow-panel .hdr-logout-btn:hover {
+  background: #fee2e2;
+}
+.header-overflow-panel .admin-mode-toggle {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #0f172a;
+  border: 1.5px solid #cbd5e1;
+  font-size: 13.5px;
+}
+.header-overflow-panel .admin-mode-toggle .amt-track {
+  background: #94a3b8;
+}
+.header-overflow-panel .admin-mode-toggle.on {
+  background: #0f766e;
+  border-color: #0d9488;
+  color: #ffffff;
+}
+.header-overflow-panel .admin-mode-toggle.on .amt-track {
+  background: #5eead4;
 }
 
 .drawer-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48); z-index: 80; display: none; }
@@ -745,18 +874,29 @@ tr.clickable-stu-row:active {
 }
 
 @media (max-width: 480px) {
-  .admin-mode-toggle {
-    padding: 4px 8px;
-    font-size: 11px;
-    gap: 4px;
+  .app-header {
+    padding: calc(8px + var(--safe-top)) 10px 8px 10px;
+    gap: 8px;
   }
-  .header-actions {
-    gap: 4px;
+  .header-title {
+    font-size: 14.5px;
+  }
+  .header-subtitle {
+    font-size: 11px;
+  }
+  .header-actions,
+  .header-quick-group {
+    gap: 5px;
   }
   .icon-btn {
     padding: 0 8px;
-    font-size: 11.5px;
+    font-size: 12px;
     min-height: 36px;
+  }
+  .hdr-square-btn,
+  .hdr-more-btn {
+    min-width: 36px;
+    padding: 0 7px;
   }
 }
 
@@ -796,19 +936,113 @@ tr.clickable-stu-row:active {
   }
   body.has-app-shell .app-header {
     margin-left: 264px;
-    padding: 12px 24px;
+    padding: 11px 22px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
   }
   body.has-app-shell .page-container {
     margin-left: 264px;
     max-width: none;
     padding: 20px 26px 40px 26px;
   }
+  .header-left {
+    flex: 1 1 200px;
+  }
   .header-title {
-    font-size: 18px;
+    font-size: 17.5px;
   }
   .header-subtitle {
-    font-size: 12.5px;
+    font-size: 12px;
   }
+}
+
+/* Wide Desktop (>= 1080px): Inline Wrapping Action Bar (Zero Overlap, No Dropdown Needed) */
+@media (min-width: 1080px) {
+  .hdr-more-btn {
+    display: none !important;
+  }
+  .hdr-btn-label {
+    display: inline;
+  }
+  .header-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+    gap: 6px;
+  }
+  .header-quick-group {
+    order: 2;
+  }
+  .header-overflow-panel {
+    order: 1;
+    display: flex !important;
+    position: static;
+    top: auto;
+    right: auto;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    background: transparent;
+    color: #ffffff;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .header-overflow-panel .icon-btn {
+    width: auto;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+  }
+  .header-overflow-panel .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: rgba(255, 255, 255, 0.45);
+  }
+  .header-overflow-panel .icon-btn.active {
+    background: rgba(255, 255, 255, 0.32);
+    color: #ffffff;
+    border-color: #ffffff;
+  }
+  .header-overflow-panel .hdr-logout-btn {
+    background: rgba(220, 38, 38, 0.26);
+    color: #ffffff;
+    border-color: rgba(254, 202, 202, 0.55);
+  }
+  .header-overflow-panel .hdr-logout-btn:hover {
+    background: rgba(220, 38, 38, 0.42);
+  }
+  .header-overflow-panel .admin-mode-toggle {
+    width: auto;
+    min-height: 36px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    color: #ffffff;
+    font-size: 12px;
+  }
+  .header-overflow-panel .admin-mode-toggle .amt-track {
+    background: rgba(255, 255, 255, 0.35);
+  }
+  .header-overflow-panel .admin-mode-toggle.on {
+    background: #0f766e;
+    border-color: #5eead4;
+    color: #ffffff;
+  }
+}
+
+/* Re-open Desktop Layout grid rules */
+@media (min-width: 960px) {
   .kpi-grid {
     grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
     gap: 14px;
