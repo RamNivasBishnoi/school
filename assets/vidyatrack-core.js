@@ -139,6 +139,14 @@ export function getWebTrustedDate(schoolTimingNode = null) {
   return new Date(getWebTrustedNowMs(schoolTimingNode));
 }
 
+export function getLocalIsoDate(dateObj = null) {
+  const dt = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function getWebTrustedTodayIso(schoolTimingNode = null) {
   const dt = getWebTrustedDate(schoolTimingNode);
   const y = dt.getFullYear();
@@ -8150,6 +8158,7 @@ if (typeof document !== "undefined") {
 }
 
 export {
+  PRIMARY_RTDB_URL,
   BOARD_RESULTS_URL,
   ANDROID_APK_DOWNLOAD_URL,
   RESULT_VERIFICATION_RTDB_URL,
