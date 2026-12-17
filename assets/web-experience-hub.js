@@ -21,6 +21,8 @@ import {
   getWebTrustedTodayIso,
   isWebAdminRole,
   getDisplayRoleLabel,
+  ackLiveNotifLocal,
+  dismissWebTaskAlert,
   logWebActivity,
   showToast,
   escapeHtml
@@ -891,6 +893,25 @@ export function initWebNotificationHub(session) {
       if (activeTab === "inbox") {
         const permSupported = typeof Notification !== "undefined";
         const permState = permSupported ? Notification.permission : "unsupported";
+        const resolveInboxHref = (notif) => {
+          const cat = String(notif?.category || "").trim().toUpperCase();
+          const role = String(session.role || "").toUpperCase();
+          const cid = Number(notif?.targetClassId || (Array.isArray(notif?.targetClassIds) ? notif.targetClassIds[0] : 0) || 0);
+          let base = "";
+          let hash = "";
+          if (cat === "ATTENDANCE") base = "./attendance.html";
+          else if (cat.startsWith("EXAM")) base = "./exams.html";
+          else if (cat === "HOMEWORK") base = "./homework.html";
+          else if (cat.startsWith("SALARY")) base = "./teacherPortal.html";
+          else if (cat.startsWith("FEE")) {
+            if (role === "PARENTS") { base = "./parentsPortal.html"; hash = "#fees"; }
+            else base = "./money.html";
+          } else if (cat === "STUDENT") base = "./students.html";
+          else if (cat === "BUS") base = "./dashBoard.html";
+          if (!base) return "";
+          const qs = cid > 0 ? `?classId=${encodeURIComponent(cid)}` : "";
+          return `${base}${qs}${hash}`;
+        };
         bodyEl.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #cbd5e1;">
             <div style="font-size:12.5px;font-weight:700;color:#1e293b;">
@@ -906,22 +927,41 @@ export function initWebNotificationHub(session) {
             : items.map((n) => {
                 const unread = !readIds.has(String(n.id));
                 const dtStr = n.createdAtMs ? new Date(Number(n.createdAtMs)).toLocaleString("hi-IN") : "";
+                const href = resolveInboxHref(n);
                 return `
-                  <div class="vt-notif-item ${unread ? "unread" : ""}">
+                  <div class="vt-notif-item ${unread ? "unread" : ""}" data-nid="${escapeHtml(n.id)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
                     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
                       <strong style="font-size:13.5px;color:#0f172a;">${escapeHtml(n.title || "सूचना")}</strong>
                       <span style="font-size:11px;color:#475569;white-space:nowrap;">${escapeHtml(dtStr)}</span>
                     </div>
                     <div style="font-size:12.5px;color:#334155;margin-top:5px;line-height:1.5;white-space:pre-line;">${escapeHtml(n.message || "")}</div>
-                    <div style="font-size:11px;color:#64748b;margin-top:6px;display:flex;justify-content:space-between;">
-                      <span>प्रेषक: ${escapeHtml(n.senderName || "VidyaTrack")}</span>
-                      <span>${escapeHtml(n.category || "GENERAL")}</span>
+                    <div style="font-size:11px;color:#64748b;margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span>प्रेषक: ${escapeHtml(n.senderName || "VidyaTrack")} • ${escapeHtml(n.category || "GENERAL")}</span>
+                      ${href ? `<span style="color:#1d4ed8;font-weight:800;">खोलें →</span>` : ""}
                     </div>
                   </div>
                 `;
               }).join("")
           }
         `;
+        bodyEl.querySelectorAll(".vt-notif-item").forEach((itemEl) => {
+          itemEl.addEventListener("click", () => {
+            const nid = itemEl.getAttribute("data-nid") || "";
+            const href = itemEl.getAttribute("data-href") || "";
+            if (nid) {
+              readIds.add(String(nid));
+              saveIdSet(NOTIF_READ_KEY, readIds);
+              ackLiveNotifLocal(session, nid);
+              dismissWebTaskAlert(session, `LIVE:${nid}`);
+              updateBadge();
+              itemEl.classList.remove("unread");
+            }
+            if (href) {
+              modal.classList.remove("open");
+              window.location.href = href;
+            }
+          });
+        });
         bodyEl.querySelector("#vtReqBrowserPermBtn")?.addEventListener("click", async () => {
           try {
             const res = await Notification.requestPermission();
@@ -930,7 +970,11 @@ export function initWebNotificationHub(session) {
           } catch (_) {}
         });
         bodyEl.querySelector("#vtMarkAllReadBtn")?.addEventListener("click", () => {
-          items.forEach((it) => readIds.add(String(it.id)));
+          items.forEach((it) => {
+            readIds.add(String(it.id));
+            ackLiveNotifLocal(session, it.id);
+            dismissWebTaskAlert(session, `LIVE:${it.id}`);
+          });
           saveIdSet(NOTIF_READ_KEY, readIds);
           updateBadge();
           renderBody();
