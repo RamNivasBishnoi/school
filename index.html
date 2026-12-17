@@ -14,6 +14,9 @@
 <body>
   <main class="login-shell">
     <div class="login-card">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:4px;">
+        <button type="button" id="loginLangToggleBtn" data-vt-lang-toggle="1" class="btn btn-outline btn-sm" style="min-height:34px;padding:4px 10px;font-size:12px;font-weight:800;">🌐 English</button>
+      </div>
       <div class="brand-crest">🏫</div>
       <h1 style="text-align:center;margin:0;font-size:21px;color:#123666;display:flex;align-items:baseline;justify-content:center;gap:6px;flex-wrap:wrap;">
         <span>VidyaTrack Web Portal</span>
@@ -220,13 +223,20 @@
       escapeHtml,
       BOARD_RESULTS_URL,
       WEB_PORTAL_VERSION,
-      recordWebEmailAndDeviceLog
+      recordWebEmailAndDeviceLog,
+      getWebLang,
+      toggleWebLang
     } from "./assets/vidyatrack-core.js";
     import { initAndroidBrowserAppFab } from "./assets/web-experience-hub.js";
 
     initAndroidBrowserAppFab();
     const vBadge = document.getElementById("webPortalVersionBadge");
     if (vBadge) vBadge.textContent = `v${WEB_PORTAL_VERSION}`;
+    const loginLangBtn = document.getElementById("loginLangToggleBtn");
+    if (loginLangBtn) {
+      loginLangBtn.textContent = getWebLang() === "en" ? "🌐 हिन्दी" : "🌐 English";
+      loginLangBtn.addEventListener("click", () => toggleWebLang());
+    }
 
     attachPasswordEyeToggles(document);
 
