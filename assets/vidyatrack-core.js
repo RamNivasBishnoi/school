@@ -40,6 +40,359 @@ export const auth = getAuth(firebaseApp);
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
 export const WEB_PORTAL_VERSION = "2.8";
 
+// ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
+const VT_WEB_LANG_KEY = "vt_web_lang_v1";
+const _vtOrigTextMap = new WeakMap();
+const _vtOrigAttrMap = new WeakMap();
+let _vtLangObserver = null;
+let _vtLangApplyTimer = null;
+
+// Curated lossless Hindi -> English UI dictionary (longest phrases matched first)
+const VT_HI_TO_EN_DICT = [
+  ["iPhone, iPad व ब्राउज़र के लिए ऑनलाइन स्कूल पोर्टल", "Online School Portal for iPhone, iPad & Web Browser"],
+  ["या ईमेल व पासवर्ड से साइन-इन करें (iPhone के लिए सर्वोत्तम)", "Or sign in with Email & Password (best for iPhone)"],
+  ["ईमेल पता ब्राउज़र में सेव रखें (Remember Email)", "Remember Email in browser"],
+  ["PDF देखें • प्रिंट • शेयर करें (फ़िल्टर परीक्षा मैट्रिक्स)", "View • Print • Share PDF (Filtered Exam Matrix)"],
+  ["अंक पत्रक PDF (प्रिंट / डाउनलोड)", "Marks Sheet PDF (Print / Download)"],
+  ["बदले गए अंक सेव करें", "Save Changed Marks"],
+  ["विद्यार्थी प्रोफ़ाइल संपादन", "Edit Student Profile"],
+  ["विद्यार्थी सूची पर वापस", "Back to Student List"],
+  ["विद्यालय परीक्षा व प्राप्तांक", "School Exams & Marks"],
+  ["विद्यालय परीक्षा व अंक", "School Exams & Marks"],
+  ["विद्यालय बोर्ड परीक्षा परिणाम (Class 10 व 12)", "School Board Exam Results (Class 10 & 12)"],
+  ["बोर्ड परिणाम PDF", "Board Results PDF"],
+  ["बोर्ड परिणाम", "Board Results"],
+  ["Live Result देखें", "View Live Result"],
+  ["अंक प्रविष्टि प्रगति", "Marks Entry Progress"],
+  ["सभी विद्यार्थियों के अंक प्रविष्ट हो चुके हैं", "All students' marks have been entered"],
+  ["बदलाव दर्ज हुए — अब आप विद्यार्थी डेटा क्लाउड में सहेज सकते हैं", "Changes detected — you can now save student data to cloud"],
+  ["विवरण में कोई बदलाव करने पर सेव बटन सक्रिय होगा", "Save button enables once you make a change"],
+  ["विद्यार्थी डेटा व फ़ोटो सीधे क्लाउड व Android App में सिंक होंगे", "Student data & photo sync directly with Cloud & Android App"],
+  ["1. 🎓 कक्षा व प्रवेश विवरण (Class & Admission)", "1. 🎓 Class & Admission Details"],
+  ["2. 🏫 पूर्व विद्यालय व कक्षा विवरण (Previous School)", "2. 🏫 Previous School & Class Details"],
+  ["3. 👤 विद्यार्थी नाम, फ़ोटो व व्यक्तिगत पहचान", "3. 👤 Student Name, Photo & Personal Profile"],
+  ["4. 👨‍👩‍👧 माता-पिता व अभिभावक विवरण", "4. 👨‍👩‍👧 Parents & Guardian Details"],
+  ["5. 🏠 पता व स्कूल बस परिवहन विवरण", "5. 🏠 Address & School Bus Transport"],
+  ["6. 🪪 सामाजिक श्रेणी व सरकारी आईडी विवरण", "6. 🪪 Category & Govt ID Details"],
+  ["विद्यार्थी की प्रोफ़ाइल फ़ोटो", "Student Profile Photo"],
+  ["फ़ोटो चुनें / कैमरा", "Choose Photo / Camera"],
+  ["फ़ोटो हटाएं", "Remove Photo"],
+  ["विद्यार्थी का पूरा नाम *", "Student Full Name *"],
+  ["कक्षा (Class) *", "Class *"],
+  ["SR / प्रवेश संख्या (Admission No)", "SR / Admission No"],
+  ["रोल नंबर (Roll No)", "Roll No"],
+  ["प्रवेश दिनांक (DD/MM/YYYY)", "Admission Date (DD/MM/YYYY)"],
+  ["पिछले सत्र की बकाया फीस (Previous Dues ₹)", "Previous Session Dues (₹)"],
+  ["पिछले सत्र से लाएँ", "Fetch from Previous Session"],
+  ["पूर्व विद्यालय का नाम", "Previous School Name"],
+  ["पूर्व विद्यालय कोड / UDISE", "Previous School Code / UDISE"],
+  ["पूर्व उत्तीर्ण कक्षा", "Previous Passed Class"],
+  ["पूर्व परिणाम (Pass/Grade)", "Previous Result (Pass/Grade)"],
+  ["पूर्व प्रतिशत (%)", "Previous Percentage (%)"],
+  ["लिंग (Gender)", "Gender"],
+  ["जन्म तिथि (DD/MM/YYYY)", "Date of Birth (DD/MM/YYYY)"],
+  ["जन्म स्थान", "Birth Place"],
+  ["पिता का नाम *", "Father's Name *"],
+  ["पिता का नाम", "Father's Name"],
+  ["पिता का मोबाइल", "Father's Mobile"],
+  ["पिता का व्यवसाय", "Father's Occupation"],
+  ["माता का नाम", "Mother's Name"],
+  ["माता का मोबाइल", "Mother's Mobile"],
+  ["माता का व्यवसाय", "Mother's Occupation"],
+  ["अभिभावक का नाम (यदि अन्य)", "Guardian Name (if other)"],
+  ["अभिभावक से संबंध", "Guardian Relation"],
+  ["अभिभावक का मोबाइल", "Guardian Mobile"],
+  ["पिता दिवंगत (Late)", "Father Late"],
+  ["माता दिवंगत (Late)", "Mother Late"],
+  ["अनाथ (Orphan)", "Orphan"],
+  ["वर्तमान पता (Current Address)", "Current Address"],
+  ["स्थायी पता (Permanent Address)", "Permanent Address"],
+  ["स्कूल बस सुविधा", "School Bus Facility"],
+  ["बस रूट चुनें", "Select Bus Route"],
+  ["बस स्टॉप का नाम", "Bus Stop Name"],
+  ["वर्ग (Category)", "Category"],
+  ["जाति (Caste)", "Caste"],
+  ["धर्म (Religion)", "Religion"],
+  ["भाई-बहन संख्या", "Siblings Count"],
+  ["विद्यार्थी आधार नं.", "Student Aadhaar No."],
+  ["जन आधार नं.", "Jan Aadhaar No."],
+  ["पिता का आधार नं.", "Father's Aadhaar No."],
+  ["माता का आधार नं.", "Mother's Aadhaar No."],
+  ["विद्यार्थी जोड़ें", "Add Student"],
+  ["विद्यार्थी सहेजें", "Save Student"],
+  ["नया विद्यार्थी जोड़ें", "Add New Student"],
+  ["विद्यार्थी एडिट", "Edit Student"],
+  ["रोल नं. व्यवस्थित करें", "Arrange Roll Numbers"],
+  ["रोल नंबर", "Roll No."],
+  ["रोल नं.", "Roll No."],
+  ["कुल स्टेप:", "Total Steps:"],
+  ["✓ पूर्ण:", "✓ Done:"],
+  ["बाकी:", "Remaining:"],
+  ["पूर्ण:", "Done:"],
+  ["1. कक्षा व प्रवेश", "1. Class & Adm."],
+  ["2. पूर्व विद्यालय", "2. Prev. School"],
+  ["3. विद्यार्थी नाम", "3. Student Name"],
+  ["4. अभिभावक", "4. Parents"],
+  ["5. पता व बस", "5. Address & Bus"],
+  ["6. श्रेणी व आईडी", "6. Category & IDs"],
+  ["सभी विषय (समग्र सूची)", "All Subjects (Consolidated)"],
+  ["सभी विषय", "All Subjects"],
+  ["सभी परीक्षाएं", "All Exams"],
+  ["सभी कक्षाएं", "All Classes"],
+  ["कक्षा चुनें", "Select Class"],
+  ["परीक्षा चुनें", "Select Exam"],
+  ["विषय चुनें", "Select Subject"],
+  ["ऑटो ओरिएंटेशन", "Auto Orientation"],
+  ["पोर्ट्रेट (Portrait)", "Portrait"],
+  ["लैंडस्केप (Landscape)", "Landscape"],
+  ["कुल लक्ष्य", "Total Target"],
+  ["दर्ज (Done)", "Entered"],
+  ["शेष (Pending)", "Pending"],
+  ["पूर्ण", "Done"],
+  ["बाकी", "Pending"],
+  ["घटते क्रम", "High to Low"],
+  ["बढ़ते क्रम", "Low to High"],
+  ["विद्यालय प्रोफ़ाइल व एडमिन मोबाइल", "School Profile & Admin Mobile"],
+  ["RBSE बोर्ड रिज़ल्ट वेब पेज ↗", "RBSE Board Results Web Page ↗"],
+  ["यूज़र बदलें (Step 2)", "Switch User (Step 2)"],
+  ["पूर्ण लॉगआउट (Email + User)", "Full Logout (Email + User)"],
+  ["शैक्षणिक सत्र बदलें (Academic Session Switcher)", "Academic Session Switcher"],
+  ["केवल मेरे लिए बदलें", "Switch Only For Me"],
+  ["सभी यूजर्स के लिए बदलें", "Switch For All Users"],
+  ["सत्र बदलें:", "Switch Session:"],
+  ["सत्र:", "Session:"],
+  ["सत्र", "Session"],
+  ["कोड:", "Code:"],
+  ["2. स्कूल यूज़र लॉगिन", "2. School User Login"],
+  ["Google से साइन-इन करें (Google Sign-In)", "Sign in with Google"],
+  ["ईमेल से साइन-इन करें", "Sign in with Email"],
+  ["नया ईमेल खाता बनाएं", "Create Email Account"],
+  ["पासवर्ड रीसेट", "Reset Password"],
+  ["ईमेल पता (Email)", "Email Address"],
+  ["पासवर्ड (Password)", "Password"],
+  ["क्लाउड साइन-इन सफल", "Cloud Sign-In Successful"],
+  ["ईमेल बदलें", "Change Email"],
+  ["स्कूल पासवर्ड", "School Password"],
+  ["डैशबोर्ड", "Dashboard"],
+  ["अभिभावक पोर्टल", "Parents Portal"],
+  ["अध्यापक पोर्टल", "Teacher Portal"],
+  ["कक्षाएं व विषय", "Classes & Subjects"],
+  ["फीस व वेतन", "Fees & Salary"],
+  ["परीक्षा व बोर्ड रिज़ल्ट", "Exams & Board Results"],
+  ["परीक्षा व बोर्ड", "Exams & Board"],
+  ["मेरी प्रोफ़ाइल व पासवर्ड", "My Profile & Password"],
+  ["सहायता एवं गाइड (FAQ)", "Help & Guide (FAQ)"],
+  ["विद्यार्थी", "Students"],
+  ["अध्यापक", "Teachers"],
+  ["उपस्थिति", "Attendance"],
+  ["गृहकार्य", "Homework"],
+  ["कालांश", "Periods"],
+  ["अवकाश", "Holidays"],
+  ["सूचना", "Alerts"],
+  ["बेल", "Bell"],
+  ["मदद", "Help"],
+  ["बाहर", "Logout"],
+  ["रद्द करें", "Cancel"],
+  ["बंद करें", "Close"],
+  ["ठीक है", "OK"],
+  ["सेव करें", "Save"],
+  ["खोजें", "Search"],
+  ["प्रिंट", "Print"],
+  ["शेयर करें", "Share"],
+  ["डाउनलोड", "Download"],
+  ["सभी", "All"],
+  ["सक्रिय (Active)", "Active"],
+  ["निष्क्रिय (Inactive / TC)", "Inactive / TC"],
+  ["नहीं (Regular)", "No (Regular)"],
+  ["हाँ (RTE)", "Yes (RTE)"],
+  ["नहीं (No Bus)", "No Bus"],
+  ["हाँ (Bus User)", "Yes (Bus User)"],
+  ["रूट चुनें", "Select Route"],
+  ["मेरा सब्सक्रिप्शन व प्लान", "My Subscription & Plans"],
+  ["मेरा सब्सक्रिप्शन", "My Subscription"],
+  ["प्लान चुनें / रिन्यू करें", "Choose Plan / Renew"],
+  ["सब्सक्रिप्शन समाप्त हो गया है!", "Subscription Expired!"],
+  ["सब्सक्रिप्शन अवधि समाप्त", "Subscription Period Expired"],
+  ["अस्थायी एक्सेस सक्रिय", "Temporary Access Active"],
+  ["सत्यापन प्रतीक्षारत", "Verification Pending"],
+  ["पेमेंट विवरण भेजें", "Submit Payment Details"],
+  ["कक्षा अध्यापक प्रोफ़ाइल अनुमति", "Class Teacher Profile Permissions"],
+  ["कक्षा अध्यापक अनुमति", "Class Teacher Permissions"],
+  ["छुपाएं (Hidden)", "Hidden"],
+  ["केवल देखें (View Only)", "View Only"],
+  ["एडिट योग्य (Editable)", "Editable"],
+  ["सभी फ़ील्ड एडिट योग्य करें", "Make All Fields Editable"],
+  ["सभी कक्षाओं पर लागू करें", "Apply to All Classes"],
+  ["अनुमतियां सहेजें", "Save Permissions"]
+];
+
+export function getWebLang() {
+  try {
+    const saved = String(localStorage.getItem(VT_WEB_LANG_KEY) || "hi").trim().toLowerCase();
+    return saved === "en" ? "en" : "hi";
+  } catch (_) {
+    return "hi";
+  }
+}
+
+export function isWebHindi() {
+  return getWebLang() !== "en";
+}
+
+export function webTr(hiText, enText) {
+  return isWebHindi() ? hiText : enText;
+}
+
+function _translateStringToEnglish(raw) {
+  if (!raw || typeof raw !== "string") return raw;
+  // Quick ASCII skip (zero overhead for already-English or numeric strings)
+  if (!/[\u0900-\u097F]/.test(raw)) return raw;
+  let out = raw;
+  for (let i = 0; i < VT_HI_TO_EN_DICT.length; i++) {
+    const [hi, en] = VT_HI_TO_EN_DICT[i];
+    if (out.includes(hi)) {
+      out = out.split(hi).join(en);
+    }
+  }
+  return out;
+}
+
+export function applyWebLanguageToDom(root = document.body) {
+  if (typeof document === "undefined") return;
+  const lang = getWebLang();
+  document.documentElement.lang = lang;
+
+  // Update all language toggle button labels
+  document.querySelectorAll("[data-vt-lang-toggle]").forEach((btn) => {
+    btn.textContent = lang === "en" ? "🌐 हिन्दी" : "🌐 English";
+    btn.setAttribute("title", lang === "en" ? "Switch to Hindi (हिन्दी)" : "Switch to English");
+  });
+
+  if (!root) return;
+
+  // Explicit data-i18n-hi / data-i18n-en elements
+  root.querySelectorAll("[data-i18n-hi][data-i18n-en]").forEach((el) => {
+    const target = lang === "en" ? el.getAttribute("data-i18n-en") : el.getAttribute("data-i18n-hi");
+    if (target !== null && el.textContent !== target) {
+      el.textContent = target;
+    }
+  });
+
+  // Walk text nodes & key attributes (placeholder, title, aria-label)
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const p = node.parentElement;
+      if (!p) return NodeFilter.FILTER_REJECT;
+      const tag = p.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEXTAREA") {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (p.closest("[data-vt-no-i18n]") || p.closest("[data-vt-lang-toggle]")) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+
+  let n;
+  while ((n = walker.nextNode())) {
+    if (lang === "en") {
+      if (!_vtOrigTextMap.has(n)) {
+        if (!/[\u0900-\u097F]/.test(n.nodeValue || "")) continue;
+        _vtOrigTextMap.set(n, n.nodeValue);
+      }
+      const orig = _vtOrigTextMap.get(n);
+      const translated = _translateStringToEnglish(orig);
+      if (translated !== n.nodeValue) {
+        n.nodeValue = translated;
+      }
+    } else if (_vtOrigTextMap.has(n)) {
+      const orig = _vtOrigTextMap.get(n);
+      if (orig !== n.nodeValue) {
+        n.nodeValue = orig;
+      }
+    }
+  }
+
+  const attrNames = ["placeholder", "title", "aria-label"];
+  root.querySelectorAll("[placeholder],[title],[aria-label]").forEach((el) => {
+    if (el.hasAttribute("data-vt-lang-toggle") || el.closest("[data-vt-no-i18n]")) return;
+    let saved = _vtOrigAttrMap.get(el);
+    if (lang === "en") {
+      if (!saved) {
+        saved = {};
+        attrNames.forEach((a) => {
+          if (el.hasAttribute(a)) saved[a] = el.getAttribute(a);
+        });
+        _vtOrigAttrMap.set(el, saved);
+      }
+      attrNames.forEach((a) => {
+        if (saved[a]) {
+          const tr = _translateStringToEnglish(saved[a]);
+          if (tr !== el.getAttribute(a)) el.setAttribute(a, tr);
+        }
+      });
+    } else if (saved) {
+      attrNames.forEach((a) => {
+        if (saved[a] !== undefined && saved[a] !== el.getAttribute(a)) {
+          el.setAttribute(a, saved[a]);
+        }
+      });
+    }
+  });
+}
+
+function _ensureWebLangObserver() {
+  if (typeof MutationObserver === "undefined" || typeof document === "undefined" || !document.body) return;
+  if (_vtLangObserver) {
+    _vtLangObserver.disconnect();
+    _vtLangObserver = null;
+  }
+  if (getWebLang() !== "en") return;
+  _vtLangObserver = new MutationObserver(() => {
+    if (_vtLangApplyTimer) clearTimeout(_vtLangApplyTimer);
+    _vtLangApplyTimer = setTimeout(() => {
+      if (getWebLang() === "en") {
+        applyWebLanguageToDom(document.body);
+      }
+    }, 80);
+  });
+  _vtLangObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+export function setWebLang(code, { notify = true } = {}) {
+  const next = String(code || "hi").trim().toLowerCase() === "en" ? "en" : "hi";
+  try { localStorage.setItem(VT_WEB_LANG_KEY, next); } catch (_) {}
+  applyWebLanguageToDom(document.body);
+  _ensureWebLangObserver();
+  try {
+    window.dispatchEvent(new CustomEvent("vt-lang-change", { detail: { lang: next } }));
+  } catch (_) {}
+  if (notify) {
+    showToast(next === "en" ? "Language switched to English" : "भाषा हिन्दी में बदल दी गई");
+  }
+}
+
+export function toggleWebLang() {
+  setWebLang(getWebLang() === "en" ? "hi" : "en");
+}
+
+if (typeof document !== "undefined") {
+  const _bootWebLang = () => {
+    if (getWebLang() === "en") {
+      applyWebLanguageToDom(document.body);
+      _ensureWebLangObserver();
+    } else {
+      document.documentElement.lang = "hi";
+    }
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", _bootWebLang, { once: true });
+  } else {
+    setTimeout(_bootWebLang, 0);
+  }
+}
+
 // ================= TAMPER-RESISTANT WEB INTERNET TIME MANAGER (ANDROID PARITY) =================
 const WEB_TIME_ANCHOR_KEY = "vt_web_internet_time_anchor_v1";
 const WEB_MIN_VALID_EPOCH_MS = 1704067200000; // 2024-01-01T00:00:00Z
@@ -3200,7 +3553,8 @@ export function openBrandedPrintDocument({
   landscape = false,
   orientation = "auto",
   activityLabel = "",
-  extraCss = ""
+  extraCss = "",
+  previewModal = false
 } = {}) {
   const useLandscape = orientation === "landscape"
     ? true
@@ -3409,6 +3763,83 @@ export function openBrandedPrintDocument({
       `${title} PDF प्रिंट/डाउनलोड किया गया`,
       activityLabel || subtitle || title
     ).catch(() => {});
+  }
+
+  if (previewModal) {
+    const existingModal = document.getElementById("vtPdfPreviewModalOverlay");
+    if (existingModal) existingModal.remove();
+    const isEn = !isWebHindi();
+    const overlay = document.createElement("div");
+    overlay.id = "vtPdfPreviewModalOverlay";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:12px;";
+    overlay.innerHTML = `
+      <div style="background:#ffffff;border-radius:16px;width:min(1080px,98vw);height:min(90vh,860px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#123666;color:#ffffff;">
+          <div style="font-weight:800;font-size:14.5px;min-width:0;flex:1 1 200px;">📄 ${escapeHtml(title)}${subtitle ? ` — ${escapeHtml(subtitle)}` : ""}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="vtPreviewPrintBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#16a34a;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:40px;">🖨️ ${isEn ? "Print / Save PDF" : "प्रिंट / PDF सेव"}</button>
+            <button type="button" id="vtPreviewShareBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#0284c7;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:40px;">📤 ${isEn ? "Share" : "शेयर करें"}</button>
+            <button type="button" id="vtPreviewCloseBtn" style="border:1px solid rgba(255,255,255,0.45);border-radius:9px;padding:8px 12px;background:rgba(255,255,255,0.14);color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:40px;">✕ ${isEn ? "Close" : "बंद करें"}</button>
+          </div>
+        </div>
+        <iframe id="vtPreviewDocIframe" title="${escapeHtml(title)}" style="flex:1;width:100%;border:0;background:#e2e8f0;"></iframe>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const pFrame = overlay.querySelector("#vtPreviewDocIframe");
+    const pDoc = pFrame?.contentWindow?.document;
+    if (pDoc) {
+      pDoc.open();
+      pDoc.write(docHtml);
+      pDoc.close();
+    }
+    const closePreview = () => overlay.remove();
+    overlay.querySelector("#vtPreviewCloseBtn")?.addEventListener("click", closePreview);
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) closePreview();
+    });
+    overlay.querySelector("#vtPreviewPrintBtn")?.addEventListener("click", () => {
+      try {
+        pFrame.contentWindow.focus();
+        pFrame.contentWindow.print();
+      } catch (_) {
+        window.print();
+      }
+    });
+    overlay.querySelector("#vtPreviewShareBtn")?.addEventListener("click", async () => {
+      const safeName = `${String(title || "Exam_Matrix").replace(/[^a-zA-Z0-9\u0900-\u097F_-]+/g, "_").slice(0, 48)}.html`;
+      try {
+        const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
+        const file = new File([blob], safeName, { type: "text/html" });
+        if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+          await navigator.share({
+            title: `${title} — ${schoolName}`,
+            text: subtitle || title,
+            files: [file]
+          });
+          return;
+        }
+        if (navigator.share) {
+          await navigator.share({
+            title: `${title} — ${schoolName}`,
+            text: `${title}${subtitle ? ` (${subtitle})` : ""} — ${schoolName}`
+          });
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = safeName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast(isEn ? "Document downloaded for sharing." : "दस्तावेज़ शेयर करने हेतु डाउनलोड हो गया।");
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          showToast(isEn ? "Use Print -> Save as PDF to share." : "शेयर करने के लिए प्रिंट -> Save as PDF का उपयोग करें।");
+        }
+      }
+    });
+    return;
   }
 
   // Hidden iframe print — works reliably without popup-blocker issues on mobile & desktop
@@ -3747,6 +4178,31 @@ export function ackLiveNotifLocal(session, notifId) {
     const set = getAckedLiveNotifIds(session);
     set.add(String(notifId));
     localStorage.setItem(ackKeyForSession(session), JSON.stringify(Array.from(set).slice(-120)));
+  } catch (_) {}
+}
+
+function dismissedTaskAlertKey(session) {
+  return `vt_web_dismissed_alerts_v1_${session?.nodeName || "S"}_${session?.sessionKey || "Y"}_${session?.teacherId || session?.username || "U"}`;
+}
+
+export function getWebDismissedTaskAlerts(session) {
+  try {
+    const raw = localStorage.getItem(dismissedTaskAlertKey(session));
+    const parsed = raw ? JSON.parse(raw) : [];
+    const arr = Array.isArray(parsed) ? parsed.map(String) : [];
+    return new Set(arr);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+export function dismissWebTaskAlert(session, alertKey) {
+  const k = String(alertKey || "").trim();
+  if (!k) return;
+  try {
+    const set = getWebDismissedTaskAlerts(session);
+    set.add(k);
+    localStorage.setItem(dismissedTaskAlertKey(session), JSON.stringify(Array.from(set).slice(-200)));
   } catch (_) {}
 }
 
@@ -4762,44 +5218,45 @@ export async function requireWebAuth(allowedRoles = null) {
 }
 
 export function buildNavigationItems(role) {
+  const isEn = !isWebHindi();
   if (role === "PARENTS") {
     return [
-      { key: "parentsPortal", href: "./parentsPortal.html", icon: "👨‍👩‍👧", label: "अभिभावक पोर्टल" },
-      { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
-      { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड रिज़ल्ट" },
-      { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
-      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" },
-      { key: "help", href: "./help.html", icon: "❓", label: "सहायता एवं गाइड (FAQ)" }
+      { key: "parentsPortal", href: "./parentsPortal.html", icon: "👨‍👩‍👧", label: isEn ? "Parents Portal" : "अभिभावक पोर्टल" },
+      { key: "holidays", href: "./holidays.html", icon: "📅", label: isEn ? "Holidays" : "अवकाश" },
+      { key: "exams", href: "./exams.html", icon: "📝", label: isEn ? "Exams & Board Results" : "परीक्षा व बोर्ड रिज़ल्ट" },
+      { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: isEn ? "RBSE 2011 Map & Villages" : "RBSE 2011 नक्शा व गाँव" },
+      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: isEn ? "My Profile & Password" : "मेरी प्रोफ़ाइल व पासवर्ड" },
+      { key: "help", href: "./help.html", icon: "❓", label: isEn ? "Help & Guide (FAQ)" : "सहायता एवं गाइड (FAQ)" }
     ];
   }
   if (role === "TEACHER") {
     return [
-      { key: "teacherPortal", href: "./teacherPortal.html", icon: "👩‍🏫", label: "अध्यापक पोर्टल" },
-      { key: "students", href: "./students.html", icon: "🎓", label: "विद्यार्थी" },
-      { key: "attendance", href: "./attendance.html", icon: "✅", label: "उपस्थिति" },
-      { key: "homework", href: "./homework.html", icon: "📚", label: "गृहकार्य" },
-      { key: "periods", href: "./periods.html", icon: "🕒", label: "कालांश" },
-      { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड" },
-      { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
-      { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
-      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" },
-      { key: "help", href: "./help.html", icon: "❓", label: "सहायता एवं गाइड (FAQ)" }
+      { key: "teacherPortal", href: "./teacherPortal.html", icon: "👩‍🏫", label: isEn ? "Teacher Portal" : "अध्यापक पोर्टल" },
+      { key: "students", href: "./students.html", icon: "🎓", label: isEn ? "Students" : "विद्यार्थी" },
+      { key: "attendance", href: "./attendance.html", icon: "✅", label: isEn ? "Attendance" : "उपस्थिति" },
+      { key: "homework", href: "./homework.html", icon: "📚", label: isEn ? "Homework" : "गृहकार्य" },
+      { key: "periods", href: "./periods.html", icon: "🕒", label: isEn ? "Periods" : "कालांश" },
+      { key: "exams", href: "./exams.html", icon: "📝", label: isEn ? "Exams & Board" : "परीक्षा व बोर्ड" },
+      { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: isEn ? "RBSE 2011 Map & Villages" : "RBSE 2011 नक्शा व गाँव" },
+      { key: "holidays", href: "./holidays.html", icon: "📅", label: isEn ? "Holidays" : "अवकाश" },
+      { key: "userProfile", href: "./userProfile.html", icon: "👤", label: isEn ? "My Profile & Password" : "मेरी प्रोफ़ाइल व पासवर्ड" },
+      { key: "help", href: "./help.html", icon: "❓", label: isEn ? "Help & Guide (FAQ)" : "सहायता एवं गाइड (FAQ)" }
     ];
   }
   return [
-    { key: "dashBoard", href: "./dashBoard.html", icon: "🏠", label: "डैशबोर्ड" },
-    { key: "students", href: "./students.html", icon: "🎓", label: "विद्यार्थी" },
-    { key: "teachers", href: "./teachers.html", icon: "👩‍🏫", label: "अध्यापक" },
-    { key: "classes", href: "./classes.html", icon: "🏫", label: "कक्षाएं व विषय" },
-    { key: "attendance", href: "./attendance.html", icon: "✅", label: "उपस्थिति" },
-    { key: "homework", href: "./homework.html", icon: "📚", label: "गृहकार्य" },
-    { key: "money", href: "./money.html", icon: "💰", label: "फीस व वेतन" },
-    { key: "exams", href: "./exams.html", icon: "📝", label: "परीक्षा व बोर्ड" },
-    { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: "RBSE 2011 नक्शा व गाँव" },
-    { key: "periods", href: "./periods.html", icon: "🕒", label: "कालांश" },
-    { key: "holidays", href: "./holidays.html", icon: "📅", label: "अवकाश" },
-    { key: "userProfile", href: "./userProfile.html", icon: "👤", label: "मेरी प्रोफ़ाइल व पासवर्ड" },
-    { key: "help", href: "./help.html", icon: "❓", label: "सहायता एवं गाइड (FAQ)" }
+    { key: "dashBoard", href: "./dashBoard.html", icon: "🏠", label: isEn ? "Dashboard" : "डैशबोर्ड" },
+    { key: "students", href: "./students.html", icon: "🎓", label: isEn ? "Students" : "विद्यार्थी" },
+    { key: "teachers", href: "./teachers.html", icon: "👩‍🏫", label: isEn ? "Teachers" : "अध्यापक" },
+    { key: "classes", href: "./classes.html", icon: "🏫", label: isEn ? "Classes & Subjects" : "कक्षाएं व विषय" },
+    { key: "attendance", href: "./attendance.html", icon: "✅", label: isEn ? "Attendance" : "उपस्थिति" },
+    { key: "homework", href: "./homework.html", icon: "📚", label: isEn ? "Homework" : "गृहकार्य" },
+    { key: "money", href: "./money.html", icon: "💰", label: isEn ? "Fees & Salary" : "फीस व वेतन" },
+    { key: "exams", href: "./exams.html", icon: "📝", label: isEn ? "Exams & Board" : "परीक्षा व बोर्ड" },
+    { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: isEn ? "RBSE 2011 Map & Villages" : "RBSE 2011 नक्शा व गाँव" },
+    { key: "periods", href: "./periods.html", icon: "🕒", label: isEn ? "Periods" : "कालांश" },
+    { key: "holidays", href: "./holidays.html", icon: "📅", label: isEn ? "Holidays" : "अवकाश" },
+    { key: "userProfile", href: "./userProfile.html", icon: "👤", label: isEn ? "My Profile & Password" : "मेरी प्रोफ़ाइल व पासवर्ड" },
+    { key: "help", href: "./help.html", icon: "❓", label: isEn ? "Help & Guide (FAQ)" : "सहायता एवं गाइड (FAQ)" }
   ];
 }
 
@@ -6538,28 +6995,449 @@ export async function openBusRouteTimingModal(session, onSaved = null) {
   }
 }
 
-// ==================== WEB SUBSCRIPTION EXPIRY CHECK ====================
+// ==================== PURE-JS OFFLINE UPI QR CODE SVG GENERATOR (ISO/IEC 18004 EC-M) ====================
+const VT_QR_EC_M_SPECS = [
+  null,
+  { ver: 1, total: 26, data: 16, ecPerBlk: 10, g1Cnt: 1, g1Len: 16, g2Cnt: 0, g2Len: 0, align: [] },
+  { ver: 2, total: 44, data: 28, ecPerBlk: 16, g1Cnt: 1, g1Len: 28, g2Cnt: 0, g2Len: 0, align: [6, 18] },
+  { ver: 3, total: 70, data: 44, ecPerBlk: 26, g1Cnt: 1, g1Len: 44, g2Cnt: 0, g2Len: 0, align: [6, 22] },
+  { ver: 4, total: 100, data: 64, ecPerBlk: 18, g1Cnt: 2, g1Len: 32, g2Cnt: 0, g2Len: 0, align: [6, 26] },
+  { ver: 5, total: 134, data: 86, ecPerBlk: 24, g1Cnt: 2, g1Len: 43, g2Cnt: 0, g2Len: 0, align: [6, 30] },
+  { ver: 6, total: 172, data: 108, ecPerBlk: 16, g1Cnt: 4, g1Len: 27, g2Cnt: 0, g2Len: 0, align: [6, 34] },
+  { ver: 7, total: 196, data: 124, ecPerBlk: 18, g1Cnt: 4, g1Len: 31, g2Cnt: 0, g2Len: 0, align: [6, 22, 38] },
+  { ver: 8, total: 242, data: 154, ecPerBlk: 22, g1Cnt: 2, g1Len: 38, g2Cnt: 2, g2Len: 39, align: [6, 24, 42] },
+  { ver: 9, total: 292, data: 182, ecPerBlk: 22, g1Cnt: 3, g1Len: 36, g2Cnt: 2, g2Len: 37, align: [6, 26, 46] },
+  { ver: 10, total: 346, data: 216, ecPerBlk: 26, g1Cnt: 4, g1Len: 43, g2Cnt: 1, g2Len: 44, align: [6, 28, 50] },
+  { ver: 11, total: 404, data: 254, ecPerBlk: 30, g1Cnt: 1, g1Len: 50, g2Cnt: 4, g2Len: 51, align: [6, 30, 54] },
+  { ver: 12, total: 466, data: 290, ecPerBlk: 22, g1Cnt: 6, g1Len: 36, g2Cnt: 2, g2Len: 37, align: [6, 32, 58] }
+];
+
+const VT_GF_EXP = new Uint8Array(512);
+const VT_GF_LOG = new Uint8Array(256);
+(() => {
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    VT_GF_EXP[i] = x;
+    VT_GF_LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i++) VT_GF_EXP[i] = VT_GF_EXP[i - 255];
+})();
+
+function vtGfMul(a, b) {
+  if (a === 0 || b === 0) return 0;
+  return VT_GF_EXP[VT_GF_LOG[a] + VT_GF_LOG[b]];
+}
+
+function vtRsEncode(dataBytes, ecLen) {
+  let gen = [1];
+  for (let i = 0; i < ecLen; i++) {
+    const next = new Array(gen.length + 1).fill(0);
+    const factor = VT_GF_EXP[i];
+    for (let j = 0; j < gen.length; j++) {
+      next[j] ^= gen[j];
+      next[j + 1] ^= vtGfMul(gen[j], factor);
+    }
+    gen = next;
+  }
+  const rem = new Array(ecLen).fill(0);
+  for (let i = 0; i < dataBytes.length; i++) {
+    const lead = dataBytes[i] ^ rem[0];
+    rem.shift();
+    rem.push(0);
+    if (lead !== 0) {
+      for (let j = 0; j < ecLen; j++) {
+        rem[j] ^= vtGfMul(gen[j + 1], lead);
+      }
+    }
+  }
+  return rem;
+}
+
+function vtQrFormatBitsM(maskId) {
+  const data = maskId & 7; // EC M = 00 -> 5-bit value = (0 << 3) | maskId
+  let rem = data << 10;
+  for (let i = 4; i >= 0; i--) {
+    if ((rem >> (i + 10)) & 1) rem ^= 0x537 << i;
+  }
+  return ((data << 10) | rem) ^ 0x5412;
+}
+
+function vtQrVersionBits(ver) {
+  let rem = ver << 12;
+  for (let i = 5; i >= 0; i--) {
+    if ((rem >> (i + 12)) & 1) rem ^= 0x1f25 << i;
+  }
+  return (ver << 12) | rem;
+}
+
+function vtBuildQrMatrix(text) {
+  const utf8 = new TextEncoder().encode(String(text || ""));
+  const spec = VT_QR_EC_M_SPECS.find((s, idx) => {
+    if (!s) return false;
+    const headerBits = 4 + (idx >= 10 ? 16 : 8);
+    return (headerBits + utf8.length * 8) <= s.data * 8;
+  });
+  if (!spec) return null;
+
+  const bits = [];
+  const pushBits = (val, count) => {
+    for (let i = count - 1; i >= 0; i--) bits.push((val >> i) & 1);
+  };
+  pushBits(0b0100, 4); // Byte mode
+  pushBits(utf8.length, spec.ver >= 10 ? 16 : 8);
+  utf8.forEach((b) => pushBits(b, 8));
+  const maxDataBits = spec.data * 8;
+  for (let i = 0; i < 4 && bits.length < maxDataBits; i++) bits.push(0);
+  while (bits.length % 8 !== 0) bits.push(0);
+  const padBytes = [0xec, 0x11];
+  let padIdx = 0;
+  while (bits.length < maxDataBits) {
+    pushBits(padBytes[padIdx % 2], 8);
+    padIdx++;
+  }
+
+  const dataCw = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let b = 0;
+    for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+    dataCw.push(b);
+  }
+
+  const dataBlocks = [];
+  const ecBlocks = [];
+  let off = 0;
+  for (let i = 0; i < spec.g1Cnt; i++) {
+    const blk = dataCw.slice(off, off + spec.g1Len);
+    off += spec.g1Len;
+    dataBlocks.push(blk);
+    ecBlocks.push(vtRsEncode(blk, spec.ecPerBlk));
+  }
+  for (let i = 0; i < spec.g2Cnt; i++) {
+    const blk = dataCw.slice(off, off + spec.g2Len);
+    off += spec.g2Len;
+    dataBlocks.push(blk);
+    ecBlocks.push(vtRsEncode(blk, spec.ecPerBlk));
+  }
+
+  const finalCw = [];
+  const maxBlkLen = Math.max(spec.g1Len, spec.g2Len || 0);
+  for (let c = 0; c < maxBlkLen; c++) {
+    for (let b = 0; b < dataBlocks.length; b++) {
+      if (c < dataBlocks[b].length) finalCw.push(dataBlocks[b][c]);
+    }
+  }
+  for (let c = 0; c < spec.ecPerBlk; c++) {
+    for (let b = 0; b < ecBlocks.length; b++) {
+      finalCw.push(ecBlocks[b][c]);
+    }
+  }
+
+  const size = spec.ver * 4 + 17;
+  const mod = Array.from({ length: size }, () => new Int8Array(size).fill(-1));
+  const isFn = Array.from({ length: size }, () => new Uint8Array(size));
+
+  const setFn = (r, c, val) => {
+    if (r < 0 || c < 0 || r >= size || c >= size) return;
+    mod[r][c] = val ? 1 : 0;
+    isFn[r][c] = 1;
+  };
+  const drawFinder = (top, left) => {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) {
+        const rr = top + dr;
+        const cc = left + dc;
+        if (rr < 0 || cc < 0 || rr >= size || cc >= size) continue;
+        const dark =
+          dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6 &&
+          (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+        setFn(rr, cc, dark);
+      }
+    }
+  };
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  // Alignment patterns
+  const centers = spec.align;
+  for (let i = 0; i < centers.length; i++) {
+    for (let j = 0; j < centers.length; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === centers.length - 1) || (i === centers.length - 1 && j === 0)) continue;
+      const cr = centers[i];
+      const cc = centers[j];
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+          setFn(cr + dr, cc + dc, dark);
+        }
+      }
+    }
+  }
+
+  // Timing strips + dark module
+  for (let i = 8; i < size - 8; i++) {
+    setFn(6, i, i % 2 === 0);
+    setFn(i, 6, i % 2 === 0);
+  }
+  setFn(4 * spec.ver + 9, 8, 1);
+
+  // Format placeholders (filled after mask choice)
+  for (let i = 0; i < 9; i++) {
+    if (i !== 6) {
+      setFn(8, i, 0);
+      setFn(i, 8, 0);
+    }
+  }
+  for (let i = 0; i < 8; i++) {
+    setFn(8, size - 1 - i, 0);
+    if (i < 7) setFn(size - 1 - i, 8, 0);
+  }
+
+  // Version info for V7+
+  if (spec.ver >= 7) {
+    const vBits = vtQrVersionBits(spec.ver);
+    for (let i = 0; i < 18; i++) {
+      const bit = (vBits >> i) & 1;
+      const a = Math.floor(i / 3);
+      const b = size - 11 + (i % 3);
+      setFn(a, b, bit);
+      setFn(b, a, bit);
+    }
+  }
+
+  // Place data bits in standard zig-zag
+  const allBits = [];
+  finalCw.forEach((cw) => {
+    for (let i = 7; i >= 0; i--) allBits.push((cw >> i) & 1);
+  });
+  let bitPtr = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const col = right - j;
+        const upward = ((right + 1) & 2) === 0;
+        const row = upward ? size - 1 - vert : vert;
+        if (!isFn[row][col]) {
+          mod[row][col] = bitPtr < allBits.length ? allBits[bitPtr++] : 0;
+        }
+      }
+    }
+  }
+
+  // Evaluate masks 0..7 for lowest penalty
+  const maskFns = [
+    (r, c) => (r + c) % 2 === 0,
+    (r) => r % 2 === 0,
+    (r, c) => c % 3 === 0,
+    (r, c) => (r + c) % 3 === 0,
+    (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+    (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0,
+    (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0,
+    (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0
+  ];
+
+  let bestMask = 0;
+  let bestScore = Infinity;
+  let bestGrid = null;
+
+  for (let mId = 0; mId < 8; mId++) {
+    const g = mod.map((row, r) => row.map((v, c) => (isFn[r][c] ? v : v ^ (maskFns[mId](r, c) ? 1 : 0))));
+    const fmt = vtQrFormatBitsM(mId);
+    for (let i = 0; i < 6; i++) g[8][i] = (fmt >> (14 - i)) & 1;
+    g[8][7] = (fmt >> 8) & 1;
+    g[8][8] = (fmt >> 7) & 1;
+    g[7][8] = (fmt >> 6) & 1;
+    for (let i = 9; i < 15; i++) g[14 - i][8] = (fmt >> (14 - i)) & 1;
+    for (let i = 0; i < 8; i++) g[8][size - 1 - i] = (fmt >> i) & 1;
+    for (let i = 0; i < 7; i++) g[size - 1 - i][8] = (fmt >> (14 - i)) & 1;
+
+    let penalty = 0;
+    for (let r = 0; r < size; r++) {
+      let runC = 0, prevC = -1, runR = 0, prevR = -1;
+      for (let c = 0; c < size; c++) {
+        if (g[r][c] === prevC) runC++;
+        else { if (runC >= 5) penalty += runC - 2; prevC = g[r][c]; runC = 1; }
+        if (g[c][r] === prevR) runR++;
+        else { if (runR >= 5) penalty += runR - 2; prevR = g[c][r]; runR = 1; }
+      }
+      if (runC >= 5) penalty += runC - 2;
+      if (runR >= 5) penalty += runR - 2;
+    }
+    for (let r = 0; r < size - 1; r++) {
+      for (let c = 0; c < size - 1; c++) {
+        const s = g[r][c] + g[r + 1][c] + g[r][c + 1] + g[r + 1][c + 1];
+        if (s === 0 || s === 4) penalty += 3;
+      }
+    }
+    if (penalty < bestScore) {
+      bestScore = penalty;
+      bestMask = mId;
+      bestGrid = g;
+    }
+  }
+  return bestGrid ? { size, grid: bestGrid, maskId: bestMask, version: spec.ver } : null;
+}
+
+export function renderUpiQrSvg(text, sizePx = 220) {
+  const qr = vtBuildQrMatrix(text);
+  if (!qr) {
+    return `<div style="padding:16px;text-align:center;font-size:12px;color:#475569;border:1px dashed #94a3b8;border-radius:12px;">QR कोड जनरेट नहीं हो सका — नीचे दिए गए UPI ID पर भुगतान करें।</div>`;
+  }
+  const qz = 4;
+  const vb = qr.size + qz * 2;
+  let paths = "";
+  for (let r = 0; r < qr.size; r++) {
+    for (let c = 0; c < qr.size; c++) {
+      if (qr.grid[r][c] === 1) {
+        paths += `<rect x="${c + qz}" y="${r + qz}" width="1" height="1" />`;
+      }
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vb} ${vb}" width="${sizePx}" height="${sizePx}" shape-rendering="crispEdges" role="img" aria-label="UPI Payment QR Code" style="display:block;margin:0 auto;background:#ffffff;border-radius:12px;border:1.5px solid #cbd5e1;">
+    <rect width="${vb}" height="${vb}" fill="#ffffff"/>
+    <g fill="#0f172a">${paths}</g>
+  </svg>`;
+}
+
+// ==================== WEB SUBSCRIPTION PLANS, PAYMENT & EXPIRY CHECK ====================
+function vtSanitizeSubKey(raw) {
+  return String(raw || "").trim().replace(/[.#$\[\]\/]/g, "_");
+}
+
+function vtDefaultSubPlans() {
+  return [
+    { id: "plan_full_school", planCode: "FULL_SCHOOL", titleHi: "Full School Plan", titleEn: "Full School Plan", description: "Standard User, Teacher, Driver और Parents सभी मॉड्यूल क्लाउड सिंक सहित।", amount: 1499, validityDays: 30, includedRoles: ["STANDARD_USER", "TEACHER", "BUS", "PARENTS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "TEACHER", "BUS", "PARENTS"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 1 },
+    { id: "plan_admin_only", planCode: "ADMIN_ONLY", titleHi: "Standard User Plan", titleEn: "Standard User Plan", description: "विद्यालय प्रबंधन एवं कार्यालय उपयोग (Standard User) के सभी फ़ीचर्स।", amount: 499, validityDays: 30, includedRoles: ["STANDARD_USER"], visibleToRoles: ["ADMIN", "STANDARD_USER"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 2 },
+    { id: "plan_standard_teacher", planCode: "STANDARD_PLUS_TEACHER", titleHi: "Standard User + Teacher Plan", titleEn: "Standard User + Teacher Plan", description: "Standard User तथा सभी अध्यापकों के लिए हाजिरी, गृहकार्य व अंक प्रविष्टि।", amount: 999, validityDays: 30, includedRoles: ["STANDARD_USER", "TEACHER"], visibleToRoles: ["ADMIN", "STANDARD_USER", "TEACHER"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 3 },
+    { id: "plan_standard_driver", planCode: "STANDARD_PLUS_DRIVER", titleHi: "Standard User + Driver Plan", titleEn: "Standard User + Driver Plan", description: "Standard User तथा स्कूल बस ड्राइवर लाइव ट्रैकिंग पोर्टल।", amount: 799, validityDays: 30, includedRoles: ["STANDARD_USER", "BUS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "BUS"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 4 },
+    { id: "plan_standard_parents", planCode: "STANDARD_PLUS_PARENTS", titleHi: "Standard User + Parents Plan", titleEn: "Standard User + Parents Plan", description: "Standard User तथा सभी अभिभावकों के लिए फीस रसीद, रिपोर्ट कार्ड व सूचनाएं।", amount: 899, validityDays: 30, includedRoles: ["STANDARD_USER", "PARENTS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "PARENTS"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 5 },
+    { id: "plan_teacher_only", planCode: "TEACHER_ONLY", titleHi: "Teacher Only Plan", titleEn: "Teacher Only Plan", description: "अध्यापक लॉगिन हेतु हाजिरी, गृहकार्य, कालांश एवं परीक्षा अंक प्रविष्टि।", amount: 199, validityDays: 30, includedRoles: ["TEACHER"], visibleToRoles: ["ADMIN", "STANDARD_USER", "TEACHER"], purchasableByRoles: ["ADMIN", "STANDARD_USER", "TEACHER"], isActive: true, sortOrder: 6 },
+    { id: "plan_driver_only", planCode: "DRIVER_ONLY", titleHi: "Driver Only Plan", titleEn: "Driver Only Plan", description: "बस ड्राइवर पोर्टल हेतु रूट उपस्थिति व लाइव लोकेशन।", amount: 149, validityDays: 30, includedRoles: ["BUS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "BUS"], purchasableByRoles: ["ADMIN", "STANDARD_USER", "BUS"], isActive: true, sortOrder: 7 },
+    { id: "plan_parents_only", planCode: "PARENTS_ONLY", titleHi: "Parents Only Plan", titleEn: "Parents Only Plan", description: "अभिभावक पोर्टल हेतु विद्यार्थी उपस्थिति, गृहकार्य, परिणाम व फीस रसीद।", amount: 99, validityDays: 30, includedRoles: ["PARENTS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "PARENTS"], purchasableByRoles: ["ADMIN", "STANDARD_USER", "PARENTS"], isActive: true, sortOrder: 8 }
+  ];
+}
+
+export function computeSubscriptionPlanPricing(plan, nowMs = Date.now()) {
+  const original = Number(plan?.amount || 0);
+  const discPct = Number(plan?.offerDiscountPercent || 0);
+  const cap = Number(plan?.offerMaxCapAmount || 0);
+  const startMs = Number(plan?.offerStartMs || 0);
+  const endMs = Number(plan?.offerEndMs || 0);
+  const offerActive =
+    Boolean(plan?.isOfferEnabled) &&
+    discPct > 0 &&
+    (startMs <= 0 || nowMs >= startMs) &&
+    (endMs <= 0 || nowMs <= endMs);
+  let discountAmount = offerActive ? (original * discPct) / 100 : 0;
+  if (offerActive && cap > 0) discountAmount = Math.min(discountAmount, cap);
+  const effectiveAmount = Math.max(1, Math.round(original - discountAmount));
+  return {
+    originalAmount: original,
+    discountAmount: Math.round(discountAmount),
+    effectiveAmount,
+    offerActive,
+    offerName: String(plan?.offerName || "").trim(),
+    offerDiscountPercent: discPct
+  };
+}
+
+export async function fetchSubscriptionPlansAndUpi() {
+  const [rawPlans, rawUpi] = await Promise.all([
+    rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/Plans").catch(() => null),
+    rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/UPI_Accounts").catch(() => null)
+  ]);
+
+  const toList = (raw) => {
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.filter((x) => x && typeof x === "object");
+    if (typeof raw === "object") return Object.values(raw).filter((x) => x && typeof x === "object");
+    return [];
+  };
+
+  let plans = toList(rawPlans).map((p) => ({
+    id: String(p.id || p.planCode || ""),
+    planCode: String(p.planCode || "CUSTOM"),
+    titleHi: String(p.titleHi || p.titleEn || "Plan"),
+    titleEn: String(p.titleEn || p.titleHi || "Plan"),
+    description: String(p.description || ""),
+    amount: Number(p.amount || 0),
+    validityDays: Number(p.validityDays || 30),
+    includedRoles: Array.isArray(p.includedRoles) ? p.includedRoles : String(p.includedRoles || "ALL").split(",").map((x) => x.trim()).filter(Boolean),
+    visibleToRoles: Array.isArray(p.visibleToRoles) ? p.visibleToRoles : [],
+    purchasableByRoles: Array.isArray(p.purchasableByRoles) ? p.purchasableByRoles : [],
+    isActive: p.isActive !== false,
+    sortOrder: Number(p.sortOrder || 99),
+    offerName: String(p.offerName || ""),
+    offerDiscountPercent: Number(p.offerDiscountPercent || 0),
+    offerMaxCapAmount: Number(p.offerMaxCapAmount || 0),
+    offerStartMs: Number(p.offerStartMs || 0),
+    offerEndMs: Number(p.offerEndMs || 0),
+    isOfferEnabled: Boolean(p.isOfferEnabled)
+  })).sort((a, b) => a.sortOrder - b.sortOrder);
+
+  if (plans.length === 0) plans = vtDefaultSubPlans();
+
+  let upiAccounts = toList(rawUpi).map((u, idx) => ({
+    id: String(u.id || `upi_${idx}`),
+    upiId: String(u.upiId || "9828405629@ybl").trim(),
+    mobileNumber: String(u.mobileNumber || "9828405629").trim(),
+    payeeName: String(u.payeeName || "Vidya Track School ERP").trim(),
+    isPrimary: Boolean(u.isPrimary)
+  })).filter((u) => u.upiId);
+
+  if (upiAccounts.length === 0) {
+    upiAccounts = [{
+      id: "upi_default",
+      upiId: "9828405629@ybl",
+      mobileNumber: "9828405629",
+      payeeName: "Vidya Track School ERP",
+      isPrimary: true
+    }];
+  }
+  upiAccounts.sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
+  return { plans, upiAccounts };
+}
+
 export async function checkWebSubscriptionStatus(session) {
   if (!session) return { expired: false };
   const role = String(session.role || "").toUpperCase();
   const baseRole = String(session.baseRole || role).toUpperCase();
-  // Admin never expires
-  if (role === "ADMIN" || baseRole === "ADMIN") return { expired: false };
-
+  const isAdmin = role === "ADMIN" || baseRole === "ADMIN";
   const schoolCode = String(session.schoolCodeNumber || "").trim();
   if (!schoolCode) return { expired: false };
 
   try {
-    const subNode = await rtdbGet(
-      PRIMARY_RTDB_URL,
-      `Admin_Settings/Aa_Subs/School_Subscriptions/${encodeURIComponent(schoolCode)}`
-    ).catch(() => null);
-    if (!subNode || typeof subNode !== "object") return { expired: false };
+    const rawUser = String(session.username || "").trim();
+    const safeUserKey = vtSanitizeSubKey(rawUser);
+    const payUserKey = vtSanitizeSubKey(`${schoolCode}_${rawUser}`);
+
+    const [subNode, userPayment] = await Promise.all([
+      rtdbGet(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/School_Subscriptions/${encodeURIComponent(schoolCode)}`).catch(() => null),
+      rtdbGet(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/All_Payments/${encodeURIComponent(payUserKey)}`).catch(() => null)
+    ]);
 
     const nowMs = Date.now();
-    const rawUser = String(session.username || "").trim();
-    const safeUserKey = rawUser.replace(/[.#$\[\]\/]/g, "_");
-    const indivPlans = subNode.userIndividualPlans && typeof subNode.userIndividualPlans === "object"
+    const tempAccessMs = Number(userPayment?.temporaryAccessUntilMs || 0);
+    const hasActiveTempAccess = tempAccessMs > nowMs;
+    const verificationStatus = String(userPayment?.verificationStatus || "").trim().toUpperCase();
+    const verifiedUserExpMs = verificationStatus === "VERIFIED" ? Number(userPayment?.expiryTimestamp || 0) : 0;
+
+    if (isAdmin) {
+      return {
+        expired: false,
+        expiryMs: Number(subNode?.planExpiryMs || 0),
+        planTitle: String(subNode?.activePlanTitle || "Admin Unlimited"),
+        temporaryAccessUntilMs: tempAccessMs,
+        verificationStatus,
+        schoolSub: subNode,
+        userPayment
+      };
+    }
+
+    const indivPlans = subNode?.userIndividualPlans && typeof subNode.userIndividualPlans === "object"
       ? subNode.userIndividualPlans
       : {};
     const myIndiv = indivPlans[safeUserKey] || indivPlans[rawUser] || null;
@@ -6567,33 +7445,372 @@ export async function checkWebSubscriptionStatus(session) {
     if (myIndiv && typeof myIndiv === "object") {
       const indivExp = Number(myIndiv.expiryMs || myIndiv.planExpiryMs || 0);
       if (indivExp > 0) {
+        const effExp = Math.max(indivExp, verifiedUserExpMs);
+        const expired = nowMs > effExp && !hasActiveTempAccess;
         return {
-          expired: nowMs > indivExp,
-          expiryMs: indivExp,
-          planTitle: String(myIndiv.planTitle || subNode.activePlanTitle || "Subscription Plan"),
-          isTrial: Boolean(subNode.isInitialTrialPeriod)
+          expired,
+          expiryMs: effExp,
+          planTitle: String(myIndiv.planTitle || subNode?.activePlanTitle || "Subscription Plan"),
+          isTrial: Boolean(subNode?.isInitialTrialPeriod),
+          temporaryAccessUntilMs: tempAccessMs,
+          hasActiveTempAccess,
+          verificationStatus,
+          schoolSub: subNode,
+          userPayment
         };
       }
     }
 
-    const includedRaw = String(subNode.includedRoles || "ALL").trim().toUpperCase();
+    const includedRaw = String(subNode?.includedRoles || "ALL").trim().toUpperCase();
     const roleMatches =
       !includedRaw ||
       includedRaw === "ALL" ||
       includedRaw.split(",").map((x) => x.trim()).some((r) => r === role || r === baseRole || (r === "STANDARD" && role === "STANDARD_USER"));
 
-    const planExp = Number(subNode.planExpiryMs || 0);
-    if (roleMatches && planExp > 0 && nowMs > planExp) {
+    const planExp = Math.max(Number(subNode?.planExpiryMs || 0), verifiedUserExpMs);
+    if (roleMatches && planExp > 0 && nowMs > planExp && !hasActiveTempAccess) {
       return {
         expired: true,
         expiryMs: planExp,
-        planTitle: String(subNode.activePlanTitle || "विद्यालय सब्सक्रिप्शन प्लान"),
-        isTrial: Boolean(subNode.isInitialTrialPeriod)
+        planTitle: String(subNode?.activePlanTitle || "विद्यालय सब्सक्रिप्शन प्लान"),
+        isTrial: Boolean(subNode?.isInitialTrialPeriod),
+        temporaryAccessUntilMs: tempAccessMs,
+        hasActiveTempAccess,
+        verificationStatus,
+        schoolSub: subNode,
+        userPayment
       };
     }
-    return { expired: false, expiryMs: planExp, planTitle: String(subNode.activePlanTitle || "") };
+    return {
+      expired: false,
+      expiryMs: planExp,
+      planTitle: String(subNode?.activePlanTitle || userPayment?.activePlan || "सब्सक्रिप्शन सक्रिय"),
+      isTrial: Boolean(subNode?.isInitialTrialPeriod),
+      temporaryAccessUntilMs: tempAccessMs,
+      hasActiveTempAccess,
+      verificationStatus,
+      schoolSub: subNode,
+      userPayment
+    };
   } catch (_) {
     return { expired: false };
+  }
+}
+
+export async function submitWebSubscriptionPayment(session, { plan, upiAccount, submittedText }) {
+  if (!session || !plan) throw new Error("अमान्य सब्सक्रिप्शन प्लान चयन");
+  const cleanUser = String(session.username || "").trim();
+  const cleanSchool = String(session.schoolCodeNumber || "").trim();
+  const rawRole = String(session.baseRole || session.role || "STANDARD_USER").toUpperCase();
+  const cleanRole = rawRole === "BUS_DRIVER" ? "BUS" : rawRole;
+  const payUserKey = vtSanitizeSubKey(`${cleanSchool}_${cleanUser}`);
+  const nowMs = Date.now();
+  const tempExpiry = nowMs + 24 * 60 * 60 * 1000;
+  const pricing = computeSubscriptionPlanPricing(plan, nowMs);
+
+  const rawText = String(submittedText || "").trim();
+  if (!rawText) throw new Error("कृपया 12-अंकीय UTR / Transaction Ref नंबर या बैंक SMS दर्ज करें।");
+
+  const txnMatch = rawText.match(/(?:Transaction\s*Id|Txn\s*Id|UTR|Ref\s*No|Ref|UPI)\s*[:\-No.]*\s*([A-Za-z0-9]{8,22})/i);
+  const d12Match = rawText.match(/\b(\d{12})\b/);
+  const extractedTxn =
+    (txnMatch && txnMatch[1] ? txnMatch[1].trim() : "") ||
+    (d12Match && d12Match[1] ? d12Match[1].trim() : "") ||
+    (/^[A-Za-z0-9]{8,22}$/.test(rawText) ? rawText : `WEB_${String(nowMs).slice(-8)}`);
+
+  // Prevent duplicate UTR submissions across transactions
+  const existingTxns = await rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/Transactions").catch(() => null);
+  if (existingTxns && typeof existingTxns === "object") {
+    const dup = Object.values(existingTxns).some(
+      (t) => t && String(t.utrNumber || "").trim().toUpperCase() === extractedTxn.toUpperCase()
+    );
+    if (dup) {
+      throw new Error(`यह UTR / Ref नंबर (${extractedTxn}) पहले ही उपयोग किया जा चुका है!`);
+    }
+  }
+
+  const nowDisplay = formatNotifDateTime(nowMs);
+  const prevPay = await rtdbGet(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/All_Payments/${encodeURIComponent(payUserKey)}`).catch(() => null);
+  const upiLabel = upiAccount?.upiId ? `Web UPI (${upiAccount.upiId})` : "Web UPI QR";
+
+  const newAllPay = {
+    ...(prevPay && typeof prevPay === "object" ? prevPay : {}),
+    username: cleanUser,
+    schoolCode: cleanSchool,
+    role: cleanRole,
+    status: "ACTIVE",
+    firstLoginTime: prevPay?.firstLoginTime || nowDisplay,
+    firstLoginMs: Number(prevPay?.firstLoginMs || nowMs),
+    currentEmail: prevPay?.currentEmail || session.firebaseEmail || "",
+    activePlan: plan.titleHi || plan.titleEn || "Subscription Plan",
+    activePlanCode: plan.planCode || "CUSTOM",
+    planType: "PAID",
+    planValidity: `${plan.validityDays || 30} Days`,
+    verificationStatus: "PENDING_VERIFICATION",
+    temporaryAccessUntilMs: tempExpiry,
+    selectedUpiApp: upiLabel,
+    lastPaymentInitiatedTime: nowDisplay,
+    transactionId: extractedTxn,
+    amount: pricing.effectiveAmount,
+    submittedSmsText: rawText,
+    userKey: payUserKey,
+    updatedAt: nowMs
+  };
+
+  const txnId = `TXN_${nowMs}_${extractedTxn.slice(-6)}`;
+  const txnRecord = {
+    id: txnId,
+    schoolCode: cleanSchool,
+    schoolName: String(session.schoolName || "").trim(),
+    username: cleanUser,
+    userRole: cleanRole,
+    planId: String(plan.id || ""),
+    planCode: String(plan.planCode || ""),
+    planTitle: String(plan.titleHi || plan.titleEn || "Subscription Plan"),
+    originalAmount: pricing.originalAmount,
+    discountAmount: pricing.discountAmount,
+    paidAmount: pricing.effectiveAmount,
+    validityDays: Number(plan.validityDays || 30),
+    utrNumber: extractedTxn,
+    bankSender: upiLabel,
+    rawBankSms: rawText,
+    paymentMethod: rawText.length > 26 ? "BANK_SMS_PASTE" : "MANUAL_UTR",
+    status: "PENDING_VERIFICATION",
+    createdAtMs: nowMs,
+    createdAtFormatted: nowDisplay,
+    verifiedAtMs: 0,
+    verifiedAtFormatted: "",
+    expiryGrantedMs: tempExpiry,
+    adminRemark: "वेब पोर्टल भुगतान — 24 घंटे अस्थायी एक्सेस सक्रिय • एडमिन सत्यापन प्रतीक्षारत"
+  };
+
+  await Promise.all([
+    rtdbPut(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/All_Payments/${encodeURIComponent(payUserKey)}`, newAllPay),
+    rtdbPut(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/Transactions/${encodeURIComponent(txnId)}`, txnRecord),
+    rtdbPut(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/meta_version", nowMs).catch(() => null)
+  ]);
+
+  logWebActivity(
+    session,
+    "SUBSCRIPTION_PAYMENT_SUBMIT",
+    `सब्सक्रिप्शन भुगतान विवरण भेजा गया: ${plan.titleHi} (₹${pricing.effectiveAmount})`,
+    `UTR: ${extractedTxn} • Temp Access 24h`
+  ).catch(() => {});
+
+  return { extractedTxn, effectiveAmount: pricing.effectiveAmount, tempExpiry, txnRecord };
+}
+
+export async function openWebSubscriptionModal(session, { onSubmitted = null } = {}) {
+  const s = session || getWebSession();
+  if (!s) return;
+  document.getElementById("vtWebSubPurchaseModal")?.remove();
+
+  const overlay = document.createElement("div");
+  overlay.id = "vtWebSubPurchaseModal";
+  overlay.className = "modal-overlay open";
+  overlay.innerHTML = `
+    <div class="modal-box" style="max-width:740px;width:96%;" role="dialog" aria-modal="true" aria-label="VidyaTrack सब्सक्रिप्शन व प्लान">
+      <div class="modal-header" style="background:linear-gradient(135deg,#123666,#1d4ed8);color:#ffffff;">
+        <h3 style="margin:0;color:#ffffff;">💳 मेरा सब्सक्रिप्शन व प्लान नवीनीकरण</h3>
+        <button type="button" class="btn btn-sm" id="vtSubPurchaseCloseX" style="background:rgba(255,255,255,0.2);color:#fff;border:none;min-height:36px;">✕</button>
+      </div>
+      <div class="modal-body" id="vtSubPurchaseBody" style="max-height:76vh;overflow-y:auto;">
+        <div class="loader-wrap">सब्सक्रिप्शन प्लान व UPI विवरण लोड हो रहा है...</div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn btn-outline btn-sm" id="vtSubPurchaseCloseBtn" style="min-height:42px;">बंद करें</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  const closeModal = () => overlay.remove();
+  overlay.querySelector("#vtSubPurchaseCloseX")?.addEventListener("click", closeModal);
+  overlay.querySelector("#vtSubPurchaseCloseBtn")?.addEventListener("click", closeModal);
+
+  const bodyEl = overlay.querySelector("#vtSubPurchaseBody");
+  try {
+    const [subStatus, { plans, upiAccounts }] = await Promise.all([
+      checkWebSubscriptionStatus(s),
+      fetchSubscriptionPlansAndUpi()
+    ]);
+
+    const roleRaw = String(s.baseRole || s.role || "STANDARD_USER").toUpperCase();
+    const roleNorm = roleRaw === "BUS_DRIVER" ? "BUS" : roleRaw;
+    const isAdmin = roleNorm === "ADMIN" || isWebAdminRole(s.role, s.username);
+
+    const visiblePlans = plans.filter((p) => {
+      if (isAdmin) return true;
+      if (!p.isActive) return false;
+      const vis = p.visibleToRoles || [];
+      const pur = p.purchasableByRoles || [];
+      return vis.length === 0 && pur.length === 0
+        ? true
+        : vis.some((r) => r.toUpperCase() === roleNorm) || pur.some((r) => r.toUpperCase() === roleNorm);
+    });
+
+    const purchasablePlans = visiblePlans.filter((p) =>
+      isAdmin || (p.purchasableByRoles || []).length === 0 || (p.purchasableByRoles || []).some((r) => r.toUpperCase() === roleNorm)
+    );
+    let selectedPlan = purchasablePlans[0] || visiblePlans[0] || null;
+    let selectedUpi = upiAccounts[0] || null;
+
+    const renderBody = () => {
+      const nowMs = Date.now();
+      const expStr = subStatus?.expiryMs
+        ? new Date(subStatus.expiryMs).toLocaleDateString("hi-IN", { day: "2-digit", month: "short", year: "numeric" })
+        : "सेट नहीं";
+      const tempActive = Number(subStatus?.temporaryAccessUntilMs || 0) > nowMs;
+      const tempStr = tempActive
+        ? new Date(subStatus.temporaryAccessUntilMs).toLocaleString("hi-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+        : "";
+      const pricing = selectedPlan ? computeSubscriptionPlanPricing(selectedPlan, nowMs) : null;
+      const upiId = selectedUpi?.upiId || "9828405629@ybl";
+      const payeeName = selectedUpi?.payeeName || "Vidya Track School ERP";
+      const note = `VT_${s.schoolCodeNumber || "SCH"}_${s.username || "USR"}`.slice(0, 40);
+      const upiDeepLink = selectedPlan && pricing
+        ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${pricing.effectiveAmount}&cu=INR&tn=${encodeURIComponent(note)}`
+        : "";
+
+      bodyEl.innerHTML = `
+        <div style="border:1.5px solid ${subStatus?.expired ? "#ef4444" : "#16a34a"};background:${subStatus?.expired ? "#fef2f2" : "#f0fdf4"};border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+              <div style="font-weight:800;font-size:14.5px;color:${subStatus?.expired ? "#991b1b" : "#14532d"};">
+                ${subStatus?.expired ? "⚠️ सब्सक्रिप्शन समाप्त" : (tempActive ? "🕒 24 घंटे अस्थायी एक्सेस सक्रिय" : "✅ सब्सक्रिप्शन सक्रिय")}
+              </div>
+              <div style="font-size:12.5px;color:#334155;margin-top:3px;">
+                वर्तमान प्लान: <strong>${escapeHtml(subStatus?.planTitle || "Trial / Active")}</strong> • समाप्ति: <strong>${escapeHtml(expStr)}</strong>
+              </div>
+              ${tempActive ? `<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:3px;">⏳ अस्थायी एक्सेस वैधता: ${escapeHtml(tempStr)} तक (एडमिन सत्यापन प्रतीक्षारत)</div>` : ""}
+            </div>
+            <span class="badge ${subStatus?.expired ? "badge-danger" : "badge-success"}">${subStatus?.expired ? "Expired" : "Active"}</span>
+          </div>
+        </div>
+
+        <h4 style="margin:0 0 8px 0;font-size:14px;color:#123666;">1️⃣ प्लान चुनें (Select Plan)</h4>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px;">
+          ${visiblePlans.map((p) => {
+            const pr = computeSubscriptionPlanPricing(p, nowMs);
+            const isSel = selectedPlan && selectedPlan.id === p.id;
+            const canBuy = isAdmin || (p.purchasableByRoles || []).length === 0 || (p.purchasableByRoles || []).some((r) => r.toUpperCase() === roleNorm);
+            return `
+              <button type="button" class="vt-sub-plan-card" data-pid="${escapeHtml(p.id)}" ${canBuy ? "" : "disabled"} style="text-align:left;padding:11px 12px;border-radius:12px;border:${isSel ? "2.5px solid #1d4ed8" : "1.5px solid #cbd5e1"};background:${isSel ? "#eff6ff" : "#ffffff"};color:#0f172a;cursor:${canBuy ? "pointer" : "not-allowed"};opacity:${canBuy ? "1" : "0.65"};display:flex;flex-direction:column;gap:5px;min-height:92px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+                  <strong style="font-size:13.5px;color:#123666;">${escapeHtml(p.titleHi || p.titleEn)}</strong>
+                  ${pr.offerActive ? `<span style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:999px;">-${Math.round(pr.offerDiscountPercent)}% OFF</span>` : ""}
+                </div>
+                <div style="font-size:18px;font-weight:900;color:#15803d;">
+                  ₹${pr.effectiveAmount.toLocaleString("en-IN")}
+                  ${pr.discountAmount > 0 ? `<span style="font-size:12px;color:#64748b;text-decoration:line-through;margin-left:4px;">₹${pr.originalAmount.toLocaleString("en-IN")}</span>` : ""}
+                  <span style="font-size:11.5px;font-weight:700;color:#475569;"> / ${p.validityDays} दिन</span>
+                </div>
+                <div style="font-size:11.5px;color:#475569;line-height:1.35;">${escapeHtml(p.description || "")}</div>
+                ${!canBuy ? `<div style="font-size:11px;color:#b45309;font-weight:700;">🔒 केवल स्कूल कार्यालय द्वारा क्रय योग्य</div>` : ""}
+              </button>
+            `;
+          }).join("")}
+        </div>
+
+        ${selectedPlan && pricing ? `
+          <div style="border:1.5px solid #93c5fd;background:#f8fafc;border-radius:14px;padding:14px;">
+            <h4 style="margin:0 0 10px 0;font-size:14px;color:#123666;">2️⃣ UPI से भुगतान करें — ₹${pricing.effectiveAmount.toLocaleString("en-IN")} (${escapeHtml(selectedPlan.titleHi)})</h4>
+            ${upiAccounts.length > 1 ? `
+              <div style="margin-bottom:10px;">
+                <label for="vtSubUpiSelect" style="font-size:12px;font-weight:800;color:#334155;display:block;margin-bottom:4px;">UPI खाता चुनें</label>
+                <select id="vtSubUpiSelect" class="form-control">
+                  ${upiAccounts.map((u) => `<option value="${escapeHtml(u.id)}" ${selectedUpi?.id === u.id ? "selected" : ""}>${escapeHtml(u.upiId)} (${escapeHtml(u.payeeName)})</option>`).join("")}
+                </select>
+              </div>
+            ` : ""}
+            <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin-bottom:12px;">
+              <div style="text-align:center;">
+                ${renderUpiQrSvg(upiDeepLink, 196)}
+                <div style="font-size:11px;color:#475569;font-weight:700;margin-top:6px;">किसी भी UPI ऐप (PhonePe, GPay, Paytm) से स्कैन करें</div>
+              </div>
+              <div style="flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:8px;">
+                <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:9px 11px;">
+                  <div style="font-size:11px;color:#1e3a8a;font-weight:700;">आधिकारिक UPI ID (${escapeHtml(payeeName)})</div>
+                  <div style="font-size:15px;font-weight:900;color:#0f172a;word-break:break-all;margin-top:2px;">${escapeHtml(upiId)}</div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-outline btn-sm" id="vtSubCopyUpiBtn" style="min-height:42px;flex:1 1 120px;">📋 UPI ID कॉपी करें</button>
+                  <a href="${escapeHtml(upiDeepLink)}" class="btn btn-primary btn-sm" id="vtSubPayAppLink" style="min-height:42px;flex:1 1 150px;display:inline-flex;align-items:center;justify-content:center;">📱 UPI ऐप खोलें</a>
+                </div>
+                <div style="font-size:11.5px;color:#475569;line-height:1.4;">
+                  भुगतान के बाद नीचे 12-अंकीय <strong>UTR / Transaction Reference नं.</strong> या बैंक SMS पेस्ट करें — आपको तुरंत <strong>24 घंटे की अस्थायी पहुँच</strong> मिल जाएगी।
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:8px;">
+              <label for="vtSubUtrInput" style="font-size:12.5px;font-weight:800;color:#0f172a;">3️⃣ UTR / Transaction ID या बैंक डेबिट SMS दर्ज करें *</label>
+              <textarea id="vtSubUtrInput" rows="2" class="form-control" placeholder="उदा. 412345678901 या पूरा बैंक भुगतान SMS यहाँ पेस्ट करें..."></textarea>
+            </div>
+            <div id="vtSubPayErr" class="alert-box alert-danger" style="display:none;margin-bottom:8px;font-size:12.5px;"></div>
+            <button type="button" class="btn btn-accent btn-sm btn-block" id="vtSubSubmitPayBtn" style="min-height:46px;font-weight:800;font-size:14px;">
+              ✅ पेमेंट विवरण भेजें (24 घंटे तुरंत एक्सेस पाएं)
+            </button>
+          </div>
+        ` : `<div class="alert-box alert-warn">आपकी भूमिका के लिए कोई ऑनलाइन प्लान उपलब्ध नहीं है।</div>`}
+      `;
+
+      bodyEl.querySelectorAll(".vt-sub-plan-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const pid = card.getAttribute("data-pid");
+          const found = visiblePlans.find((x) => x.id === pid);
+          if (found) {
+            selectedPlan = found;
+            renderBody();
+          }
+        });
+      });
+      bodyEl.querySelector("#vtSubUpiSelect")?.addEventListener("change", (e) => {
+        const found = upiAccounts.find((u) => u.id === e.target.value);
+        if (found) {
+          selectedUpi = found;
+          renderBody();
+        }
+      });
+      bodyEl.querySelector("#vtSubCopyUpiBtn")?.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(upiId);
+          showToast(`UPI ID कॉपी किया गया: ${upiId}`);
+        } catch (_) {
+          showToast(`UPI ID: ${upiId}`);
+        }
+      });
+      bodyEl.querySelector("#vtSubSubmitPayBtn")?.addEventListener("click", async () => {
+        const errBox = bodyEl.querySelector("#vtSubPayErr");
+        const submitBtn = bodyEl.querySelector("#vtSubSubmitPayBtn");
+        const txt = bodyEl.querySelector("#vtSubUtrInput")?.value?.trim() || "";
+        if (errBox) errBox.style.display = "none";
+        submitBtn.disabled = true;
+        submitBtn.textContent = "⏳ भुगतान विवरण भेजा जा रहा है...";
+        try {
+          const res = await submitWebSubscriptionPayment(s, {
+            plan: selectedPlan,
+            upiAccount: selectedUpi,
+            submittedText: txt
+          });
+          document.getElementById("vtSubExpiredBanner")?.remove();
+          document.getElementById("vtSubExpiredModal")?.remove();
+          showToast(`पेमेंट विवरण (UTR: ${res.extractedTxn}) भेज दिया गया! 24 घंटे अस्थायी एक्सेस सक्रिय ✓`);
+          closeModal();
+          if (typeof onSubmitted === "function") onSubmitted(res);
+        } catch (err) {
+          if (errBox) {
+            errBox.textContent = err?.message || "पेमेंट सबमिट करने में त्रुटि";
+            errBox.style.display = "block";
+          }
+          submitBtn.disabled = false;
+          submitBtn.textContent = "✅ पेमेंट विवरण भेजें (24 घंटे तुरंत एक्सेस पाएं)";
+        }
+      });
+    };
+
+    renderBody();
+  } catch (err) {
+    bodyEl.innerHTML = `<div class="alert-box alert-danger">लोड करने में त्रुटि: ${escapeHtml(err?.message || String(err))}</div>`;
   }
 }
 
@@ -6613,11 +7830,15 @@ function renderWebSubscriptionExpiredUi(subStatus) {
     banner.style.cssText = "margin-bottom:14px;border:2px solid #b91c1c;background:#fef2f2;color:#7f1d1d;font-weight:700;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;";
     banner.innerHTML = `
       <div style="flex:1 1 240px;">
-        ⚠️ <strong>सब्सक्रिप्शन समाप्त हो गया है!</strong> (${planName}${expDateStr ? ` • समाप्ति: ${escapeHtml(expDateStr)}` : ""}) — कृपया प्लान रिन्यू करने के लिए Android App के Subscription अनुभाग या विद्यालय व्यवस्थापक से संपर्क करें।
+        ⚠️ <strong>सब्सक्रिप्शन समाप्त हो गया है!</strong> (${planName}${expDateStr ? ` • समाप्ति: ${escapeHtml(expDateStr)}` : ""}) — कृपया प्लान चुनकर रिन्यू करें।
       </div>
-      <button type="button" class="btn btn-danger btn-sm" id="vtSubBannerDetailsBtn" style="min-height:40px;">विवरण देखें</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" id="vtSubBannerRenewBtn" style="min-height:42px;">💳 प्लान चुनें / रिन्यू करें</button>
+        <button type="button" class="btn btn-danger btn-sm" id="vtSubBannerDetailsBtn" style="min-height:42px;">विवरण देखें</button>
+      </div>
     `;
     mainEl.insertBefore(banner, mainEl.firstChild);
+    banner.querySelector("#vtSubBannerRenewBtn")?.addEventListener("click", () => openWebSubscriptionModal(getWebSession()));
     banner.querySelector("#vtSubBannerDetailsBtn")?.addEventListener("click", () => showSubExpiredModal());
   }
 
@@ -6627,27 +7848,32 @@ function renderWebSubscriptionExpiredUi(subStatus) {
     modal.id = "vtSubExpiredModal";
     modal.className = "modal-overlay open";
     modal.innerHTML = `
-      <div class="modal-box" style="max-width:460px;">
+      <div class="modal-box" style="max-width:480px;">
         <div class="modal-header" style="background:#fef2f2;border-bottom:1px solid #fecaca;">
           <h3 style="color:#991b1b;">⚠️ सब्सक्रिप्शन अवधि समाप्त</h3>
-          <button type="button" class="btn btn-sm btn-soft" id="vtSubModalCloseX">✕</button>
+          <button type="button" class="btn btn-sm btn-soft" id="vtSubModalCloseX" style="min-height:40px;">✕</button>
         </div>
         <div class="modal-body" style="color:var(--text);">
           <p style="margin:0 0 10px 0;font-size:14px;line-height:1.55;">
             आपके विद्यालय का <strong>${planName}</strong>${expDateStr ? ` (दिनांक <strong>${escapeHtml(expDateStr)}</strong> को)` : ""} समाप्त हो चुका है।
           </p>
           <div class="alert-box alert-warn" style="font-size:13px;margin:0 0 12px 0;">
-            निरंतर सेवाएं जारी रखने के लिए कृपया Android App के <strong>सेटिंग्स → सब्सक्रिप्शन</strong> से प्लान रिन्यू करें या अपने विद्यालय एडमिन से संपर्क करें।
+            निरंतर सेवाएं जारी रखने के लिए नीचे <strong>प्लान चुनें / रिन्यू करें</strong> बटन से UPI QR द्वारा तुरंत भुगतान करें या Android App से रिन्यू करें।
           </div>
         </div>
-        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;">
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-sm" id="vtSubModalLogoutBtn" style="min-height:44px;">🚪 लॉगआउट</button>
-          <button type="button" class="btn btn-primary btn-sm" id="vtSubModalOkBtn" style="min-height:44px;">ठीक है</button>
+          <button type="button" class="btn btn-outline btn-sm" id="vtSubModalOkBtn" style="min-height:44px;">बाद में</button>
+          <button type="button" class="btn btn-primary btn-sm" id="vtSubModalRenewBtn" style="min-height:44px;font-weight:800;">💳 प्लान चुनें / रिन्यू करें</button>
         </div>
       </div>
     `;
     modal.querySelector("#vtSubModalCloseX")?.addEventListener("click", () => modal.remove());
     modal.querySelector("#vtSubModalOkBtn")?.addEventListener("click", () => modal.remove());
+    modal.querySelector("#vtSubModalRenewBtn")?.addEventListener("click", () => {
+      modal.remove();
+      openWebSubscriptionModal(getWebSession());
+    });
     modal.querySelector("#vtSubModalLogoutBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
     document.body.appendChild(modal);
   };
@@ -6659,6 +7885,117 @@ function renderWebSubscriptionExpiredUi(subStatus) {
       showSubExpiredModal();
     }
   } catch (_) {}
+}
+
+// ==================== CLASS TEACHER STUDENT PROFILE PERMISSIONS (WEB + ANDROID SYNC) ====================
+export const STUDENT_PROFILE_FIELD_SPECS = [
+  { key: "photo", labelHi: "विद्यार्थी फोटो", labelEn: "Student Photo", isFormEditableField: true },
+  { key: "fullName", labelHi: "विद्यार्थी का नाम", labelEn: "Student Name", isFormEditableField: true },
+  { key: "classId", labelHi: "कक्षा", labelEn: "Class", isFormEditableField: true },
+  { key: "admissionDate", labelHi: "प्रवेश दिनांक", labelEn: "Admission Date", isFormEditableField: true },
+  { key: "admissionNo", labelHi: "प्रवेश क्रमांक (SR No.)", labelEn: "Admission No.", isFormEditableField: true },
+  { key: "rollNo", labelHi: "रोल नंबर", labelEn: "Roll Number", isFormEditableField: true },
+  { key: "dob", labelHi: "जन्म तिथि", labelEn: "Date of Birth", isFormEditableField: true },
+  { key: "birthPlace", labelHi: "जन्म स्थान", labelEn: "Birth Place", isFormEditableField: true },
+  { key: "gender", labelHi: "लिंग", labelEn: "Gender", isFormEditableField: true },
+  { key: "fatherName", labelHi: "पिता का नाम", labelEn: "Father's Name", isFormEditableField: true },
+  { key: "motherName", labelHi: "माता का नाम", labelEn: "Mother's Name", isFormEditableField: true },
+  { key: "parentsMobile", labelHi: "माता-पिता मोबाइल नंबर", labelEn: "Parents Mobile", isFormEditableField: true },
+  { key: "parentsBusiness", labelHi: "माता-पिता व्यवसाय", labelEn: "Parents Occupation", isFormEditableField: true },
+  { key: "guardianDetails", labelHi: "अभिभावक विवरण", labelEn: "Guardian Details", isFormEditableField: true },
+  { key: "lateOrphanStatus", labelHi: "अनाथ / स्वर्गीय / RTE स्थिति", labelEn: "Orphan / Late / RTE", isFormEditableField: true },
+  { key: "address", labelHi: "पता (गाँव, ढाणी, स्थायी व वर्तमान)", labelEn: "Address Details", isFormEditableField: true },
+  { key: "categoryCasteReligion", labelHi: "वर्ग, जाति व धर्म", labelEn: "Category, Caste & Religion", isFormEditableField: true },
+  { key: "aadhaarJanAadhaar", labelHi: "आधार व जन आधार नंबर", labelEn: "Aadhaar & Jan Aadhaar", isFormEditableField: true },
+  { key: "apaarId", labelHi: "APAAR ID", labelEn: "APAAR ID", isFormEditableField: true },
+  { key: "penNo", labelHi: "PEN नंबर / National ID", labelEn: "PEN / National ID", isFormEditableField: true },
+  { key: "nicId", labelHi: "NIC / छात्र ID", labelEn: "NIC ID", isFormEditableField: true },
+  { key: "siblings", labelHi: "भाई-बहन विवरण", labelEn: "Siblings Details", isFormEditableField: true },
+  { key: "busTransport", labelHi: "स्कूल बस / परिवहन", labelEn: "School Bus Transport", isFormEditableField: true },
+  { key: "previousSchool", labelHi: "पिछला विद्यालय व परिणाम", labelEn: "Previous School & Result", isFormEditableField: true },
+  { key: "previousDues", labelHi: "पिछला बकाया शुल्क", labelEn: "Previous Dues", isFormEditableField: true },
+  { key: "subjectsChoice", labelHi: "वैकल्पिक / व्यावसायिक विषय", labelEn: "Optional / Vocational Subjects", isFormEditableField: false },
+  { key: "boardResults", labelHi: "बोर्ड परीक्षा परिणाम", labelEn: "Board Exam Results", isFormEditableField: false },
+  { key: "attendanceTab", labelHi: "उपस्थिति टैब", labelEn: "Attendance Tab", isFormEditableField: false },
+  { key: "feesTab", labelHi: "फीस एवं रसीद टैब", labelEn: "Fees & Receipts Tab", isFormEditableField: false },
+  { key: "resultsTab", labelHi: "परीक्षा परिणाम टैब", labelEn: "Exam Results Tab", isFormEditableField: false }
+];
+
+export async function fetchStudentProfilePermissions(session) {
+  if (!session || !session.nodeName) return { classes: {} };
+  const raw = await rtdbGet(
+    session.dataUrl,
+    `${session.nodeName}/system_config/student_profile_permissions`,
+    session.webApiKey
+  ).catch(() => null);
+  if (!raw || typeof raw !== "object") return { classes: {} };
+  const classesObj = raw.classes && typeof raw.classes === "object" ? raw.classes : raw;
+  const cleanClasses = {};
+  for (const [k, v] of Object.entries(classesObj)) {
+    const cid = Number(k);
+    if (!Number.isFinite(cid) || cid <= 0 || !v || typeof v !== "object") continue;
+    cleanClasses[String(cid)] = {
+      classId: cid,
+      allFieldsEditable: Boolean(v.allFieldsEditable),
+      fields: v.fields && typeof v.fields === "object" ? { ...v.fields } : {},
+      updatedAt: Number(v.updatedAt || 0),
+      updatedBy: String(v.updatedBy || "")
+    };
+  }
+  return { updatedAt: Number(raw.updatedAt || 0), classes: cleanClasses };
+}
+
+export async function saveStudentProfilePermissions(session, policyRoot) {
+  if (!session || !session.nodeName) throw new Error("अमान्य सत्र");
+  const now = Date.now();
+  const payload = {
+    updatedAt: now,
+    classes: policyRoot?.classes && typeof policyRoot.classes === "object" ? policyRoot.classes : {}
+  };
+  await rtdbPut(
+    session.dataUrl,
+    `${session.nodeName}/system_config/student_profile_permissions`,
+    payload,
+    session.webApiKey
+  );
+  await emitLiveSignal(session, "student_profile_permissions", "system_config/student_profile_permissions").catch(() => {});
+  logWebActivity(
+    session,
+    "UPDATE_STUDENT_PROFILE_PERMISSIONS",
+    "कक्षा अध्यापक विद्यार्थी प्रोफ़ाइल अनुमतियां अपडेट की गईं",
+    `Classes: ${Object.keys(payload.classes).length}`
+  ).catch(() => {});
+  return payload;
+}
+
+export function getWebStudentFieldAccess(policyRoot, classId, fieldKey, isAdminOrStandardUser) {
+  if (isAdminOrStandardUser) return "EDITABLE";
+  const clsPol = policyRoot?.classes?.[String(Number(classId || 0))];
+  if (!clsPol) return "HIDDEN";
+  if (clsPol.allFieldsEditable) return "EDITABLE";
+  const raw = String(clsPol.fields?.[fieldKey] || "HIDDEN").trim().toUpperCase();
+  if (raw === "EDITABLE" || raw === "EDIT") return "EDITABLE";
+  if (raw === "VIEW_ONLY" || raw === "VIEW" || raw === "READ_ONLY") return "VIEW_ONLY";
+  return "HIDDEN";
+}
+
+export function canClassTeacherOpenStudentEditWeb(policyRoot, classId) {
+  const clsPol = policyRoot?.classes?.[String(Number(classId || 0))];
+  if (!clsPol) return false;
+  if (clsPol.allFieldsEditable) return true;
+  return STUDENT_PROFILE_FIELD_SPECS.some(
+    (sp) => sp.isFormEditableField && String(clsPol.fields?.[sp.key] || "").toUpperCase() === "EDITABLE"
+  );
+}
+
+export function hasAnyVisibleStudentFieldForTeacherWeb(policyRoot, classId) {
+  const clsPol = policyRoot?.classes?.[String(Number(classId || 0))];
+  if (!clsPol) return false;
+  if (clsPol.allFieldsEditable) return true;
+  return STUDENT_PROFILE_FIELD_SPECS.some((sp) => {
+    const acc = String(clsPol.fields?.[sp.key] || "HIDDEN").toUpperCase();
+    return acc !== "HIDDEN";
+  });
 }
 
 export function initWebSchoolBellEngine(session) {
@@ -7021,6 +8358,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
             </button>
           ` : ""}
           ${showBellBtn ? `<button type="button" class="icon-btn" id="shellBellBtn" title="स्वचालित स्कूल बेल व वॉयस अलर्ट">🔔 बेल</button>` : ""}
+          <button type="button" class="icon-btn" id="shellLangToggleBtn" data-vt-lang-toggle="1" title="Switch Language (हिन्दी / English)">${getWebLang() === "en" ? "🌐 हिन्दी" : "🌐 English"}</button>
           <a href="./help.html" class="icon-btn ${activeKey === "help" ? "active" : ""}" id="shellHelpBtn" title="सहायता व चरणबद्ध गाइड (Help & FAQ)">❓ मदद</a>
           <button type="button" class="icon-btn hdr-logout-btn" id="shellLogoutBtn" title="लॉगआउट">🚪 बाहर</button>
         </div>
@@ -7057,11 +8395,17 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
             <span>⚙️</span><span>विद्यालय प्रोफ़ाइल व एडमिन मोबाइल</span>
           </a>
         ` : ""}
+        <a href="./userProfile.html#subscription" class="drawer-link">
+          <span>💳</span><span>मेरा सब्सक्रिप्शन व प्लान</span>
+        </a>
         <a href="${BOARD_RESULTS_URL}" target="_blank" rel="noopener" class="drawer-link">
           <span>🌐</span><span>RBSE बोर्ड रिज़ल्ट वेब पेज ↗</span>
         </a>
       </nav>
       <div class="drawer-footer">
+        <button type="button" class="btn btn-outline btn-block btn-sm" id="drawerLangToggleBtn" data-vt-lang-toggle="1" style="margin-bottom:6px;font-weight:800;">
+          ${getWebLang() === "en" ? "🌐 हिन्दी" : "🌐 English"}
+        </button>
         <div id="drawerWebVersionLabel" style="text-align:center;font-size:11.5px;font-weight:800;color:var(--text-muted);margin-bottom:8px;padding:4px 8px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);letter-spacing:0.2px;">
           Version ${escapeHtml(WEB_PORTAL_VERSION)}
         </div>
@@ -7147,6 +8491,12 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   document.getElementById("shellLogoutBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("switchUserBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
   document.getElementById("drawerFullLogoutBtn")?.addEventListener("click", () => fullLogout());
+  document.getElementById("shellLangToggleBtn")?.addEventListener("click", () => toggleWebLang());
+  document.getElementById("drawerLangToggleBtn")?.addEventListener("click", () => toggleWebLang());
+  if (getWebLang() === "en") {
+    applyWebLanguageToDom(document.body);
+    _ensureWebLangObserver();
+  }
 
   if (canSwitchSession) {
     const sessModal = document.getElementById("vtSessionSwitcherModal");
