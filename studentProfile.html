@@ -193,6 +193,10 @@
       fetchStudentPhotosMap,
       resolveEntityPhotoSrc,
       resolveTeacherScope,
+      fetchStudentProfilePermissions,
+      getWebStudentFieldAccess,
+      canClassTeacherOpenStudentEditWeb,
+      hasAnyVisibleStudentFieldForTeacherWeb,
       computeWebStudentFeeSummary,
       openFeeReceiptPdfWeb,
       shareFeeReceiptSummaryWeb,
@@ -240,12 +244,16 @@
         holidays: [],
         timingNode: null,
         allAttendanceRaw: [],
+        studentProfilePerms: { classes: {} },
         activeTab: ["profile", "attendance", "fees", "exams", "homework", "docs"].includes(initialTab) ? initialTab : "profile",
         attMonthFilter: "ALL",
         feeSummary: null
       };
 
-      const isStandardUser = session.role === "STANDARD_USER";
+      const isStandardUser = session.role === "STANDARD_USER" || Boolean(session.isAdminModeOn);
+      const fieldAccess = (key) => getWebStudentFieldAccess(state.studentProfilePerms, state.student?.classId, key, isStandardUser);
+      const isVisible = (key) => fieldAccess(key) !== "HIDDEN";
+      const canEditStudent = () => isStandardUser || canClassTeacherOpenStudentEditWeb(state.studentProfilePerms, state.student?.classId);
 
       const kv = (lbl, val) => `
         <div class="kv-box">
@@ -499,13 +507,19 @@
         const s = state.student;
         const cls = state.schoolClass;
         const clsLabel = cls ? `${cls.className || `Class ${cls.id}`}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`;
-        const photo = resolveEntityPhotoSrc(s, state.photosMap);
+        const photo = isVisible("photo") ? resolveEntityPhotoSrc(s, state.photosMap) : "";
         const initials = String(s.fullName || "S").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
         const avatarHtml = photo
           ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(s.fullName || "")}" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
           : escapeHtml(initials);
         const active = s.isActive !== false;
         const todayAtt = getTodayStudentAttInfo();
+        const showFatherHero = isVisible("fatherName");
+        const showMotherHero = isVisible("motherName");
+        const parentSubLine = [
+          showFatherHero ? `पिता: <strong>${escapeHtml(s.fatherName || "-")}</strong>` : "",
+          showMotherHero ? `माता: ${escapeHtml(s.motherName || "-")}` : ""
+        ].filter(Boolean).join(" • ");
 
         heroMount.innerHTML = `
           <div class="profile-hero">
@@ -513,26 +527,24 @@
               <div class="profile-hero-id">
                 <div class="profile-avatar">${avatarHtml}</div>
                 <div style="min-width:0;">
-                  <div style="font-size:21px;font-weight:800;line-height:1.25;">${escapeHtml(s.fullName || "-")}</div>
-                  <div style="font-size:13px;opacity:0.92;margin-top:3px;">
-                    पिता: <strong>${escapeHtml(s.fatherName || "-")}</strong> • माता: ${escapeHtml(s.motherName || "-")}
-                  </div>
+                  <div style="font-size:21px;font-weight:800;line-height:1.25;">${escapeHtml(isVisible("fullName") ? (s.fullName || "-") : `Student #${s.id}`)}</div>
+                  ${parentSubLine ? `<div style="font-size:13px;opacity:0.92;margin-top:3px;">${parentSubLine}</div>` : ""}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;align-items:center;">
-                    <button type="button" id="heroTodayStudentAttBtn" class="hero-pill" style="${todayAtt.style}cursor:pointer;min-height:34px;padding:5px 12px;" title="आज की उपस्थिति दर्ज या अपडेट करने के लिए क्लिक करें">
+                    ${isVisible("attendanceTab") ? `<button type="button" id="heroTodayStudentAttBtn" class="hero-pill" style="${todayAtt.style}cursor:pointer;min-height:34px;padding:5px 12px;" title="आज की उपस्थिति दर्ज या अपडेट करने के लिए क्लिक करें">
                       ${todayAtt.icon} आज की उपस्थिति: ${escapeHtml(todayAtt.label)}${todayAtt.saved ? " ✎" : ""}
-                    </button>
-                    <span class="hero-pill">🏫 ${escapeHtml(clsLabel)}</span>
-                    <span class="hero-pill">SR: ${escapeHtml(s.admissionNo || "-")}</span>
-                    ${s.rollNo ? `<span class="hero-pill">रोल: ${escapeHtml(s.rollNo)}</span>` : ""}
-                    ${s.isRte ? `<span class="hero-pill rte">⭐ RTE छात्र</span>` : ""}
-                    ${s.isBusUser ? `<span class="hero-pill">🚌 बस सुविधा</span>` : ""}
+                    </button>` : ""}
+                    ${isVisible("classId") ? `<span class="hero-pill">🏫 ${escapeHtml(clsLabel)}</span>` : ""}
+                    ${isVisible("admissionNo") ? `<span class="hero-pill">SR: ${escapeHtml(s.admissionNo || "-")}</span>` : ""}
+                    ${isVisible("rollNo") && s.rollNo ? `<span class="hero-pill">रोल: ${escapeHtml(s.rollNo)}</span>` : ""}
+                    ${isVisible("lateOrphanStatus") && s.isRte ? `<span class="hero-pill rte">⭐ RTE छात्र</span>` : ""}
+                    ${isVisible("busTransport") && s.isBusUser ? `<span class="hero-pill">🚌 बस सुविधा</span>` : ""}
                     <span class="hero-pill ${active ? "active" : "inactive"}">${active ? "● सक्रिय" : "● निष्क्रिय"}</span>
                   </div>
                 </div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <a class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.35);" href="./students.html">← सूची</a>
-                ${isStandardUser ? `<a class="btn btn-sm" style="background:#ffffff;color:#123666;font-weight:800;" href="./studentEdit.html?id=${encodeURIComponent(s.id)}">✏️ एडिट प्रोफ़ाइल</a>` : ""}
+                ${canEditStudent() ? `<a class="btn btn-sm" style="background:#ffffff;color:#123666;font-weight:800;" href="./studentEdit.html?id=${encodeURIComponent(s.id)}">✏️ एडिट प्रोफ़ाइल</a>` : ""}
                 ${isStandardUser ? `<a class="btn btn-sm" style="background:#f59e0b;color:#111827;font-weight:800;" href="./money.html">💳 फीस जमा</a>` : ""}
                 <button type="button" id="printStudentProfileBtn" class="btn btn-sm" style="background:#0f766e;color:#ffffff;border:1px solid rgba(255,255,255,0.3);font-weight:800;">🖨️ प्रिंट</button>
               </div>
@@ -553,46 +565,67 @@
           : "नहीं";
         const genderHi = String(s.gender || "").toLowerCase() === "girl" || String(s.gender || "").toLowerCase() === "female" ? "बालिका (Girl)" : "बालक (Boy)";
 
+        const personalKvs = [];
+        if (isVisible("fullName")) personalKvs.push(kv("पूरा नाम", s.fullName));
+        if (isVisible("classId")) personalKvs.push(kv("कक्षा / वर्ग", cls ? `${cls.className || ""}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`));
+        if (isVisible("admissionNo")) personalKvs.push(kv("प्रवेश क्रमांक (SR No.)", s.admissionNo));
+        if (isVisible("rollNo")) personalKvs.push(kv("रोल नंबर", s.rollNo));
+        if (isVisible("admissionDate")) personalKvs.push(kv("प्रवेश दिनांक", s.admissionDate));
+        if (isVisible("dob")) personalKvs.push(kv("जन्म दिनांक (DOB)", s.dob));
+        if (isVisible("birthPlace")) personalKvs.push(kv("जन्म स्थान", s.birthPlace));
+        if (isVisible("gender")) personalKvs.push(kv("लिंग (Gender)", genderHi));
+        if (isVisible("categoryCasteReligion")) {
+          personalKvs.push(kv("श्रेणी (Category)", s.category));
+          personalKvs.push(kv("जाति / धर्म", `${s.caste || "-"} / ${s.religion || "-"}`));
+        }
+        if (isVisible("penNo")) personalKvs.push(kv("PEN / National Student ID", s.nationalStudentId || s.penNumber || s.penNo));
+        if (isVisible("apaarId")) personalKvs.push(kv("APAAR ID", s.apaarId));
+        if (isVisible("nicId")) personalKvs.push(kv("NIC / छात्र ID", s.nicId));
+        if (isVisible("aadhaarJanAadhaar")) {
+          personalKvs.push(kv("विद्यार्थी आधार", s.studentAadhaar));
+          personalKvs.push(kv("जन-आधार (Jan Aadhaar)", s.fatherJanAadhaar || s.janAadhaar));
+        }
+        if (isVisible("lateOrphanStatus")) personalKvs.push(kv("RTE छात्र", s.isRte ? "हाँ (निःशुल्क शिक्षा)" : "नहीं"));
+        if (isVisible("busTransport")) personalKvs.push(kv("बस सुविधा", busLabel));
+        if (isVisible("previousSchool")) personalKvs.push(kv("पूर्व विद्यालय", s.previousSchoolName || s.previousSchool));
+        if (isVisible("previousDues")) personalKvs.push(kv("पिछला बकाया शुल्क", `₹${Number(s.previousDues || 0).toLocaleString("en-IN")}`));
+        if (isVisible("classId") || isVisible("admissionNo")) personalKvs.push(kv("वर्तमान स्थिति", s.isActive === false ? "निष्क्रिय / TC" : "सक्रिय"));
+
+        const guardianKvs = [];
+        if (isVisible("fatherName")) guardianKvs.push(kv("पिता का नाम", s.fatherName));
+        if (isVisible("parentsMobile")) guardianKvs.push(kv("पिता का मोबाइल", s.fatherMobile));
+        if (isVisible("parentsBusiness")) guardianKvs.push(kv("पिता का व्यवसाय", s.fatherBusiness || s.fatherOccupation));
+        if (isVisible("aadhaarJanAadhaar")) guardianKvs.push(kv("पिता का आधार", s.fatherAadhaar));
+        if (isVisible("motherName")) guardianKvs.push(kv("माता का नाम", s.motherName));
+        if (isVisible("parentsMobile")) guardianKvs.push(kv("माता का मोबाइल", s.motherMobile));
+        if (isVisible("parentsBusiness")) guardianKvs.push(kv("माता का व्यवसाय", s.motherBusiness || s.motherOccupation));
+        if (isVisible("guardianDetails")) {
+          guardianKvs.push(kv("अभिभावक (यदि अन्य)", s.guardianName));
+          guardianKvs.push(kv("वैकल्पिक मोबाइल", s.alternateMobile || s.guardianMobile));
+        }
+        if (isVisible("siblings")) guardianKvs.push(kv("भाई-बहन संख्या", s.siblingCount));
+        if (isVisible("address")) guardianKvs.push(kv("पूरा पता", s.currentAddress || s.permanentAddress || s.address || s.residentialAddress || s.village));
+        if (isStandardUser) {
+          guardianKvs.push(kv("ब्लड ग्रुप", s.bloodGroup));
+          guardianKvs.push(kv("टिप्पणी / विशेष नोट", s.remarks));
+        }
+
+        if (personalKvs.length === 0 && guardianKvs.length === 0) {
+          tabPanelMount.innerHTML = `<div class="section-card"><div class="empty-state">इस विद्यार्थी के व्यक्तिगत फ़ील्ड कक्षाध्यापक अनुमति द्वारा छुपे हुए (Hidden) हैं। कृपया अन्य अनुमत टैब जांचें।</div></div>`;
+          return;
+        }
+
         tabPanelMount.innerHTML = `
+          ${personalKvs.length > 0 ? `
           <div class="section-card">
             <h3 class="section-title"><span>👤 व्यक्तिगत एवं प्रवेश विवरण</span></h3>
-            <div class="info-grid">
-              ${kv("पूरा नाम", s.fullName)}
-              ${kv("कक्षा / वर्ग", cls ? `${cls.className || ""}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`)}
-              ${kv("प्रवेश क्रमांक (SR No.)", s.admissionNo)}
-              ${kv("रोल नंबर", s.rollNo)}
-              ${kv("प्रवेश दिनांक", s.admissionDate)}
-              ${kv("जन्म दिनांक (DOB)", s.dob)}
-              ${kv("लिंग (Gender)", genderHi)}
-              ${kv("श्रेणी (Category)", s.category)}
-              ${kv("जाति / धर्म", `${s.caste || "-"} / ${s.religion || "-"}`)}
-              ${kv("PEN / National Student ID", s.nationalStudentId || s.penNumber)}
-              ${kv("विद्यार्थी आधार", s.studentAadhaar)}
-              ${kv("जन-आधार (Jan Aadhaar)", s.fatherJanAadhaar || s.janAadhaar)}
-              ${kv("RTE छात्र", s.isRte ? "हाँ (निःशुल्क शिक्षा)" : "नहीं")}
-              ${kv("बस सुविधा", busLabel)}
-              ${kv("पूर्व विद्यालय", s.previousSchoolName || s.previousSchool)}
-              ${kv("वर्तमान स्थिति", s.isActive === false ? "निष्क्रिय / TC" : "सक्रिय")}
-            </div>
-          </div>
-
+            <div class="info-grid">${personalKvs.join("")}</div>
+          </div>` : ""}
+          ${guardianKvs.length > 0 ? `
           <div class="section-card">
             <h3 class="section-title"><span>👨‍👩‍👧 अभिभावक एवं संपर्क विवरण</span></h3>
-            <div class="info-grid">
-              ${kv("पिता का नाम", s.fatherName)}
-              ${kv("पिता का मोबाइल", s.fatherMobile)}
-              ${kv("पिता का व्यवसाय", s.fatherBusiness || s.fatherOccupation)}
-              ${kv("पिता का आधार", s.fatherAadhaar)}
-              ${kv("माता का नाम", s.motherName)}
-              ${kv("माता का मोबाइल", s.motherMobile)}
-              ${kv("माता का व्यवसाय", s.motherBusiness || s.motherOccupation)}
-              ${kv("अभिभावक (यदि अन्य)", s.guardianName)}
-              ${kv("वैकल्पिक मोबाइल", s.alternateMobile || s.guardianMobile)}
-              ${kv("पूरा पता", s.address || s.residentialAddress || s.village)}
-              ${kv("ब्लड ग्रुप", s.bloodGroup)}
-              ${kv("टिप्पणी / विशेष नोट", s.remarks)}
-            </div>
-          </div>
+            <div class="info-grid">${guardianKvs.join("")}</div>
+          </div>` : ""}
         `;
       };
 
@@ -929,18 +962,23 @@
       const renderDocsTab = () => {
         const s = state.student;
         const certs = state.certificates || [];
+        const docKvs = [];
+        if (isVisible("admissionNo")) docKvs.push(kv("SR / प्रवेश संख्या", s.admissionNo));
+        if (isVisible("penNo")) docKvs.push(kv("PEN / National ID", s.nationalStudentId || s.penNumber || s.penNo));
+        if (isVisible("apaarId")) docKvs.push(kv("APAAR ID", s.apaarId));
+        if (isVisible("nicId")) docKvs.push(kv("NIC / छात्र ID", s.nicId));
+        if (isVisible("aadhaarJanAadhaar")) {
+          docKvs.push(kv("विद्यार्थी आधार", s.studentAadhaar));
+          docKvs.push(kv("पिता का आधार", s.fatherAadhaar));
+          docKvs.push(kv("माता का आधार", s.motherAadhaar));
+          docKvs.push(kv("जन-आधार", s.fatherJanAadhaar || s.janAadhaar));
+        }
         tabPanelMount.innerHTML = `
+          ${docKvs.length > 0 ? `
           <div class="section-card">
             <h3 class="section-title"><span>🪪 पहचान एवं दस्तावेज़ संख्याएँ</span></h3>
-            <div class="info-grid">
-              ${kv("SR / प्रवेश संख्या", s.admissionNo)}
-              ${kv("PEN / National ID", s.nationalStudentId || s.penNumber)}
-              ${kv("विद्यार्थी आधार", s.studentAadhaar)}
-              ${kv("पिता का आधार", s.fatherAadhaar)}
-              ${kv("माता का आधार", s.motherAadhaar)}
-              ${kv("जन-आधार", s.fatherJanAadhaar || s.janAadhaar)}
-            </div>
-          </div>
+            <div class="info-grid">${docKvs.join("")}</div>
+          </div>` : ""}
 
           <div class="section-card">
             <h3 class="section-title"><span>📄 जारी प्रमाण-पत्र (TC / CC / Bonafide)</span></h3>
@@ -967,9 +1005,24 @@
       };
 
       const renderActiveTab = () => {
+        const tabAllow = {
+          profile: true,
+          attendance: isVisible("attendanceTab"),
+          fees: isVisible("feesTab"),
+          exams: isVisible("resultsTab"),
+          homework: true,
+          docs: true
+        };
         tabBarMount.querySelectorAll(".tab-pill").forEach((btn) => {
-          btn.classList.toggle("active", btn.getAttribute("data-tab") === state.activeTab);
+          const t = btn.getAttribute("data-tab") || "";
+          const allowed = tabAllow[t] !== false;
+          btn.style.display = allowed ? "" : "none";
+          btn.classList.toggle("active", allowed && t === state.activeTab);
         });
+        if (tabAllow[state.activeTab] === false) {
+          state.activeTab = "profile";
+          tabBarMount.querySelector('[data-tab="profile"]')?.classList.add("active");
+        }
         if (state.activeTab === "profile") renderProfileTab();
         else if (state.activeTab === "attendance") renderAttendanceTab();
         else if (state.activeTab === "fees") renderFeesTab();
@@ -983,16 +1036,18 @@
         const cls = state.schoolClass;
         const fs = state.feeSummary;
         const clsName = cls ? `${cls.className || ""}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`;
+        const mask = (k, val) => (isVisible(k) ? escapeHtml(val || "-") : "🔒");
         const bodyHtml = `
           <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:14px;">
             <tbody>
-              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:25%;">विद्यार्थी का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;font-weight:800;">${escapeHtml(s.fullName || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:20%;">कक्षा</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(clsName)}</td></tr>
-              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पिता का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.fatherName || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">SR / रोल नं.</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.admissionNo || "-")} / ${escapeHtml(s.rollNo || "-")}</td></tr>
-              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">माता का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.motherName || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">जन्म दिनांक</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.dob || "-")}</td></tr>
-              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">मोबाइल नंबर</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.fatherMobile || s.motherMobile || "-")}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">श्रेणी / RTE</td><td style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.category || "-")} / ${s.isRte ? "RTE" : "सामान्य"}</td></tr>
-              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पता</td><td colspan="3" style="padding:7px;border:1px solid #cbd5e1;">${escapeHtml(s.address || "-")}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:25%;">विद्यार्थी का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;font-weight:800;">${mask("fullName", s.fullName)}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;width:20%;">कक्षा</td><td style="padding:7px;border:1px solid #cbd5e1;">${isVisible("classId") ? escapeHtml(clsName) : "🔒"}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पिता का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;">${mask("fatherName", s.fatherName)}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">SR / रोल नं.</td><td style="padding:7px;border:1px solid #cbd5e1;">${mask("admissionNo", s.admissionNo)} / ${mask("rollNo", s.rollNo)}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">माता का नाम</td><td style="padding:7px;border:1px solid #cbd5e1;">${mask("motherName", s.motherName)}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">जन्म दिनांक</td><td style="padding:7px;border:1px solid #cbd5e1;">${mask("dob", s.dob)}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">मोबाइल नंबर</td><td style="padding:7px;border:1px solid #cbd5e1;">${mask("parentsMobile", s.fatherMobile || s.motherMobile)}</td><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">श्रेणी / RTE</td><td style="padding:7px;border:1px solid #cbd5e1;">${mask("categoryCasteReligion", s.category)} / ${isVisible("lateOrphanStatus") ? (s.isRte ? "RTE" : "सामान्य") : "🔒"}</td></tr>
+              <tr><td style="padding:7px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;">पता</td><td colspan="3" style="padding:7px;border:1px solid #cbd5e1;">${mask("address", s.currentAddress || s.permanentAddress || s.address)}</td></tr>
             </tbody>
           </table>
+          ${isVisible("feesTab") ? `
           <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
             <thead><tr style="background:#123666;color:#fff;"><th style="padding:7px;border:1px solid #123666;text-align:left;">फीस सारांश (वर्तमान सत्र)</th><th style="padding:7px;border:1px solid #123666;text-align:right;">राशि (₹)</th></tr></thead>
             <tbody>
@@ -1000,12 +1055,12 @@
               <tr><td style="padding:7px;border:1px solid #cbd5e1;">कुल जमा फीस</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;color:#15803d;font-weight:700;">₹ ${Math.round(fs.totalPaid).toLocaleString("en-IN")}</td></tr>
               <tr><td style="padding:7px;border:1px solid #cbd5e1;">शेष बकाया</td><td style="padding:7px;border:1px solid #cbd5e1;text-align:right;color:${fs.currentDue > 0 ? "#b91c1c" : "#15803d"};font-weight:800;">₹ ${Math.round(fs.currentDue).toLocaleString("en-IN")}</td></tr>
             </tbody>
-          </table>
+          </table>` : ""}
         `;
         openBrandedPrintDocument({
           session,
-          title: `विद्यार्थी प्रोफ़ाइल — ${s.fullName || ""}`,
-          subtitle: `${clsName} • SR: ${s.admissionNo || "-"}`,
+          title: `विद्यार्थी प्रोफ़ाइल — ${isVisible("fullName") ? (s.fullName || "") : `Student #${s.id}`}`,
+          subtitle: `${clsName}${isVisible("admissionNo") ? ` • SR: ${s.admissionNo || "-"}` : ""}`,
           metaItems: [`सत्र: ${session.activeSessionName || ""}`],
           bodyHtml,
           landscape: false,
@@ -1047,7 +1102,8 @@
             certificates,
             holidays,
             timingNode,
-            photosMap
+            photosMap,
+            stuPerms
           ] = await Promise.all([
             fetchSchoolEntity(session, "students", forceRefresh),
             fetchSchoolEntity(session, "classes", forceRefresh),
@@ -1067,7 +1123,8 @@
             fetchSchoolEntity(session, "certificates", forceRefresh).catch(() => []),
             fetchSchoolEntity(session, "holidays", forceRefresh).catch(() => []),
             fetchSchoolEntity(session, "School_Timing", forceRefresh).catch(() => null),
-            fetchStudentPhotosMap(session, forceRefresh).catch(() => new Map())
+            fetchStudentPhotosMap(session, forceRefresh).catch(() => new Map()),
+            fetchStudentProfilePermissions(session).catch(() => ({ classes: {} }))
           ]);
 
           const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
@@ -1078,11 +1135,18 @@
             return;
           }
 
-          if (scope.isTeacher && !scope.canViewOrEditStudentProfile(target.classId)) {
-            loadingEl.innerHTML = `🔒 इस विद्यार्थी की प्रोफ़ाइल देखने की अनुमति केवल उसके कक्षाध्यापक या विद्यालय प्रबंधन को है। <br/><br/><a class="btn btn-primary btn-sm" href="./students.html">← विद्यार्थी सूची पर लौटें</a>`;
-            return;
+          if (!isStandardUser) {
+            if (!scope.canViewOrEditStudentProfile(target.classId)) {
+              loadingEl.innerHTML = `🔒 इस विद्यार्थी की प्रोफ़ाइल देखने की अनुमति केवल उसके कक्षाध्यापक या विद्यालय प्रबंधन को है। <br/><br/><a class="btn btn-primary btn-sm" href="./students.html">← विद्यार्थी सूची पर लौटें</a>`;
+              return;
+            }
+            if (!hasAnyVisibleStudentFieldForTeacherWeb(stuPerms, target.classId)) {
+              loadingEl.innerHTML = `🔒 इस कक्षा के लिए कक्षाध्यापक को विद्यार्थी प्रोफ़ाइल का कोई विवरण देखने की अनुमति सक्रिय नहीं है। कृपया स्कूल एडमिन अनुमति जांचें। <br/><br/><a class="btn btn-primary btn-sm" href="./students.html">← विद्यार्थी सूची पर लौटें</a>`;
+              return;
+            }
           }
 
+          state.studentProfilePerms = stuPerms || { classes: {} };
           state.student = target;
           state.classes = classes || [];
           state.schoolClass = state.classes.find((c) => Number(c.id) === Number(target.classId)) || null;
