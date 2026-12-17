@@ -108,6 +108,82 @@
     @media (min-width: 900px) {
       .sticky-save-bar { bottom: 16px; }
     }
+    .student-step-tracker {
+      position: sticky;
+      top: 58px;
+      z-index: 26;
+      background: rgba(255, 255, 255, 0.98);
+      border: 1.5px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+    }
+    .step-stats-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 7px;
+    }
+    .step-stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .step-stat-total { background: #e0f2fe; color: #0c4a6e; border: 1px solid #7dd3fc; }
+    .step-stat-done { background: #dcfce7; color: #14532d; border: 1px solid #16a34a; }
+    .step-stat-left { background: #fee2e2; color: #991b1b; border: 1px solid #dc2626; }
+    .step-progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .step-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: #1a4d8f;
+      transition: width 0.25s ease, background-color 0.25s ease;
+    }
+    .step-chip-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: thin;
+    }
+    .step-chip {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 10px;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.12s ease;
+    }
+    .step-chip:active { transform: scale(0.97); }
+    .step-chip.done {
+      background: #dcfce7;
+      color: #14532d;
+      border: 1.5px solid #16a34a;
+    }
+    .step-chip.pending {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1.5px solid #dc2626;
+    }
   </style>
 </head>
 <body>
@@ -121,43 +197,29 @@
     <div id="pageErrorBox" class="alert-box alert-danger" style="display:none;"></div>
 
     <form id="studentEditForm" style="display:none;">
-      <!-- SECTION 1: STUDENT PHOTO -->
-      <section class="card">
-        <div class="section-card-head">
-          <h2>📷 विद्यार्थी फ़ोटो (Cloud Synced)</h2>
-          <span class="badge badge-success">school_media/student_photos</span>
-        </div>
-        <div class="photo-upload-card">
-          <div class="photo-preview-box" id="photoPreviewBox">S</div>
-          <div style="flex:1 1 220px;min-width:0;">
-            <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:4px;">विद्यार्थी की प्रोफ़ाइल फ़ोटो</div>
-            <div style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.45;">
-              चयनित फ़ोटो ऑटोमैटिक रूप से संपीड़ित होकर क्लाउड पर सेव होगी और Android App व Web पोर्टल दोनों में दिखेगी।
-            </div>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-              <label for="photoFileInput" class="btn btn-primary btn-sm" style="min-height:42px;cursor:pointer;display:inline-flex;align-items:center;">
-                📷 फ़ोटो चुनें / कैमरा
-              </label>
-              <input type="file" id="photoFileInput" accept="image/*" style="display:none;" />
-              <button type="button" class="btn btn-danger btn-sm" id="removePhotoBtn" style="min-height:42px;display:none;">🗑️ फ़ोटो हटाएं</button>
-              <span id="photoStatusMsg" style="font-size:12px;font-weight:700;color:#0f766e;"></span>
-            </div>
+      <!-- STICKY TOP STEP PROGRESS TRACKER -->
+      <div class="student-step-tracker" id="studentStepTracker">
+        <div class="step-stats-row">
+          <span class="step-stat-pill step-stat-total" id="stepTotalBadge">कुल स्टेप: 6</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="step-stat-pill step-stat-done" id="stepDoneBadge">✓ पूर्ण: 0</span>
+            <span class="step-stat-pill step-stat-left" id="stepLeftBadge">बाकी: 6</span>
           </div>
         </div>
-      </section>
+        <div class="step-progress-track">
+          <div class="step-progress-fill" id="stepProgressFill" style="width:0%;"></div>
+        </div>
+        <div class="step-chip-row" id="stepChipRow"></div>
+      </div>
 
-      <!-- SECTION 2: ADMISSION & CLASS -->
-      <section class="card">
+      <!-- STEP 1: CLASS & ADMISSION DETAILS -->
+      <section class="card" id="secStep1" style="scroll-margin-top:175px;">
         <div class="section-card-head">
-          <h2>🎓 प्रवेश व कक्षा विवरण</h2>
+          <h2>1. 🎓 कक्षा व प्रवेश विवरण (Class & Admission)</h2>
         </div>
         <div class="form-grid">
           <div class="form-group">
-            <label for="sFullName">विद्यार्थी का पूरा नाम *</label>
-            <input type="text" id="sFullName" required placeholder="उदा. राहुल शर्मा" />
-          </div>
-          <div class="form-group">
-            <label for="sClassId">कक्षा *</label>
+            <label for="sClassId">कक्षा (Class) *</label>
             <select id="sClassId" required></select>
           </div>
           <div class="form-group">
@@ -199,12 +261,63 @@
         </div>
       </section>
 
-      <!-- SECTION 3: PERSONAL & GOVT IDS -->
-      <section class="card">
+      <!-- STEP 2: PREVIOUS SCHOOL & CLASS DETAILS -->
+      <section class="card" id="secStep2" style="scroll-margin-top:175px;">
         <div class="section-card-head">
-          <h2>🪪 व्यक्तिगत व सरकारी आईडी विवरण</h2>
+          <h2>2. 🏫 पूर्व विद्यालय व कक्षा विवरण (Previous School)</h2>
         </div>
         <div class="form-grid">
+          <div class="form-group">
+            <label for="sPrevSchoolName">पूर्व विद्यालय का नाम</label>
+            <input type="text" id="sPrevSchoolName" placeholder="वैकल्पिक / पिछली स्कूल का नाम" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevSchoolCode">पूर्व विद्यालय कोड / UDISE</label>
+            <input type="text" id="sPrevSchoolCode" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevClass">पूर्व उत्तीर्ण कक्षा</label>
+            <input type="text" id="sPrevClass" placeholder="उदा. Class 5" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevResult">पूर्व परिणाम (Pass/Grade)</label>
+            <input type="text" id="sPrevResult" placeholder="उदा. PASS" />
+          </div>
+          <div class="form-group">
+            <label for="sPrevPercent">पूर्व प्रतिशत (%)</label>
+            <input type="text" id="sPrevPercent" placeholder="उदा. 82.5" />
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 3: STUDENT NAME, PHOTO & PERSONAL PROFILE -->
+      <section class="card" id="secStep3" style="scroll-margin-top:175px;">
+        <div class="section-card-head">
+          <h2>3. 👤 विद्यार्थी नाम, फ़ोटो व व्यक्तिगत पहचान</h2>
+          <span class="badge badge-success">Cloud Synced</span>
+        </div>
+        <div class="photo-upload-card" style="margin-bottom:14px;">
+          <div class="photo-preview-box" id="photoPreviewBox">S</div>
+          <div style="flex:1 1 220px;min-width:0;">
+            <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:4px;">विद्यार्थी की प्रोफ़ाइल फ़ोटो</div>
+            <div style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.45;">
+              चयनित फ़ोटो ऑटोमैटिक रूप से संपीड़ित होकर क्लाउड पर सेव होगी और Android App व Web पोर्टल दोनों में दिखेगी।
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <label for="photoFileInput" class="btn btn-primary btn-sm" style="min-height:42px;cursor:pointer;display:inline-flex;align-items:center;">
+                📷 फ़ोटो चुनें / कैमरा
+              </label>
+              <input type="file" id="photoFileInput" accept="image/*" style="display:none;" />
+              <button type="button" class="btn btn-danger btn-sm" id="removePhotoBtn" style="min-height:42px;display:none;">🗑️ फ़ोटो हटाएं</button>
+              <span id="photoStatusMsg" style="font-size:12px;font-weight:700;color:#0f766e;"></span>
+            </div>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="sFullName">विद्यार्थी का पूरा नाम *</label>
+            <input type="text" id="sFullName" required placeholder="उदा. राहुल शर्मा" />
+          </div>
           <div class="form-group">
             <label for="sGender">लिंग (Gender)</label>
             <select id="sGender">
@@ -220,6 +333,101 @@
             <label for="sBirthPlace">जन्म स्थान</label>
             <input type="text" id="sBirthPlace" placeholder="गाँव / शहर" />
           </div>
+        </div>
+      </section>
+
+      <!-- STEP 4: PARENTS & GUARDIAN -->
+      <section class="card" id="secStep4" style="scroll-margin-top:175px;">
+        <div class="section-card-head">
+          <h2>4. 👨‍👩‍👧 माता-पिता व अभिभावक विवरण</h2>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="sFatherName">पिता का नाम *</label>
+            <input type="text" id="sFatherName" required placeholder="पिता का नाम" />
+          </div>
+          <div class="form-group">
+            <label for="sFatherMobile">पिता का मोबाइल</label>
+            <input type="tel" id="sFatherMobile" placeholder="10 अंकों का मोबाइल नंबर" />
+          </div>
+          <div class="form-group">
+            <label for="sFatherBusiness">पिता का व्यवसाय</label>
+            <input type="text" id="sFatherBusiness" placeholder="कृषि / व्यापार / सेवा आदि" />
+          </div>
+          <div class="form-group">
+            <label for="sMotherName">माता का नाम</label>
+            <input type="text" id="sMotherName" placeholder="माता का नाम" />
+          </div>
+          <div class="form-group">
+            <label for="sMotherMobile">माता का मोबाइल</label>
+            <input type="tel" id="sMotherMobile" placeholder="वैकल्पिक मोबाइल नंबर" />
+          </div>
+          <div class="form-group">
+            <label for="sMotherBusiness">माता का व्यवसाय</label>
+            <input type="text" id="sMotherBusiness" placeholder="गृहिणी / सेवा आदि" />
+          </div>
+          <div class="form-group">
+            <label for="sGuardianName">अभिभावक का नाम (यदि अन्य)</label>
+            <input type="text" id="sGuardianName" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group">
+            <label for="sGuardianRelation">अभिभावक से संबंध</label>
+            <input type="text" id="sGuardianRelation" placeholder="दादा / चाचा / मामा आदि" />
+          </div>
+          <div class="form-group">
+            <label for="sGuardianMobile">अभिभावक का मोबाइल</label>
+            <input type="tel" id="sGuardianMobile" placeholder="वैकल्पिक" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <div class="check-row">
+              <label><input type="checkbox" id="sIsFatherLate" /> पिता दिवंगत (Late)</label>
+              <label><input type="checkbox" id="sIsMotherLate" /> माता दिवंगत (Late)</label>
+              <label><input type="checkbox" id="sIsOrphan" /> अनाथ (Orphan)</label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 5: ADDRESS & BUS TRANSPORT -->
+      <section class="card" id="secStep5" style="scroll-margin-top:175px;">
+        <div class="section-card-head">
+          <h2>5. 🏠 पता व स्कूल बस परिवहन विवरण</h2>
+        </div>
+        <div class="form-grid">
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="sCurrentAddress">वर्तमान पता (Current Address)</label>
+            <input type="text" id="sCurrentAddress" placeholder="पूरा वर्तमान पता दर्ज करें" />
+          </div>
+          <div class="form-group" style="grid-column:1 / -1;">
+            <label for="sPermanentAddress">स्थायी पता (Permanent Address)</label>
+            <input type="text" id="sPermanentAddress" placeholder="यदि वर्तमान पते से भिन्न हो" />
+          </div>
+          <div class="form-group">
+            <label for="sIsBusUser">स्कूल बस सुविधा</label>
+            <select id="sIsBusUser">
+              <option value="false">नहीं (No Bus)</option>
+              <option value="true">हाँ (Bus User)</option>
+            </select>
+          </div>
+          <div class="form-group" id="busRouteWrap" style="display:none;">
+            <label for="sBusRouteId">बस रूट चुनें</label>
+            <select id="sBusRouteId">
+              <option value="-1">रूट चुनें</option>
+            </select>
+          </div>
+          <div class="form-group" id="busStopWrap" style="display:none;">
+            <label for="sBusStopName">बस स्टॉप का नाम</label>
+            <input type="text" id="sBusStopName" placeholder="उदा. मुख्य चौराहा" />
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 6: CATEGORY & GOVT IDS -->
+      <section class="card" id="secStep6" style="scroll-margin-top:175px;">
+        <div class="section-card-head">
+          <h2>6. 🪪 सामाजिक श्रेणी व सरकारी आईडी विवरण</h2>
+        </div>
+        <div class="form-grid">
           <div class="form-group">
             <label for="sCategory">वर्ग (Category)</label>
             <select id="sCategory">
@@ -270,121 +478,15 @@
         </div>
       </section>
 
-      <!-- SECTION 4: PARENTS & GUARDIAN -->
-      <section class="card">
-        <div class="section-card-head">
-          <h2>👨‍👩‍👧 माता-पिता व अभिभावक विवरण</h2>
-        </div>
-        <div class="form-grid">
-          <div class="form-group">
-            <label for="sFatherName">पिता का नाम *</label>
-            <input type="text" id="sFatherName" required placeholder="पिता का नाम" />
-          </div>
-          <div class="form-group">
-            <label for="sFatherMobile">पिता का मोबाइल</label>
-            <input type="tel" id="sFatherMobile" placeholder="10 अंकों का मोबाइल नंबर" />
-          </div>
-          <div class="form-group">
-            <label for="sFatherBusiness">पिता का व्यवसाय</label>
-            <input type="text" id="sFatherBusiness" placeholder="कृषि / व्यापार / सेवा आदि" />
-          </div>
-          <div class="form-group">
-            <label for="sMotherName">माता का नाम</label>
-            <input type="text" id="sMotherName" placeholder="माता का नाम" />
-          </div>
-          <div class="form-group">
-            <label for="sMotherMobile">माता का मोबाइल</label>
-            <input type="tel" id="sMotherMobile" placeholder="वैकल्पिक मोबाइल नंबर" />
-          </div>
-          <div class="form-group">
-            <label for="sMotherBusiness">माता का व्यवसाय</label>
-            <input type="text" id="sMotherBusiness" placeholder="गृहिणी / सेवा आदि" />
-          </div>
-          <div class="form-group">
-            <label for="sGuardianName">अभिभावक का नाम (यदि अन्य)</label>
-            <input type="text" id="sGuardianName" placeholder="वैकल्पिक" />
-          </div>
-          <div class="form-group">
-            <label for="sGuardianRelation">अभिभावक से संबंध</label>
-            <input type="text" id="sGuardianRelation" placeholder="दादा / चाचा / मामा आदि" />
-          </div>
-          <div class="form-group">
-            <label for="sGuardianMobile">अभिभावक का मोबाइल</label>
-            <input type="tel" id="sGuardianMobile" placeholder="वैकल्पिक" />
-          </div>
-          <div class="form-group" style="grid-column:1 / -1;">
-            <div class="check-row">
-              <label><input type="checkbox" id="sIsFatherLate" /> पिता दिवंगत (Late)</label>
-              <label><input type="checkbox" id="sIsMotherLate" /> माता दिवंगत (Late)</label>
-              <label><input type="checkbox" id="sIsOrphan" /> अनाथ (Orphan)</label>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- SECTION 5: ADDRESS, BUS & PREVIOUS SCHOOL -->
-      <section class="card">
-        <div class="section-card-head">
-          <h2>🏠 पता, बस परिवहन व पूर्व विद्यालय विवरण</h2>
-        </div>
-        <div class="form-grid">
-          <div class="form-group" style="grid-column:1 / -1;">
-            <label for="sCurrentAddress">वर्तमान पता (Current Address)</label>
-            <input type="text" id="sCurrentAddress" placeholder="पूरा वर्तमान पता दर्ज करें" />
-          </div>
-          <div class="form-group" style="grid-column:1 / -1;">
-            <label for="sPermanentAddress">स्थायी पता (Permanent Address)</label>
-            <input type="text" id="sPermanentAddress" placeholder="यदि वर्तमान पते से भिन्न हो" />
-          </div>
-          <div class="form-group">
-            <label for="sIsBusUser">स्कूल बस सुविधा</label>
-            <select id="sIsBusUser">
-              <option value="false">नहीं (No Bus)</option>
-              <option value="true">हाँ (Bus User)</option>
-            </select>
-          </div>
-          <div class="form-group" id="busRouteWrap" style="display:none;">
-            <label for="sBusRouteId">बस रूट चुनें</label>
-            <select id="sBusRouteId">
-              <option value="-1">रूट चुनें</option>
-            </select>
-          </div>
-          <div class="form-group" id="busStopWrap" style="display:none;">
-            <label for="sBusStopName">बस स्टॉप का नाम</label>
-            <input type="text" id="sBusStopName" placeholder="उदा. मुख्य चौराहा" />
-          </div>
-          <div class="form-group">
-            <label for="sPrevSchoolName">पूर्व विद्यालय का नाम</label>
-            <input type="text" id="sPrevSchoolName" placeholder="वैकल्पिक" />
-          </div>
-          <div class="form-group">
-            <label for="sPrevSchoolCode">पूर्व विद्यालय कोड / UDISE</label>
-            <input type="text" id="sPrevSchoolCode" placeholder="वैकल्पिक" />
-          </div>
-          <div class="form-group">
-            <label for="sPrevClass">पूर्व उत्तीर्ण कक्षा</label>
-            <input type="text" id="sPrevClass" placeholder="उदा. Class 5" />
-          </div>
-          <div class="form-group">
-            <label for="sPrevResult">पूर्व परिणाम (Pass/Grade)</label>
-            <input type="text" id="sPrevResult" placeholder="उदा. PASS" />
-          </div>
-          <div class="form-group">
-            <label for="sPrevPercent">पूर्व प्रतिशत (%)</label>
-            <input type="text" id="sPrevPercent" placeholder="उदा. 82.5" />
-          </div>
-        </div>
-      </section>
-
       <div id="formErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
 
       <div class="sticky-save-bar">
-        <div style="font-size:12.5px;color:#334155;font-weight:700;">
-          विद्यार्थी डेटा व फ़ोटो सीधे क्लाउड व Android App में सिंक होंगे
+        <div id="dirtySaveHint" style="font-size:12.5px;color:#334155;font-weight:700;">
+          विवरण में कोई बदलाव करने पर सेव बटन सक्रिय होगा
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <a href="./students.html" class="btn btn-outline btn-sm" style="min-height:44px;">रद्द करें</a>
-          <button type="submit" class="btn btn-primary btn-sm" id="saveStudentBtn" style="min-height:44px;min-width:150px;">💾 विद्यार्थी सहेजें</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="saveStudentBtn" disabled style="min-height:44px;min-width:150px;">💾 विद्यार्थी सहेजें</button>
         </div>
       </div>
     </form>
@@ -403,6 +505,10 @@
       deleteStudentPhotoWeb,
       compressImageFileToJpegBase64,
       resolveEntityPhotoSrc,
+      resolveTeacherScope,
+      fetchStudentProfilePermissions,
+      getWebStudentFieldAccess,
+      canClassTeacherOpenStudentEditWeb,
       logWebActivity,
       computePreviousSessionDueForStudentWeb,
       propagateStudentDueToNextSessionWeb,
@@ -410,7 +516,7 @@
       escapeHtml
     } from "./assets/vidyatrack-core.js";
 
-    const session = await requireWebAuth(["STANDARD_USER"]);
+    const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
       initAppShell(session, "students", "विद्यार्थी प्रोफ़ाइल संपादन");
 
@@ -418,18 +524,157 @@
       const paramMode = String(params.get("mode") || "").trim().toLowerCase();
       const paramId = Number(params.get("id") || 0);
       const paramClassId = params.get("classId") || "";
+      const isAdminOrStandardUser = session.role === "STANDARD_USER" || Boolean(session.isAdminModeOn);
 
       let studentsList = [];
       let classesList = [];
       let busRoutesList = [];
       let existingStudent = null;
+      let studentProfilePerms = { classes: {} };
       let isAddMode = paramMode === "add" || paramId <= 0;
 
       let currentPhotoSrc = "";
       let pendingPhotoBase64 = null;
       let pendingPhotoDeleted = false;
+      let initialFormSnapshot = null;
+
+      const FIELD_KEY_BY_EL_ID = {
+        sClassId: "classId",
+        sAdmissionNo: "admissionNo",
+        sRollNo: "rollNo",
+        sAdmissionDate: "admissionDate",
+        sIsRte: "lateOrphanStatus",
+        sIsActive: "classId",
+        sPrevDues: "previousDues",
+        sPrevSchoolName: "previousSchool",
+        sPrevSchoolCode: "previousSchool",
+        sPrevClass: "previousSchool",
+        sPrevResult: "previousSchool",
+        sPrevPercent: "previousSchool",
+        sFullName: "fullName",
+        sGender: "gender",
+        sDob: "dob",
+        sBirthPlace: "birthPlace",
+        sFatherName: "fatherName",
+        sFatherMobile: "parentsMobile",
+        sFatherBusiness: "parentsBusiness",
+        sMotherName: "motherName",
+        sMotherMobile: "parentsMobile",
+        sMotherBusiness: "parentsBusiness",
+        sGuardianName: "guardianDetails",
+        sGuardianRelation: "guardianDetails",
+        sGuardianMobile: "guardianDetails",
+        sIsFatherLate: "lateOrphanStatus",
+        sIsMotherLate: "lateOrphanStatus",
+        sIsOrphan: "lateOrphanStatus",
+        sCurrentAddress: "address",
+        sPermanentAddress: "address",
+        sIsBusUser: "busTransport",
+        sBusRouteId: "busTransport",
+        sBusStopName: "busTransport",
+        sCategory: "categoryCasteReligion",
+        sCaste: "categoryCasteReligion",
+        sReligion: "categoryCasteReligion",
+        sSiblings: "siblings",
+        sPenNo: "penNo",
+        sApaarId: "apaarId",
+        sStudentAadhaar: "aadhaarJanAadhaar",
+        sJanAadhaar: "aadhaarJanAadhaar",
+        sFatherAadhaar: "aadhaarJanAadhaar",
+        sMotherAadhaar: "aadhaarJanAadhaar"
+      };
+
+      const getFieldAcc = (fieldKey) =>
+        getWebStudentFieldAccess(
+          studentProfilePerms,
+          existingStudent?.classId || paramClassId,
+          fieldKey,
+          isAdminOrStandardUser
+        );
+      const canEditKey = (fieldKey) => getFieldAcc(fieldKey) === "EDITABLE";
+
+      const TRACKED_FIELD_IDS = Object.keys(FIELD_KEY_BY_EL_ID);
+
+      const getFormSnapshot = () => TRACKED_FIELD_IDS.map((id) => {
+        const el = document.getElementById(id);
+        if (!el) return "";
+        return el.type === "checkbox" ? String(el.checked) : String(el.value ?? "");
+      }).join("|");
+
+      const refreshStepTrackerAndDirtyState = () => {
+        const val = (id) => String(document.getElementById(id)?.value || "").trim();
+        const chk = (id) => Boolean(document.getElementById(id)?.checked);
+        const isBus = val("sIsBusUser") === "true";
+
+        const allSteps = [
+          { id: "secStep1", label: "1. कक्षा व प्रवेश", done: Boolean(Number(val("sClassId")) > 0 && val("sAdmissionDate")) },
+          { id: "secStep2", label: "2. पूर्व विद्यालय", done: Boolean(val("sPrevSchoolName") && val("sPrevClass")) },
+          { id: "secStep3", label: "3. विद्यार्थी नाम", done: Boolean(val("sFullName") && val("sDob")) },
+          { id: "secStep4", label: "4. अभिभावक", done: Boolean((chk("sIsOrphan") && val("sGuardianName")) || (val("sFatherName") && (val("sFatherMobile") || val("sMotherMobile") || val("sGuardianMobile") || val("sMotherName")))) },
+          { id: "secStep5", label: "5. पता व बस", done: Boolean((val("sCurrentAddress") || val("sPermanentAddress")) && (!isBus || Number(val("sBusRouteId")) > 0)) },
+          { id: "secStep6", label: "6. श्रेणी व आईडी", done: Boolean(val("sCategory") && val("sReligion") && (val("sCaste") || val("sStudentAadhaar") || val("sApaarId") || val("sPenNo"))) }
+        ];
+        const steps = allSteps.filter((st) => document.getElementById(st.id)?.style.display !== "none");
+
+        const total = steps.length;
+        const done = steps.filter((s) => s.done).length;
+        const left = Math.max(0, total - done);
+        const pct = Math.round((done / total) * 100);
+
+        const totalEl = document.getElementById("stepTotalBadge");
+        const doneEl = document.getElementById("stepDoneBadge");
+        const leftEl = document.getElementById("stepLeftBadge");
+        const fillEl = document.getElementById("stepProgressFill");
+        const chipRow = document.getElementById("stepChipRow");
+
+        if (totalEl) totalEl.textContent = `कुल स्टेप: ${total}`;
+        if (doneEl) doneEl.textContent = `✓ पूर्ण: ${done}`;
+        if (leftEl) {
+          leftEl.textContent = `बाकी: ${left}`;
+          leftEl.className = `step-stat-pill ${left > 0 ? "step-stat-left" : "step-stat-done"}`;
+        }
+        if (fillEl) {
+          fillEl.style.width = `${pct}%`;
+          fillEl.style.background = left === 0 ? "#16a34a" : "#1a4d8f";
+        }
+        if (chipRow) {
+          chipRow.innerHTML = steps.map((st) => `
+            <button type="button" class="step-chip ${st.done ? "done" : "pending"}" data-scroll-target="${st.id}">
+              <span>${st.done ? "✓" : "●"}</span><span>${escapeHtml(st.label)}</span>
+            </button>
+          `).join("");
+          chipRow.querySelectorAll("[data-scroll-target]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const target = document.getElementById(btn.getAttribute("data-scroll-target"));
+              target?.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+          });
+        }
+
+        const saveBtn = document.getElementById("saveStudentBtn");
+        const dirtyHint = document.getElementById("dirtySaveHint");
+        const isDirty = initialFormSnapshot !== null && (
+          getFormSnapshot() !== initialFormSnapshot ||
+          Boolean(pendingPhotoBase64) ||
+          Boolean(pendingPhotoDeleted)
+        );
+        if (saveBtn) {
+          saveBtn.disabled = !isDirty;
+          saveBtn.textContent = isAddMode ? "➕ विद्यार्थी जोड़ें" : "💾 विद्यार्थी सहेजें";
+        }
+        if (dirtyHint) {
+          dirtyHint.textContent = isDirty
+            ? "✓ बदलाव दर्ज हुए — अब आप विद्यार्थी डेटा क्लाउड में सहेज सकते हैं"
+            : "विवरण में कोई बदलाव करने पर सेव बटन सक्रिय होगा";
+        }
+      };
 
       const toggleBusFields = () => {
+        if (getFieldAcc("busTransport") === "HIDDEN") {
+          document.getElementById("busRouteWrap").style.display = "none";
+          document.getElementById("busStopWrap").style.display = "none";
+          return;
+        }
         const isBus = document.getElementById("sIsBusUser").value === "true";
         document.getElementById("busRouteWrap").style.display = isBus ? "" : "none";
         document.getElementById("busStopWrap").style.display = isBus ? "" : "none";
@@ -461,6 +706,7 @@
           pendingPhotoDeleted = false;
           currentPhotoSrc = dataUrl;
           renderPhotoPreview();
+          refreshStepTrackerAndDirtyState();
           statusEl.textContent = "✓ नई फ़ोटो चयनित (सहेजने पर अपलोड होगी)";
         } catch (err) {
           statusEl.textContent = "";
@@ -474,6 +720,7 @@
         pendingPhotoDeleted = true;
         currentPhotoSrc = "";
         renderPhotoPreview();
+        refreshStepTrackerAndDirtyState();
         document.getElementById("photoStatusMsg").textContent = "फ़ोटो हटाने के लिए चिह्नित (सहेजने पर हटेगी)";
       });
 
@@ -544,20 +791,86 @@
         renderPhotoPreview();
       };
 
+      const applyFieldPermissionsToForm = () => {
+        if (isAdminOrStandardUser) return;
+        const photoCard = document.querySelector(".photo-upload-card");
+        const photoAcc = getFieldAcc("photo");
+        if (photoCard) {
+          if (photoAcc === "HIDDEN") {
+            photoCard.style.display = "none";
+          } else if (photoAcc === "VIEW_ONLY") {
+            const pickLbl = document.querySelector('label[for="photoFileInput"]');
+            const rmBtn = document.getElementById("removePhotoBtn");
+            if (pickLbl) pickLbl.style.display = "none";
+            if (rmBtn) rmBtn.style.display = "none";
+            const msgEl = document.getElementById("photoStatusMsg");
+            if (msgEl) msgEl.textContent = "🔒 फ़ोटो केवल देखने योग्य है";
+          }
+        }
+        const fetchDueBtn = document.getElementById("fetchPrevDueEditBtn");
+        if (fetchDueBtn && !canEditKey("previousDues")) {
+          fetchDueBtn.style.display = "none";
+        }
+        for (const [elId, fieldKey] of Object.entries(FIELD_KEY_BY_EL_ID)) {
+          const el = document.getElementById(elId);
+          if (!el) continue;
+          const acc = getFieldAcc(fieldKey);
+          const grp = el.closest(".form-group");
+          if (acc === "HIDDEN") {
+            if (grp) grp.style.display = "none";
+            el.removeAttribute("required");
+            el.disabled = true;
+          } else if (acc === "VIEW_ONLY") {
+            el.disabled = true;
+            el.removeAttribute("required");
+            el.style.background = "#f1f5f9";
+            el.style.cursor = "not-allowed";
+          }
+        }
+        ["secStep1", "secStep2", "secStep3", "secStep4", "secStep5", "secStep6"].forEach((secId) => {
+          const secEl = document.getElementById(secId);
+          if (!secEl) return;
+          const hasVisibleGroup = Array.from(secEl.querySelectorAll(".form-group")).some((g) => g.style.display !== "none");
+          const hasVisiblePhoto = secId === "secStep3" && photoCard && photoCard.style.display !== "none";
+          secEl.style.display = (hasVisibleGroup || hasVisiblePhoto) ? "" : "none";
+        });
+        if (!document.getElementById("teacherPermEditBanner")) {
+          const banner = document.createElement("div");
+          banner.id = "teacherPermEditBanner";
+          banner.className = "alert-box alert-info";
+          banner.style.cssText = "margin-bottom:12px;font-size:12.5px;";
+          banner.innerHTML = "<strong>🔐 कक्षाध्यापक संपादन अनुमति:</strong> एडमिन द्वारा अनुमत फ़ील्ड ही संपादित किए जा सकते हैं। अन्य फ़ील्ड लॉक या छुपे हुए हैं और सुरक्षित रहेंगे।";
+          const tracker = document.getElementById("studentStepTracker");
+          tracker?.parentNode?.insertBefore(banner, tracker.nextSibling);
+        }
+      };
+
       const loadPage = async () => {
         const loader = document.getElementById("pageLoader");
         const errBox = document.getElementById("pageErrorBox");
         const formEl = document.getElementById("studentEditForm");
         try {
-          const [students, classes, busRoutes, stuPhotos] = await Promise.all([
+          const [students, classes, busRoutes, stuPhotos, teachers, periods, assignments, stuPerms] = await Promise.all([
             fetchSchoolEntity(session, "students", true).catch(() => []),
             fetchSchoolEntity(session, "classes", false).catch(() => []),
             fetchSchoolEntity(session, "bus_routes", false).catch(() => []),
-            fetchStudentPhotosMap(session, true).catch(() => new Map())
+            fetchStudentPhotosMap(session, true).catch(() => new Map()),
+            !isAdminOrStandardUser ? fetchSchoolEntity(session, "teachers", false).catch(() => []) : Promise.resolve([]),
+            !isAdminOrStandardUser ? fetchSchoolEntity(session, "time_table", false).catch(() => []) : Promise.resolve([]),
+            !isAdminOrStandardUser ? fetchSchoolEntity(session, "teacher_subject_assignments", false).catch(() => []) : Promise.resolve([]),
+            fetchStudentProfilePermissions(session).catch(() => ({ classes: {} }))
           ]);
           studentsList = students;
           classesList = classes;
           busRoutesList = busRoutes;
+          studentProfilePerms = stuPerms || { classes: {} };
+
+          if (!isAdminOrStandardUser && (isAddMode || paramId <= 0)) {
+            loader.style.display = "none";
+            errBox.textContent = "🔒 नया विद्यार्थी जोड़ने की अनुमति केवल स्कूल कार्यालय (Standard User / Admin) को है।";
+            errBox.style.display = "block";
+            return;
+          }
 
           if (!isAddMode && paramId > 0) {
             existingStudent = students.find((x) => Number(x.id) === paramId) || null;
@@ -566,6 +879,15 @@
               errBox.textContent = `विद्यार्थी ID #${paramId} नहीं मिला।`;
               errBox.style.display = "block";
               return;
+            }
+            if (!isAdminOrStandardUser) {
+              const scope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
+              if (!scope.canViewOrEditStudentProfile(existingStudent.classId) || !canClassTeacherOpenStudentEditWeb(studentProfilePerms, existingStudent.classId)) {
+                loader.style.display = "none";
+                errBox.textContent = "🔒 आपको इस विद्यार्थी की प्रोफ़ाइल संपादित करने की अनुमति नहीं है। कृपया स्कूल एडमिन अनुमति जांचें।";
+                errBox.style.display = "block";
+                return;
+              }
             }
             currentPhotoSrc = resolveEntityPhotoSrc(existingStudent, stuPhotos);
             document.getElementById("editModeBadge").textContent = `✏️ विद्यार्थी एडिट (#${existingStudent.id})`;
@@ -576,6 +898,7 @@
           }
 
           populateForm(existingStudent);
+          applyFieldPermissionsToForm();
           loader.style.display = "none";
           formEl.style.display = "block";
         } catch (err) {
@@ -590,12 +913,28 @@
         const errBox = document.getElementById("formErrBox");
         errBox.style.display = "none";
 
-        const fullName = document.getElementById("sFullName").value.trim();
-        const fatherName = document.getElementById("sFatherName").value.trim();
-        const classId = Number(document.getElementById("sClassId").value || 0);
-        const rollNoVal = document.getElementById("sRollNo").value.trim();
-        if (!fullName || !fatherName || !classId) {
-          errBox.textContent = "कृपया विद्यार्थी का नाम, कक्षा और पिता का नाम अवश्य भरें।";
+        const existing = existingStudent || {};
+        const valOrKeep = (fieldKey, id, fallback = "") =>
+          canEditKey(fieldKey) ? document.getElementById(id).value.trim() : String(existing[fallback] ?? "");
+
+        const fullName = canEditKey("fullName") ? document.getElementById("sFullName").value.trim() : String(existing.fullName || "").trim();
+        const fatherName = canEditKey("fatherName") ? document.getElementById("sFatherName").value.trim() : String(existing.fatherName || "").trim();
+        const classId = canEditKey("classId") ? Number(document.getElementById("sClassId").value || 0) : Number(existing.classId || 0);
+        const rollNoVal = canEditKey("rollNo") ? document.getElementById("sRollNo").value.trim() : String(existing.rollNo || "").trim();
+        if (canEditKey("fullName") && !fullName) {
+          errBox.textContent = "कृपया विद्यार्थी का नाम अवश्य भरें।";
+          errBox.style.display = "block";
+          errBox.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+        if (canEditKey("fatherName") && !fatherName) {
+          errBox.textContent = "कृपया पिता का नाम अवश्य भरें।";
+          errBox.style.display = "block";
+          errBox.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+        if (!classId) {
+          errBox.textContent = "कृपया कक्षा चुनें।";
           errBox.style.display = "block";
           errBox.scrollIntoView({ behavior: "smooth", block: "center" });
           return;
@@ -603,8 +942,10 @@
 
         const rollKey = normalizeRollKeyWeb(rollNoVal);
         const currentStuId = isAddMode ? 0 : Number(existingStudent?.id || 0);
-        const isSavingActive = document.getElementById("sIsActive").value !== "false";
-        if (rollKey && isSavingActive) {
+        const isSavingActive = canEditKey("classId")
+          ? document.getElementById("sIsActive").value !== "false"
+          : existing.isActive !== false;
+        if (canEditKey("rollNo") && rollKey && isSavingActive) {
           const conflictStu = studentsList.find((s) =>
             Number(s.classId) === classId &&
             s.isActive !== false &&
@@ -624,67 +965,94 @@
         saveBtn.textContent = "⏳ सहेजा जा रहा है...";
 
         try {
-          const existing = existingStudent || {};
           const targetId = isAddMode
             ? await allocateNextEntityId(session, "maxStudentId", studentsList)
             : Number(existing.id);
 
-          const curAddr = document.getElementById("sCurrentAddress").value.trim();
-          const permAddr = document.getElementById("sPermanentAddress").value.trim() || curAddr;
-          const isBus = document.getElementById("sIsBusUser").value === "true";
-          const penVal = document.getElementById("sPenNo").value.trim();
+          const curAddr = canEditKey("address")
+            ? document.getElementById("sCurrentAddress").value.trim()
+            : String(existing.currentAddress || "");
+          const permAddr = canEditKey("address")
+            ? (document.getElementById("sPermanentAddress").value.trim() || curAddr)
+            : String(existing.permanentAddress || curAddr);
+          const isBus = canEditKey("busTransport")
+            ? (document.getElementById("sIsBusUser").value === "true")
+            : Boolean(existing.isBusUser);
+          const penVal = canEditKey("penNo")
+            ? document.getElementById("sPenNo").value.trim()
+            : String(existing.nationalStudentId || existing.penNo || "");
 
           const payload = {
             ...existing,
             id: targetId,
-            admissionNo: document.getElementById("sAdmissionNo").value.trim(),
-            rollNo: document.getElementById("sRollNo").value.trim(),
+            admissionNo: valOrKeep("admissionNo", "sAdmissionNo", "admissionNo"),
+            rollNo: rollNoVal,
             nationalStudentId: penVal,
-            studentAadhaar: document.getElementById("sStudentAadhaar").value.trim(),
-            fatherAadhaar: document.getElementById("sFatherAadhaar").value.trim(),
-            fatherJanAadhaar: document.getElementById("sJanAadhaar").value.trim(),
-            motherAadhaar: document.getElementById("sMotherAadhaar").value.trim(),
+            studentAadhaar: valOrKeep("aadhaarJanAadhaar", "sStudentAadhaar", "studentAadhaar"),
+            fatherAadhaar: valOrKeep("aadhaarJanAadhaar", "sFatherAadhaar", "fatherAadhaar"),
+            fatherJanAadhaar: valOrKeep("aadhaarJanAadhaar", "sJanAadhaar", "fatherJanAadhaar"),
+            motherAadhaar: valOrKeep("aadhaarJanAadhaar", "sMotherAadhaar", "motherAadhaar"),
             fullName,
             fatherName,
-            motherName: document.getElementById("sMotherName").value.trim(),
-            dob: document.getElementById("sDob").value.trim(),
-            birthPlace: document.getElementById("sBirthPlace").value.trim(),
-            gender: document.getElementById("sGender").value || "Boy",
+            motherName: valOrKeep("motherName", "sMotherName", "motherName"),
+            dob: valOrKeep("dob", "sDob", "dob"),
+            birthPlace: valOrKeep("birthPlace", "sBirthPlace", "birthPlace"),
+            gender: canEditKey("gender") ? (document.getElementById("sGender").value || "Boy") : (existing.gender || "Boy"),
             maritalStatus: existing.maritalStatus || "single",
-            siblingCount: Math.max(0, Number(document.getElementById("sSiblings").value || 0)),
-            caste: document.getElementById("sCaste").value.trim(),
-            religion: document.getElementById("sReligion").value.trim() || "Hindu",
-            category: document.getElementById("sCategory").value || "General",
-            isRte: document.getElementById("sIsRte").value === "true",
-            isOrphan: document.getElementById("sIsOrphan").checked,
-            isFatherLate: document.getElementById("sIsFatherLate").checked,
-            isMotherLate: document.getElementById("sIsMotherLate").checked,
-            fatherBusiness: document.getElementById("sFatherBusiness").value.trim(),
-            motherBusiness: document.getElementById("sMotherBusiness").value.trim(),
+            siblingCount: canEditKey("siblings")
+              ? Math.max(0, Number(document.getElementById("sSiblings").value || 0))
+              : Math.max(0, Number(existing.siblingCount || 0)),
+            caste: valOrKeep("categoryCasteReligion", "sCaste", "caste"),
+            religion: canEditKey("categoryCasteReligion")
+              ? (document.getElementById("sReligion").value.trim() || "Hindu")
+              : (existing.religion || "Hindu"),
+            category: canEditKey("categoryCasteReligion")
+              ? (document.getElementById("sCategory").value || "General")
+              : (existing.category || "General"),
+            isRte: canEditKey("lateOrphanStatus")
+              ? (document.getElementById("sIsRte").value === "true")
+              : Boolean(existing.isRte),
+            isOrphan: canEditKey("lateOrphanStatus")
+              ? document.getElementById("sIsOrphan").checked
+              : Boolean(existing.isOrphan),
+            isFatherLate: canEditKey("lateOrphanStatus")
+              ? document.getElementById("sIsFatherLate").checked
+              : Boolean(existing.isFatherLate),
+            isMotherLate: canEditKey("lateOrphanStatus")
+              ? document.getElementById("sIsMotherLate").checked
+              : Boolean(existing.isMotherLate),
+            fatherBusiness: valOrKeep("parentsBusiness", "sFatherBusiness", "fatherBusiness"),
+            motherBusiness: valOrKeep("parentsBusiness", "sMotherBusiness", "motherBusiness"),
             guardianBusiness: existing.guardianBusiness || "",
-            guardianName: document.getElementById("sGuardianName").value.trim(),
-            guardianRelation: document.getElementById("sGuardianRelation").value.trim(),
-            admissionDate: document.getElementById("sAdmissionDate").value.trim(),
+            guardianName: valOrKeep("guardianDetails", "sGuardianName", "guardianName"),
+            guardianRelation: valOrKeep("guardianDetails", "sGuardianRelation", "guardianRelation"),
+            admissionDate: valOrKeep("admissionDate", "sAdmissionDate", "admissionDate"),
             classId,
             permanentAddress: permAddr,
             currentAddress: curAddr,
-            fatherMobile: document.getElementById("sFatherMobile").value.trim(),
-            motherMobile: document.getElementById("sMotherMobile").value.trim(),
-            guardianMobile: document.getElementById("sGuardianMobile").value.trim(),
-            previousSchoolName: document.getElementById("sPrevSchoolName").value.trim(),
-            previousSchoolCode: document.getElementById("sPrevSchoolCode").value.trim(),
-            previousClass: document.getElementById("sPrevClass").value.trim(),
-            previousResult: document.getElementById("sPrevResult").value.trim(),
+            fatherMobile: valOrKeep("parentsMobile", "sFatherMobile", "fatherMobile"),
+            motherMobile: valOrKeep("parentsMobile", "sMotherMobile", "motherMobile"),
+            guardianMobile: valOrKeep("guardianDetails", "sGuardianMobile", "guardianMobile"),
+            previousSchoolName: valOrKeep("previousSchool", "sPrevSchoolName", "previousSchoolName"),
+            previousSchoolCode: valOrKeep("previousSchool", "sPrevSchoolCode", "previousSchoolCode"),
+            previousClass: valOrKeep("previousSchool", "sPrevClass", "previousClass"),
+            previousResult: valOrKeep("previousSchool", "sPrevResult", "previousResult"),
             previousRank: existing.previousRank || "",
-            previousPercentage: document.getElementById("sPrevPercent").value.trim(),
+            previousPercentage: valOrKeep("previousSchool", "sPrevPercent", "previousPercentage"),
             isBusUser: isBus,
-            busRouteId: isBus ? Number(document.getElementById("sBusRouteId").value || -1) : -1,
-            busStopName: isBus ? document.getElementById("sBusStopName").value.trim() : "",
+            busRouteId: canEditKey("busTransport")
+              ? (isBus ? Number(document.getElementById("sBusRouteId").value || -1) : -1)
+              : Number(existing.busRouteId ?? -1),
+            busStopName: canEditKey("busTransport")
+              ? (isBus ? document.getElementById("sBusStopName").value.trim() : "")
+              : String(existing.busStopName || ""),
             currentSessionId: Number(existing.currentSessionId || session.activeSessionId || 1),
-            isActive: document.getElementById("sIsActive").value !== "false",
-            previousDues: Number(document.getElementById("sPrevDues").value || 0),
-            apaarId: document.getElementById("sApaarId").value.trim(),
-            penNo: "",
+            isActive: isSavingActive,
+            previousDues: canEditKey("previousDues")
+              ? Number(document.getElementById("sPrevDues").value || 0)
+              : Number(existing.previousDues || 0),
+            apaarId: valOrKeep("apaarId", "sApaarId", "apaarId"),
+            penNo: canEditKey("penNo") ? "" : String(existing.penNo || ""),
             updatedAt: Date.now()
           };
           delete payload._fbKey;
@@ -692,10 +1060,12 @@
           await saveSchoolEntityItem(session, "students", targetId, payload);
           await propagateStudentDueToNextSessionWeb(session, targetId).catch(() => null);
 
-          if (pendingPhotoBase64) {
-            await uploadStudentPhotoWeb(session, targetId, pendingPhotoBase64);
-          } else if (pendingPhotoDeleted) {
-            await deleteStudentPhotoWeb(session, targetId);
+          if (canEditKey("photo")) {
+            if (pendingPhotoBase64) {
+              await uploadStudentPhotoWeb(session, targetId, pendingPhotoBase64);
+            } else if (pendingPhotoDeleted) {
+              await deleteStudentPhotoWeb(session, targetId);
+            }
           }
 
           logWebActivity(
@@ -743,6 +1113,7 @@
           if (res.found) {
             sPrevDuesInput.value = String(res.closingDue);
             updatePrevDueBtnVisibility();
+            refreshStepTrackerAndDirtyState();
           }
           if (prevDueEditHint) prevDueEditHint.textContent = res.message;
           showToast(res.message, !res.found);
@@ -752,8 +1123,14 @@
         }
       });
 
+      const formRootEl = document.getElementById("studentEditForm");
+      formRootEl?.addEventListener("input", refreshStepTrackerAndDirtyState);
+      formRootEl?.addEventListener("change", refreshStepTrackerAndDirtyState);
+
       await loadPage();
       updatePrevDueBtnVisibility();
+      initialFormSnapshot = getFormSnapshot();
+      refreshStepTrackerAndDirtyState();
     }
   </script>
 </body>
