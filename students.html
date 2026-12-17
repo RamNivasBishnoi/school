@@ -165,6 +165,7 @@
       <div class="card-title" style="flex-wrap:wrap;gap:8px;">
         <span>🎓 विद्यार्थी सूची (<span id="studentCountLabel">0</span>)</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-outline btn-sm" id="openStuPermBtn" style="display:none;min-height:38px;border-color:#7c3aed;color:#5b21b6;background:#f5f3ff;font-weight:700;">🔐 कक्षा अध्यापक अनुमति</button>
           <button type="button" class="btn btn-outline btn-sm" id="openRollManagerBtn" style="display:none;min-height:38px;border-color:#1d4ed8;color:#1e3a8a;background:#eff6ff;font-weight:700;">🔢 रोल नंबर व्यवस्थित करें</button>
           <button type="button" class="btn btn-primary btn-sm" id="addStudentBtn" style="min-height:38px;">➕ नया विद्यार्थी जोड़ें</button>
         </div>
@@ -393,6 +394,49 @@
     </div>
   </div>
 
+  <!-- Class Teacher Student Profile Permissions Modal (Admin / Standard User Only) -->
+  <div class="modal-overlay" id="stuPermModal">
+    <div class="modal-box" style="max-width:760px;width:96%;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#4c1d95,#6d28d9);color:#ffffff;">
+        <div>
+          <h3 style="margin:0;color:#ffffff;">🔐 कक्षा अध्यापक विद्यार्थी प्रोफ़ाइल अनुमतियाँ</h3>
+          <div style="font-size:12px;color:#ede9fe;font-weight:600;margin-top:2px;">प्रत्येक कक्षा के लिए चुनें कि कक्षाध्यापक कौन-से फ़ील्ड देख (View Only), संपादित (Editable) या छुपा (Hidden) सकते हैं</div>
+        </div>
+        <button type="button" class="btn btn-sm" id="closeStuPermX" aria-label="बंद करें" style="background:rgba(255,255,255,0.18);color:#fff;border:none;min-height:36px;">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:74vh;overflow-y:auto;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;padding:10px 12px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;margin-bottom:10px;align-items:end;">
+          <div>
+            <label for="stuPermClassSelect" style="display:block;font-size:12px;font-weight:800;color:#4c1d95;margin-bottom:4px;">कक्षा चुनें *</label>
+            <select id="stuPermClassSelect" style="width:100%;min-height:40px;"></select>
+          </div>
+          <div>
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:800;color:#1e293b;cursor:pointer;min-height:40px;">
+              <input type="checkbox" id="stuPermAllEditableChk" style="width:18px;height:18px;accent-color:#6d28d9;" />
+              <span>सभी फ़ील्ड एडिट योग्य (All Editable)</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          <button type="button" class="btn btn-outline btn-sm" id="stuPermPresetHiddenBtn" style="min-height:36px;">🙈 सब छुपाएं</button>
+          <button type="button" class="btn btn-outline btn-sm" id="stuPermPresetViewBtn" style="min-height:36px;">👁️ सब केवल देखें</button>
+          <button type="button" class="btn btn-outline btn-sm" id="stuPermPresetEditBtn" style="min-height:36px;">✏️ सब एडिट योग्य</button>
+          <button type="button" class="btn btn-soft btn-sm" id="stuPermCopyAllBtn" style="min-height:36px;background:#ede9fe;color:#4c1d95;">🌐 सभी कक्षाओं पर लागू करें</button>
+        </div>
+
+        <div id="stuPermFieldsList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;"></div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div id="stuPermHint" style="font-size:12px;color:#475569;font-weight:600;">डिफ़ॉल्ट रूप से बिना अनुमति कक्षाध्यापक को कोई विवरण नहीं दिखता (Hidden)।</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline btn-sm" id="cancelStuPermBtn" style="min-height:40px;">रद्द करें</button>
+          <button type="button" class="btn btn-primary btn-sm" id="saveStuPermBtn" style="min-height:40px;font-weight:800;">💾 अनुमतियां सहेजें</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
@@ -406,6 +450,12 @@
       findDuplicateRollNumbersWeb,
       saveClassRollNumbersBatchWeb,
       resolveTeacherScope,
+      fetchStudentProfilePermissions,
+      saveStudentProfilePermissions,
+      STUDENT_PROFILE_FIELD_SPECS,
+      getWebStudentFieldAccess,
+      canClassTeacherOpenStudentEditWeb,
+      hasAnyVisibleStudentFieldForTeacherWeb,
       renderAppOnlyNoticeBox,
       logWebActivity,
       computePreviousSessionDueForStudentWeb,
@@ -426,6 +476,7 @@
       let editableClassesList = [];
       let classMap = new Map();
       let studentPhotosMap = new Map();
+      let studentProfilePerms = { classes: {} };
       let teacherScope = {
         isTeacher: session.role === "TEACHER",
         classTeacherClassIds: new Set(),
@@ -442,15 +493,18 @@
       const modal = document.getElementById("studentModal");
       const profileModal = document.getElementById("studentProfileModal");
       const rollMgrModal = document.getElementById("rollManagerModal");
+      const stuPermModal = document.getElementById("stuPermModal");
       const form = document.getElementById("studentForm");
       const errBox = document.getElementById("formErrorBox");
       const saveBtn = document.getElementById("saveStudentBtn");
       const addStudentBtn = document.getElementById("addStudentBtn");
       const openRollManagerBtn = document.getElementById("openRollManagerBtn");
+      const openStuPermBtn = document.getElementById("openStuPermBtn");
 
       const closeModal = () => modal.classList.remove("open");
       const closeProfileModal = () => { profileModal.classList.remove("open"); activeProfileStudent = null; };
       const closeRollMgrModal = () => rollMgrModal.classList.remove("open");
+      const closeStuPermModal = () => stuPermModal.classList.remove("open");
       document.getElementById("closeModalX").addEventListener("click", closeModal);
       document.getElementById("cancelModalBtn").addEventListener("click", closeModal);
       modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
@@ -460,11 +514,23 @@
       document.getElementById("closeRollMgrX").addEventListener("click", closeRollMgrModal);
       document.getElementById("cancelRollMgrBtn").addEventListener("click", closeRollMgrModal);
       rollMgrModal.addEventListener("click", (e) => { if (e.target === rollMgrModal) closeRollMgrModal(); });
+      document.getElementById("closeStuPermX").addEventListener("click", closeStuPermModal);
+      document.getElementById("cancelStuPermBtn").addEventListener("click", closeStuPermModal);
+      stuPermModal.addEventListener("click", (e) => { if (e.target === stuPermModal) closeStuPermModal(); });
+
       const canEditOrAddStudents = () => !teacherScope.isTeacher;
+      const canTeacherViewField = (classId, fieldKey) =>
+        getWebStudentFieldAccess(studentProfilePerms, classId, fieldKey, canEditOrAddStudents()) !== "HIDDEN";
+      const canTeacherOpenProfile = (classId) =>
+        canEditOrAddStudents() ||
+        (teacherScope.canViewOrEditStudentProfile(classId) && hasAnyVisibleStudentFieldForTeacherWeb(studentProfilePerms, classId));
+      const canTeacherEditProfile = (classId) =>
+        canEditOrAddStudents() ||
+        (teacherScope.canViewOrEditStudentProfile(classId) && canClassTeacherOpenStudentEditWeb(studentProfilePerms, classId));
 
       document.getElementById("profileEditBtn").addEventListener("click", () => {
         const target = activeProfileStudent;
-        if (!target || !canEditOrAddStudents()) return;
+        if (!target || !canTeacherEditProfile(target.classId)) return;
         closeProfileModal();
         window.location.href = `./studentEdit.html?id=${encodeURIComponent(target.id)}`;
       });
@@ -481,6 +547,7 @@
         // Strictly allow Add/Edit Students & Bulk Roll Rearrange ONLY for STANDARD_USER / ADMIN — never Teachers
         addStudentBtn.style.display = canEditOrAddStudents() ? "" : "none";
         openRollManagerBtn.style.display = canEditOrAddStudents() && sortedAll.length > 0 ? "" : "none";
+        openStuPermBtn.style.display = canEditOrAddStudents() && sortedAll.length > 0 ? "" : "none";
 
         const bannerEl = document.getElementById("teacherScopeBanner");
         if (teacherScope.isTeacher) {
@@ -488,14 +555,15 @@
             .filter((c) => teacherScope.classTeacherClassIds.has(Number(c.id)))
             .map((c) => classMap.get(Number(c.id)))
             .join(", ");
+          const hasAnyPermEdit = sortedAll.some((c) => canTeacherEditProfile(c.id));
           bannerEl.style.display = "block";
           bannerEl.innerHTML = visibleClassesList.length === 0
             ? `<div class="alert-box alert-warn" style="margin:0;">आपको वर्तमान में कोई कक्षा आवंटित नहीं है। कृपया स्कूल कार्यालय से कक्षा/कालांश आवंटन जांचें।</div>`
             : `<div class="alert-box alert-info" style="margin:0;font-size:12.5px;">
                 <strong>👩‍🏫 अध्यापक दायरा:</strong> आपको केवल आपकी आवंटित कक्षाएं (${visibleClassesList.length}) दिख रही हैं।
                 ${ctNames
-                  ? `<br><strong>कक्षाध्यापक अनुमति:</strong> ${escapeHtml(ctNames)} के विद्यार्थी पर क्लिक करके उसकी प्रोफाइल देखी जा सकती है (एडिट केवल स्कूल कार्यालय द्वारा अनुमत है)।`
-                  : `<br><strong>नोट:</strong> विद्यार्थी प्रोफाइल देखना केवल संबंधित <strong>कक्षाध्यापक (Class Teacher)</strong> के लिए व एडिट करना केवल स्कूल कार्यालय के लिए अनुमत है।`}
+                  ? `<br><strong>कक्षाध्यापक अनुमति:</strong> ${escapeHtml(ctNames)} के विद्यार्थियों का विवरण स्कूल एडमिन द्वारा दी गई अनुमति के अनुसार ${hasAnyPermEdit ? "देखा व संपादित किया जा सकता है" : "देखा जा सकता है"}।`
+                  : `<br><strong>नोट:</strong> विद्यार्थी प्रोफ़ाइल देखना व एडिट करना संबंधित <strong>कक्षाध्यापक</strong> के लिए एडमिन अनुमति के अनुसार ही सक्रिय होता है।`}
               </div>`;
         } else {
           bannerEl.style.display = "none";
@@ -518,19 +586,20 @@
       };
 
       const openStudentProfileModal = (student) => {
-        if (!student || !teacherScope.canViewOrEditStudentProfile(student.classId)) {
-          showToast("विद्यार्थी की प्रोफाइल केवल संबंधित कक्षाध्यापक ही देख सकते हैं।");
+        if (!student || !canTeacherOpenProfile(student.classId)) {
+          showToast("विद्यार्थी की प्रोफ़ाइल देखने की अनुमति उपलब्ध नहीं है।");
           return;
         }
         activeProfileStudent = student;
         document.getElementById("profileModalTitle").textContent = `👤 ${student.fullName || "विद्यार्थी प्रोफाइल"}`;
         const clsName = classMap.get(Number(student.classId)) || `Class ${student.classId}`;
+        const canF = (k) => canTeacherViewField(student.classId, k);
         const row = (lbl, val) => `
           <div style="padding:7px 10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;">
             <div style="font-size:11px;color:var(--text-muted);font-weight:700;">${escapeHtml(lbl)}</div>
             <div style="font-size:13.5px;color:var(--text);font-weight:600;margin-top:2px;">${escapeHtml(val || "-")}</div>
           </div>`;
-        const stuPhotoSrc = resolveEntityPhotoSrc(student, studentPhotosMap);
+        const stuPhotoSrc = canF("photo") ? resolveEntityPhotoSrc(student, studentPhotosMap) : "";
         const stuInit = String(student.fullName || "S").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
         const stuPhotoHtml = stuPhotoSrc
           ? `<img src="${escapeHtml(stuPhotoSrc)}" alt="${escapeHtml(student.fullName || "")}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(stuInit)}';" />`
@@ -541,35 +610,35 @@
               ${stuPhotoHtml}
             </div>
             <div style="min-width:0;">
-              <div style="font-size:16px;font-weight:800;color:#0f172a;">${escapeHtml(student.fullName || "-")}</div>
-              <div style="font-size:12.5px;color:#334155;font-weight:600;margin-top:2px;">कक्षा: ${escapeHtml(clsName)} • SR: ${escapeHtml(student.admissionNo || "-")} • रोल: ${escapeHtml(student.rollNo || "-")}</div>
-              <div style="font-size:12px;color:#475569;margin-top:2px;">पिता: ${escapeHtml(student.fatherName || "-")}</div>
+              <div style="font-size:16px;font-weight:800;color:#0f172a;">${escapeHtml(canF("fullName") ? (student.fullName || "-") : `Student #${student.id}`)}</div>
+              <div style="font-size:12.5px;color:#334155;font-weight:600;margin-top:2px;">कक्षा: ${escapeHtml(clsName)}${canF("admissionNo") ? ` • SR: ${escapeHtml(student.admissionNo || "-")}` : ""}${canF("rollNo") ? ` • रोल: ${escapeHtml(student.rollNo || "-")}` : ""}</div>
+              ${canF("fatherName") ? `<div style="font-size:12px;color:#475569;margin-top:2px;">पिता: ${escapeHtml(student.fatherName || "-")}</div>` : ""}
             </div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
-            ${row("कक्षा", clsName)}
-            ${row("SR / प्रवेश सं.", student.admissionNo || "-")}
-            ${row("रोल नंबर", student.rollNo || "-")}
-            ${row("जन्म तिथि", student.dob || "-")}
-            ${row("लिंग / वर्ग", `${student.gender || "-"} • ${student.category || "-"}`)}
-            ${row("धर्म / जाति", `${student.religion || "-"} ${student.caste ? `(${student.caste})` : ""}`)}
-            ${row("पिता का नाम", student.fatherName || "-")}
-            ${row("माता का नाम", student.motherName || "-")}
-            ${row("पिता का मोबाइल", student.fatherMobile || "-")}
-            ${row("माता का मोबाइल", student.motherMobile || "-")}
-            ${row("PEN / National ID", student.nationalStudentId || student.penNo || "-")}
-            ${row("APAAR ID", student.apaarId || "-")}
-            ${row("आधार नं.", student.studentAadhaar || "-")}
-            ${row("जन आधार नं.", student.fatherJanAadhaar || "-")}
-            ${row("प्रवेश दिनांक", student.admissionDate || "-")}
-            ${row("RTE / पिछला बकाया", `${student.isRte ? "RTE" : "Regular"} • ₹${Number(student.previousDues || 0)}`)}
-            <div style="grid-column:1 / -1;padding:7px 10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;">
+            ${canF("classId") ? row("कक्षा", clsName) : ""}
+            ${canF("admissionNo") ? row("SR / प्रवेश सं.", student.admissionNo || "-") : ""}
+            ${canF("rollNo") ? row("रोल नंबर", student.rollNo || "-") : ""}
+            ${canF("dob") ? row("जन्म तिथि", student.dob || "-") : ""}
+            ${(canF("gender") || canF("categoryCasteReligion")) ? row("लिंग / वर्ग", `${canF("gender") ? (student.gender || "-") : ""} ${canF("categoryCasteReligion") ? `• ${student.category || "-"}` : ""}`.trim()) : ""}
+            ${canF("categoryCasteReligion") ? row("धर्म / जाति", `${student.religion || "-"} ${student.caste ? `(${student.caste})` : ""}`) : ""}
+            ${canF("fatherName") ? row("पिता का नाम", student.fatherName || "-") : ""}
+            ${canF("motherName") ? row("माता का नाम", student.motherName || "-") : ""}
+            ${canF("parentsMobile") ? row("पिता का मोबाइल", student.fatherMobile || "-") : ""}
+            ${canF("parentsMobile") ? row("माता का मोबाइल", student.motherMobile || "-") : ""}
+            ${canF("penNo") ? row("PEN / National ID", student.nationalStudentId || student.penNo || "-") : ""}
+            ${canF("apaarId") ? row("APAAR ID", student.apaarId || "-") : ""}
+            ${canF("aadhaarJanAadhaar") ? row("आधार नं.", student.studentAadhaar || "-") : ""}
+            ${canF("aadhaarJanAadhaar") ? row("जन आधार नं.", student.fatherJanAadhaar || "-") : ""}
+            ${canF("admissionDate") ? row("प्रवेश दिनांक", student.admissionDate || "-") : ""}
+            ${(canF("lateOrphanStatus") || canF("previousDues")) ? row("RTE / पिछला बकाया", `${canF("lateOrphanStatus") ? (student.isRte ? "RTE" : "Regular") : ""} ${canF("previousDues") ? `• ₹${Number(student.previousDues || 0)}` : ""}`.trim()) : ""}
+            ${canF("address") ? `<div style="grid-column:1 / -1;padding:7px 10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;">
               <div style="font-size:11px;color:var(--text-muted);font-weight:700;">पता (Address)</div>
               <div style="font-size:13.5px;color:var(--text);font-weight:600;margin-top:2px;">${escapeHtml(student.currentAddress || student.permanentAddress || "-")}</div>
-            </div>
+            </div>` : ""}
           </div>
         `;
-        document.getElementById("profileEditBtn").style.display = canEditOrAddStudents() ? "" : "none";
+        document.getElementById("profileEditBtn").style.display = canTeacherEditProfile(student.classId) ? "" : "none";
         profileModal.classList.add("open");
       };
 
@@ -644,8 +713,9 @@
             if (stFilter === "ACTIVE" && !active) return false;
             if (stFilter === "INACTIVE" && active) return false;
             if (!q) return true;
-            const canSeeContact = teacherScope.canViewOrEditStudentProfile(s.classId);
-            const hay = `${s.fullName || ""} ${s.fatherName || ""} ${s.motherName || ""} ${s.admissionNo || ""} ${s.rollNo || ""} ${canSeeContact ? (s.fatherMobile || "") : ""} ${canSeeContact ? (s.motherMobile || "") : ""}`.toLowerCase();
+            const canSeeProfile = canTeacherOpenProfile(s.classId);
+            const canSeeMobile = canSeeProfile && canTeacherViewField(s.classId, "parentsMobile");
+            const hay = `${s.fullName || ""} ${s.fatherName || ""} ${s.motherName || ""} ${s.admissionNo || ""} ${s.rollNo || ""} ${canSeeMobile ? (s.fatherMobile || "") : ""} ${canSeeMobile ? (s.motherMobile || "") : ""}`.toLowerCase();
             return hay.includes(q);
           })
           .sort((a, b) => {
@@ -662,7 +732,7 @@
           return;
         }
 
-        const showActionCol = canEditOrAddStudents();
+        const showActionCol = canEditOrAddStudents() || visibleClassesList.some((c) => canTeacherEditProfile(c.id));
 
         mount.innerHTML = `
           <div class="table-wrap">
@@ -680,14 +750,19 @@
               </thead>
               <tbody>
                 ${filtered.map((s) => {
-                  const canViewProfile = teacherScope.canViewOrEditStudentProfile(s.classId);
-                  const photoSrc = resolveEntityPhotoSrc(s, studentPhotosMap);
+                  const canViewProfile = canTeacherOpenProfile(s.classId);
+                  const canRowEdit = canTeacherEditProfile(s.classId);
+                  const canSeePhoto = canEditOrAddStudents() || canTeacherViewField(s.classId, "photo");
+                  const canSeeCat = canViewProfile && canTeacherViewField(s.classId, "categoryCasteReligion");
+                  const canSeeDob = canViewProfile && canTeacherViewField(s.classId, "dob");
+                  const canSeeMob = canViewProfile && canTeacherViewField(s.classId, "parentsMobile");
+                  const photoSrc = canSeePhoto ? resolveEntityPhotoSrc(s, studentPhotosMap) : "";
                   const initials = String(s.fullName || "S").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
                   const avatarHtml = photoSrc
                     ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(s.fullName || "")}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(initials)}';" />`
                     : escapeHtml(initials);
                   return `
-                  <tr class="${canViewProfile ? "clickable-stu-row" : ""}" data-id="${s.id}" title="${canViewProfile ? "प्रोफाइल देखने के लिए क्लिक करें" : "प्रोफाइल केवल कक्षाध्यापक देख सकते हैं"}">
+                  <tr class="${canViewProfile ? "clickable-stu-row" : ""}" data-id="${s.id}" title="${canViewProfile ? "प्रोफाइल देखने के लिए क्लिक करें" : "प्रोफाइल अनुमति नहीं (एडमिन से अनुमति लें)"}">
                     <td><strong>${escapeHtml(s.admissionNo || "-")}</strong>${s.rollNo ? `<br><small style="color:var(--text-muted);">Roll: ${escapeHtml(s.rollNo)}</small>` : ""}</td>
                     <td>
                       <div style="display:flex;align-items:center;gap:9px;">
@@ -697,16 +772,16 @@
                         <div style="min-width:0;">
                           <strong>${escapeHtml(s.fullName || "-")}</strong>
                           ${s.isRte ? ` <span class="badge badge-warn">RTE</span>` : ""}
-                          <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(s.gender || "")}${canViewProfile && s.category ? ` • ${escapeHtml(s.category)}` : ""}${canViewProfile && s.dob ? ` • DOB: ${escapeHtml(s.dob)}` : ""}</div>
+                          <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(s.gender || "")}${canSeeCat && s.category ? ` • ${escapeHtml(s.category)}` : ""}${canSeeDob && s.dob ? ` • DOB: ${escapeHtml(s.dob)}` : ""}</div>
                         </div>
                       </div>
                     </td>
                     <td><span class="badge badge-primary">${escapeHtml(classMap.get(Number(s.classId)) || `Class ${s.classId}`)}</span></td>
                     <td>${escapeHtml(s.fatherName || "-")}</td>
-                    <td>${canViewProfile ? escapeHtml(s.fatherMobile || s.motherMobile || "-") : `<span style="color:var(--text-muted);font-size:12px;">🔒 गोपनीय</span>`}</td>
+                    <td>${canSeeMob ? escapeHtml(s.fatherMobile || s.motherMobile || "-") : `<span style="color:var(--text-muted);font-size:12px;">🔒 गोपनीय</span>`}</td>
                     <td><span class="badge ${s.isActive === false ? "badge-danger" : "badge-success"}">${s.isActive === false ? "निष्क्रिय" : "सक्रिय"}</span></td>
                     ${showActionCol
-                      ? `<td><button type="button" class="btn btn-soft btn-sm edit-stu-btn" data-id="${s.id}">✏️ एडिट</button></td>`
+                      ? `<td>${canRowEdit ? `<button type="button" class="btn btn-soft btn-sm edit-stu-btn" data-id="${s.id}">✏️ एडिट</button>` : `<span style="color:var(--text-muted);font-size:12px;">🔒</span>`}</td>`
                       : ""}
                   </tr>
                 `;
@@ -722,10 +797,10 @@
             const id = Number(tr.getAttribute("data-id"));
             const target = studentsList.find((x) => Number(x.id) === id);
             if (!target) return;
-            if (!teacherScope.isTeacher || teacherScope.canViewOrEditStudentProfile(target.classId)) {
+            if (canTeacherOpenProfile(target.classId)) {
               window.location.href = `./studentProfile.html?id=${encodeURIComponent(target.id)}`;
             } else {
-              openStudentProfileModal(target);
+              showToast("प्रोफ़ाइल देखने की अनुमति नहीं है — कृपया स्कूल एडमिन अनुमति जांचें।");
             }
           });
         });
@@ -1228,23 +1303,153 @@
         }
       });
 
+      // ==================== CLASS TEACHER STUDENT PROFILE PERMISSIONS ADMIN MODAL ====================
+      let stuPermDraft = { classes: {} };
+
+      const ensureClassDraft = (cid) => {
+        const key = String(Number(cid));
+        if (!stuPermDraft.classes[key]) {
+          stuPermDraft.classes[key] = { classId: Number(cid), allFieldsEditable: false, fields: {} };
+        }
+        if (!stuPermDraft.classes[key].fields || typeof stuPermDraft.classes[key].fields !== "object") {
+          stuPermDraft.classes[key].fields = {};
+        }
+        return stuPermDraft.classes[key];
+      };
+
+      const renderStuPermFields = () => {
+        const cid = Number(document.getElementById("stuPermClassSelect")?.value || 0);
+        const listEl = document.getElementById("stuPermFieldsList");
+        const allChk = document.getElementById("stuPermAllEditableChk");
+        if (!cid || !listEl) return;
+
+        const pol = ensureClassDraft(cid);
+        if (allChk) allChk.checked = Boolean(pol.allFieldsEditable);
+
+        listEl.innerHTML = STUDENT_PROFILE_FIELD_SPECS.map((sp) => {
+          const curVal = pol.allFieldsEditable
+            ? (sp.isFormEditableField ? "EDITABLE" : "VIEW_ONLY")
+            : String(pol.fields[sp.key] || "HIDDEN").toUpperCase();
+          return `
+            <div style="border:1px solid #cbd5e1;border-radius:10px;padding:9px 10px;background:#ffffff;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:800;color:#0f172a;">${escapeHtml(sp.labelHi)}</div>
+                <div style="font-size:11px;color:#475569;">${escapeHtml(sp.labelEn)} • <span style="color:${sp.isFormEditableField ? "#1d4ed8" : "#6d28d9"};">${sp.isFormEditableField ? "फॉर्म फ़ील्ड" : "प्रोफ़ाइल अनुभाग"}</span></div>
+              </div>
+              <select class="stu-perm-field-sel" data-fkey="${escapeHtml(sp.key)}" ${pol.allFieldsEditable ? "disabled" : ""} style="min-height:38px;min-width:132px;font-size:12px;font-weight:700;border:1.5px solid #94a3b8;border-radius:8px;padding:4px 6px;background:${pol.allFieldsEditable ? "#f1f5f9" : "#ffffff"};">
+                <option value="HIDDEN" ${curVal === "HIDDEN" ? "selected" : ""}>🙈 छुपाएं</option>
+                <option value="VIEW_ONLY" ${curVal === "VIEW_ONLY" ? "selected" : ""}>👁️ केवल देखें</option>
+                ${sp.isFormEditableField ? `<option value="EDITABLE" ${curVal === "EDITABLE" ? "selected" : ""}>✏️ एडिट योग्य</option>` : ""}
+              </select>
+            </div>
+          `;
+        }).join("");
+
+        listEl.querySelectorAll(".stu-perm-field-sel").forEach((sel) => {
+          sel.addEventListener("change", () => {
+            const fk = sel.getAttribute("data-fkey");
+            if (fk) pol.fields[fk] = sel.value;
+          });
+        });
+      };
+
+      openStuPermBtn?.addEventListener("click", async () => {
+        if (!canEditOrAddStudents() || editableClassesList.length === 0) return;
+        const freshPerms = await fetchStudentProfilePermissions(session).catch(() => studentProfilePerms);
+        studentProfilePerms = freshPerms;
+        stuPermDraft = JSON.parse(JSON.stringify(freshPerms && freshPerms.classes ? freshPerms : { classes: {} }));
+        const sel = document.getElementById("stuPermClassSelect");
+        sel.innerHTML = editableClassesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
+        const curCls = document.getElementById("classFilter")?.value;
+        if (curCls && editableClassesList.some((c) => String(c.id) === String(curCls))) {
+          sel.value = String(curCls);
+        }
+        renderStuPermFields();
+        stuPermModal.classList.add("open");
+      });
+
+      document.getElementById("stuPermClassSelect")?.addEventListener("change", renderStuPermFields);
+      document.getElementById("stuPermAllEditableChk")?.addEventListener("change", (e) => {
+        const cid = Number(document.getElementById("stuPermClassSelect")?.value || 0);
+        if (!cid) return;
+        const pol = ensureClassDraft(cid);
+        pol.allFieldsEditable = Boolean(e.target.checked);
+        renderStuPermFields();
+      });
+
+      const applyPresetToCurrentClass = (mode) => {
+        const cid = Number(document.getElementById("stuPermClassSelect")?.value || 0);
+        if (!cid) return;
+        const pol = ensureClassDraft(cid);
+        pol.allFieldsEditable = mode === "EDITABLE";
+        STUDENT_PROFILE_FIELD_SPECS.forEach((sp) => {
+          pol.fields[sp.key] = mode === "EDITABLE" && !sp.isFormEditableField ? "VIEW_ONLY" : mode;
+        });
+        renderStuPermFields();
+      };
+      document.getElementById("stuPermPresetHiddenBtn")?.addEventListener("click", () => applyPresetToCurrentClass("HIDDEN"));
+      document.getElementById("stuPermPresetViewBtn")?.addEventListener("click", () => applyPresetToCurrentClass("VIEW_ONLY"));
+      document.getElementById("stuPermPresetEditBtn")?.addEventListener("click", () => applyPresetToCurrentClass("EDITABLE"));
+
+      document.getElementById("stuPermCopyAllBtn")?.addEventListener("click", () => {
+        const cid = Number(document.getElementById("stuPermClassSelect")?.value || 0);
+        if (!cid) return;
+        const src = ensureClassDraft(cid);
+        editableClassesList.forEach((c) => {
+          const targetCid = Number(c.id);
+          stuPermDraft.classes[String(targetCid)] = {
+            classId: targetCid,
+            allFieldsEditable: Boolean(src.allFieldsEditable),
+            fields: { ...src.fields }
+          };
+        });
+        showToast("वर्तमान कक्षा की अनुमतियां सभी कक्षाओं पर लागू कर दी गईं — सहेजने के लिए 'अनुमतियां सहेजें' दबाएं।");
+      });
+
+      document.getElementById("saveStuPermBtn")?.addEventListener("click", async () => {
+        if (!canEditOrAddStudents()) return;
+        const btn = document.getElementById("saveStuPermBtn");
+        btn.disabled = true;
+        btn.textContent = "⏳ सहेजा जा रहा है...";
+        try {
+          const now = Date.now();
+          Object.values(stuPermDraft.classes).forEach((c) => {
+            if (c && typeof c === "object") {
+              c.updatedAt = now;
+              c.updatedBy = session.displayName || session.username || "Admin";
+            }
+          });
+          studentProfilePerms = await saveStudentProfilePermissions(session, stuPermDraft);
+          closeStuPermModal();
+          renderTable();
+          showToast("कक्षा अध्यापक प्रोफ़ाइल अनुमतियां सफलतापूर्वक सहेजी गईं ✓");
+        } catch (err) {
+          showToast(`त्रुटि: ${err?.message || err}`, true);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "💾 अनुमतियां सहेजें";
+        }
+      });
+
       document.getElementById("searchInput").addEventListener("input", renderTable);
       document.getElementById("classFilter").addEventListener("change", renderTable);
       document.getElementById("statusFilter").addEventListener("change", renderTable);
 
       const loadStudents = async (force = false) => {
         try {
-          const [students, classes, teachers, periods, assignments, stuPhotos] = await Promise.all([
+          const [students, classes, teachers, periods, assignments, stuPhotos, loadedPerms] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
-            fetchStudentPhotosMap(session, force).catch(() => new Map())
+            fetchStudentPhotosMap(session, force).catch(() => new Map()),
+            fetchStudentProfilePermissions(session).catch(() => ({ classes: {} }))
           ]);
           studentsList = students;
           classesList = classes;
           studentPhotosMap = stuPhotos instanceof Map ? stuPhotos : new Map();
+          studentProfilePerms = loadedPerms || { classes: {} };
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           populateClassDropdowns();
           renderTable();
