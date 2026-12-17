@@ -437,6 +437,10 @@
       fetchTeacherLiveNotifications,
       filterActiveNotificationsForTeacher,
       markTeacherNotificationSeen,
+      getAckedLiveNotifIds,
+      ackLiveNotifLocal,
+      getWebDismissedTaskAlerts,
+      dismissWebTaskAlert,
       formatNotifDateTime,
       getNotifCategoryMeta,
       allocateNextEntityId,
@@ -1348,8 +1352,9 @@
           const { isTeacherPresentToday } = renderSelfAttAndPeriods(todaySelfAttRecord, attendance);
 
           // ===== Compute Teacher Pending Notifications (Attendance, Chronological Exams, >7 Working Days Homework, Live Alerts) =====
-          const alertsHtml = [];
-          let totalAlertCats = 0;
+          const alertItems = [];
+          const dismissedAlerts = getWebDismissedTaskAlerts(session);
+          const ackedLiveSet = getAckedLiveNotifIds(session);
 
           // 1. Live Notifications (non-expired, targeting teacher) + mark seen automatically
           const activeLive = filterActiveNotificationsForTeacher(liveNotifs, myTeacherId, false);
@@ -1361,20 +1366,26 @@
             });
           }
           activeLive.slice(0, 6).forEach((n) => {
-            totalAlertCats++;
+            const alertKey = `LIVE:${n.id}`;
+            if (dismissedAlerts.has(alertKey) || ackedLiveSet.has(String(n.id))) return;
             const meta = getNotifCategoryMeta(n.category);
             const href = n.targetClassId > 0 ? `${meta.href}?classId=${encodeURIComponent(n.targetClassId)}` : meta.href;
             const expInfo = Number(n.expiresAtMs || 0) > 0 ? ` • वैधता: ${formatNotifDateTime(n.expiresAtMs)} तक` : "";
-            alertsHtml.push(`
-              <div class="vt-pending-item live">
+            alertItems.push({
+              key: alertKey,
+              liveId: String(n.id),
+              href,
+              html: `
+              <div class="vt-pending-item live" data-alert-key="${escapeHtml(alertKey)}" data-live-id="${escapeHtml(n.id)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
                 <div style="flex:1 1 240px;">
                   <div style="font-weight:800;font-size:14px;color:var(--text);">${meta.icon} ${escapeHtml(n.title)}</div>
                   <div style="font-size:12.5px;color:var(--text);margin-top:2px;">${escapeHtml(n.message)}</div>
                   <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">${escapeHtml(n.senderName || "कार्यालय")} • ${escapeHtml(n.createdAtDisplay)}${escapeHtml(expInfo)}</div>
                 </div>
-                <a href="${href}" class="btn btn-accent btn-sm">खोलें →</a>
+                <a href="${href}" class="btn btn-accent btn-sm vt-alert-action-link" data-alert-key="${escapeHtml(alertKey)}" data-live-id="${escapeHtml(n.id)}">खोलें →</a>
               </div>
-            `);
+            `
+            });
           });
 
           // 2. Pending Class Attendance (from session start / earliest recorded school day up to today, excluding Sundays & holidays)
@@ -1423,21 +1434,27 @@
                 if (markedCount < clsStus.length) missingDays.push(iso);
               }
               if (missingDays.length > 0) {
-                totalAlertCats++;
+                const alertKey = `TASK:ATT:${todayIso}:${cid}`;
+                if (dismissedAlerts.has(alertKey)) return;
                 const cName = classMap.get(cid) || clsObj.className || `Class ${cid}`;
                 const latestMissing = missingDays[missingDays.length - 1];
                 const todayMissing = missingDays.includes(todayIso);
-                alertsHtml.push(`
-                  <div class="vt-pending-item att">
+                const href = `./attendance.html?classId=${cid}`;
+                alertItems.push({
+                  key: alertKey,
+                  href,
+                  html: `
+                  <div class="vt-pending-item att" data-alert-key="${escapeHtml(alertKey)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
                     <div style="flex:1 1 240px;">
                       <div style="font-weight:800;font-size:14px;color:#991b1b;">✅ कक्षा हाजिरी लंबित — ${escapeHtml(cName)}</div>
                       <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
                         सत्र में कुल <strong>${missingDays.length} कार्यदिवस</strong> की हाजिरी अपूर्ण${todayMissing ? " (आज की हाजिरी भी बाकी)" : ""}। नवीनतम: ${escapeHtml(latestMissing)}
                       </div>
                     </div>
-                    <a href="./attendance.html?classId=${cid}" class="btn btn-danger btn-sm">उपस्थिति भरें →</a>
+                    <a href="${href}" class="btn btn-danger btn-sm vt-alert-action-link" data-alert-key="${escapeHtml(alertKey)}">उपस्थिति भरें →</a>
                   </div>
-                `);
+                `
+                });
               }
             });
           }
@@ -1694,20 +1711,27 @@
           );
 
           if (pendingExamLines.length > 0) {
-            totalAlertCats++;
-            const firstEx = pendingExamLines[0];
-            alertsHtml.push(`
-              <div class="vt-pending-item exam">
-                <div style="flex:1 1 240px;">
-                  <div style="font-weight:800;font-size:14px;color:#92400e;">📝 हो चुकी परीक्षाओं के लंबित अंक (${pendingExamLines.length})</div>
-                  <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
-                    ${pendingExamLines.slice(0, 3).map((x) => `${escapeHtml(x.className)} • ${escapeHtml(x.examName)}${x.subjectName ? ` (${escapeHtml(x.subjectName)})` : ""}${x.examDateDisplay ? ` [${escapeHtml(x.examDateDisplay)}]` : ""} — ${x.missingStu}/${x.totalStu} बाकी`).join("<br>")}
-                    ${pendingExamLines.length > 3 ? `<br><small>+${pendingExamLines.length - 3} और लंबित</small>` : ""}
+            const alertKey = `TASK:EXAMS:${todayIso}:${pendingExamLines.length}`;
+            if (!dismissedAlerts.has(alertKey)) {
+              const firstEx = pendingExamLines[0];
+              const href = `./exams.html?classId=${firstEx.classId}&examName=${encodeURIComponent(firstEx.examName)}`;
+              alertItems.push({
+                key: alertKey,
+                href,
+                html: `
+                <div class="vt-pending-item exam" data-alert-key="${escapeHtml(alertKey)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
+                  <div style="flex:1 1 240px;">
+                    <div style="font-weight:800;font-size:14px;color:#92400e;">📝 हो चुकी परीक्षाओं के लंबित अंक (${pendingExamLines.length})</div>
+                    <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
+                      ${pendingExamLines.slice(0, 3).map((x) => `${escapeHtml(x.className)} • ${escapeHtml(x.examName)}${x.subjectName ? ` (${escapeHtml(x.subjectName)})` : ""}${x.examDateDisplay ? ` [${escapeHtml(x.examDateDisplay)}]` : ""} — ${x.missingStu}/${x.totalStu} बाकी`).join("<br>")}
+                      ${pendingExamLines.length > 3 ? `<br><small>+${pendingExamLines.length - 3} और लंबित</small>` : ""}
+                    </div>
                   </div>
+                  <a href="${href}" class="btn btn-soft btn-sm vt-alert-action-link" data-alert-key="${escapeHtml(alertKey)}" style="background:#fde68a;color:#78350f;">अंक देखें →</a>
                 </div>
-                <a href="./exams.html?classId=${firstEx.classId}&examName=${encodeURIComponent(firstEx.examName)}" class="btn btn-soft btn-sm" style="background:#fde68a;color:#78350f;">अंक देखें →</a>
-              </div>
-            `);
+              `
+              });
+            }
           }
 
           // 4. Homework > 7 Working Days Pending
@@ -1766,19 +1790,26 @@
           });
 
           if (isTeacherPresentToday && hwPendingGroups.length > 0) {
-            totalAlertCats++;
-            const firstHw = hwPendingGroups[0];
-            alertsHtml.push(`
-              <div class="vt-pending-item hw">
-                <div style="flex:1 1 240px;">
-                  <div style="font-weight:800;font-size:14px;color:#1e3a8a;">📚 7 कार्यदिवस से लंबित गृहकार्य जांच (${hwPendingGroups.length} विषय)</div>
-                  <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
-                    ${hwPendingGroups.slice(0, 3).map((g) => `${escapeHtml(g.className)} • ${escapeHtml(g.subjectName)}: ${g.overdueCnt}/${g.total} विद्यार्थी बाकी`).join("<br>")}
+            const alertKey = `TASK:HW:${todayIso}:${hwPendingGroups.length}`;
+            if (!dismissedAlerts.has(alertKey)) {
+              const firstHw = hwPendingGroups[0];
+              const href = `./homework.html?classId=${firstHw.cid}`;
+              alertItems.push({
+                key: alertKey,
+                href,
+                html: `
+                <div class="vt-pending-item hw" data-alert-key="${escapeHtml(alertKey)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
+                  <div style="flex:1 1 240px;">
+                    <div style="font-weight:800;font-size:14px;color:#1e3a8a;">📚 7 कार्यदिवस से लंबित गृहकार्य जांच (${hwPendingGroups.length} विषय)</div>
+                    <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
+                      ${hwPendingGroups.slice(0, 3).map((g) => `${escapeHtml(g.className)} • ${escapeHtml(g.subjectName)}: ${g.overdueCnt}/${g.total} विद्यार्थी बाकी`).join("<br>")}
+                    </div>
                   </div>
+                  <a href="${href}" class="btn btn-primary btn-sm vt-alert-action-link" data-alert-key="${escapeHtml(alertKey)}">गृहकार्य जांचें →</a>
                 </div>
-                <a href="./homework.html?classId=${firstHw.cid}" class="btn btn-primary btn-sm">गृहकार्य जांचें →</a>
-              </div>
-            `);
+              `
+              });
+            }
           }
 
           const alertsCardEl = document.getElementById("teacherAlertsCard");
@@ -1787,7 +1818,7 @@
           const lockedNoticeHtml = !isTeacherPresentToday
             ? `<div class="alert-box alert-info" style="margin-bottom:8px;font-size:12.5px;">ℹ️ अभी केवल संपन्न परीक्षाओं के शेष अंक सूचना प्रदर्शित हो रही है। आपकी आज की <strong>Present</strong> हाजिरी सेव होते ही उपस्थिति, होमवर्क, आज के कालांश व ग्राफ़ दिखने लगेंगे।</div>`
             : "";
-          if (alertsHtml.length === 0) {
+          if (alertItems.length === 0) {
             if (isTeacherPresentToday) {
               // Hide notifications section completely when 0 pending alerts (no empty 'सभी कार्य पूरे हैं' clutter)
               if (alertsCardEl) alertsCardEl.style.display = "none";
@@ -1800,8 +1831,43 @@
           } else {
             if (alertsCardEl) alertsCardEl.style.display = "";
             badgeEl.className = "badge badge-danger";
-            badgeEl.textContent = `${totalAlertCats} सक्रिय अलर्ट`;
-            mountEl.innerHTML = `${lockedNoticeHtml}${alertsHtml.join("")}`;
+            badgeEl.textContent = `${alertItems.length} सक्रिय अलर्ट`;
+            mountEl.innerHTML = `${lockedNoticeHtml}${alertItems.map((it) => it.html).join("")}`;
+
+            const handleAlertDismiss = (itemEl) => {
+              const key = itemEl?.getAttribute("data-alert-key") || "";
+              const liveId = itemEl?.getAttribute("data-live-id") || "";
+              if (key) dismissWebTaskAlert(session, key);
+              if (liveId) {
+                ackLiveNotifLocal(session, liveId);
+                if (myTeacherId > 0) {
+                  markTeacherNotificationSeen(session, liveId, myTeacherId, myTeacher?.fullName || session.displayName).catch(() => {});
+                }
+              }
+              itemEl?.remove();
+              const remaining = mountEl.querySelectorAll(".vt-pending-item").length;
+              if (remaining === 0) {
+                if (isTeacherPresentToday) {
+                  if (alertsCardEl) alertsCardEl.style.display = "none";
+                } else {
+                  badgeEl.className = "badge badge-warn";
+                  badgeEl.textContent = "हाजिरी लंबित";
+                }
+              } else {
+                badgeEl.textContent = `${remaining} सक्रिय अलर्ट`;
+              }
+            };
+
+            mountEl.querySelectorAll(".vt-pending-item").forEach((itemEl) => {
+              itemEl.addEventListener("click", (e) => {
+                const actionLink = e.target.closest(".vt-alert-action-link");
+                const targetHref = itemEl.getAttribute("data-href") || "";
+                handleAlertDismiss(itemEl);
+                if (!actionLink && targetHref) {
+                  window.location.href = targetHref;
+                }
+              });
+            });
           }
 
           const todayMyPeriods = myPeriods
@@ -1828,15 +1894,22 @@
                 <table>
                   <thead><tr><th>कालांश</th><th>समय</th><th>कक्षा</th><th>विषय</th><th>भूमिका</th></tr></thead>
                   <tbody>
-                    ${todayMyPeriods.map((p) => `
+                    ${todayMyPeriods.map((p) => {
+                      const pNo = Number(p.periodNumber || 0);
+                      const dbSlot = dbPeriodTimingMap.get(pNo);
+                      const stT = String(dbSlot?.startTime || p.startTime || "").trim();
+                      const enT = String(dbSlot?.endTime || p.endTime || "").trim();
+                      const timeStr = stT ? (enT ? `${stT} - ${enT}` : stT) : "-";
+                      return `
                       <tr>
-                        <td><strong>P-${escapeHtml(p.periodNumber)}</strong></td>
-                        <td>${escapeHtml(p.startTime || "")}${p.endTime ? ` - ${escapeHtml(p.endTime)}` : ""}</td>
+                        <td><strong>P-${escapeHtml(pNo || "-")}</strong></td>
+                        <td style="white-space:nowrap;">${escapeHtml(timeStr)}</td>
                         <td>${escapeHtml(classMap.get(Number(p.classId)) || p.classId)}</td>
                         <td>${escapeHtml(subjectMap.get(Number(p.subjectId)) || p.subjectName || "-")}</td>
                         <td><span class="badge badge-primary">${Number(p.teacherId) === myTeacherId ? escapeHtml(p.primaryTeacherRole || "मुख्य") : escapeHtml(p.secondTeacherRole || "सहायक")}</span></td>
                       </tr>
-                    `).join("")}
+                    `;
+                    }).join("")}
                   </tbody>
                 </table>
               </div>
