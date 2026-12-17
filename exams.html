@@ -169,6 +169,42 @@
       font-weight: 700;
       line-height: 1.45;
     }
+    .vt-floating-save-fab {
+      position: fixed;
+      right: 18px;
+      bottom: 20px;
+      z-index: 1050;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 20px;
+      min-height: 48px;
+      border: none;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(21, 128, 61, 0.38);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+    .vt-floating-save-fab:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 28px rgba(21, 128, 61, 0.48);
+    }
+    .vt-floating-save-fab:disabled {
+      opacity: 0.72;
+      cursor: not-allowed;
+    }
+    @media (max-width: 600px) {
+      .vt-floating-save-fab {
+        right: 12px;
+        bottom: 14px;
+        padding: 11px 16px;
+        font-size: 13px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -205,8 +241,12 @@
 
         <div id="roleScopeBanner" class="alert-box alert-info" style="margin-bottom:10px;display:none;"></div>
 
+        <div id="marksProgressCardMount" style="display:none;margin-bottom:10px;"></div>
+
         <div class="toolbar no-print">
-          <select id="classFilter" style="flex:1 1 160px;"></select>
+          <select id="classFilter" style="flex:1 1 160px;">
+            <option value="">सभी कक्षाएं</option>
+          </select>
           <select id="examFilter" style="flex:1 1 180px;">
             <option value="">परीक्षा चुनें</option>
           </select>
@@ -215,7 +255,12 @@
           </select>
         </div>
 
-        <div id="marksProgressCardMount" style="display:none;"></div>
+        <div id="filteredExamMatrixPdfWrap" class="no-print" style="display:none;justify-content:center;margin:4px 0 12px 0;">
+          <button type="button" id="openFilteredMatrixPdfBtn" class="btn btn-primary" style="display:inline-flex;flex-direction:column;align-items:center;gap:2px;padding:9px 20px;border-radius:14px;min-height:48px;max-width:440px;width:100%;box-shadow:0 3px 10px rgba(26,77,143,0.18);">
+            <span style="font-size:13.5px;font-weight:800;">📄 PDF देखें • प्रिंट • शेयर करें (फ़िल्टर परीक्षा मैट्रिक्स)</span>
+            <span id="filteredMatrixPdfSub" style="font-size:11.5px;font-weight:600;opacity:0.92;"></span>
+          </button>
+        </div>
 
         <div id="examMetaBar" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);font-size:12.5px;font-weight:700;color:var(--text);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;"></div>
 
@@ -386,6 +431,10 @@
       <div class="modal-body" id="boardSyncModalBody" style="max-height:78vh;overflow-y:auto;"></div>
     </div>
   </div>
+
+  <button type="button" id="floatingSaveMarksFab" class="vt-floating-save-fab no-print" style="display:none;">
+    💾 बदले गए अंक अपडेट करें (0)
+  </button>
 
   <script type="module">
     import {
@@ -573,6 +622,26 @@
 
       function getAllowedSubjectsForClass(cid) {
         const cNum = Number(cid || 0);
+        if (cNum <= 0) {
+          if (session.role === "TEACHER") {
+            const unionSet = new Set();
+            (teacherScope?.assignedSubjectIdsByClass || new Map()).forEach((sSet) => {
+              if (sSet) sSet.forEach((id) => unionSet.add(Number(id)));
+            });
+            return subjectsList
+              .filter((s) => unionSet.has(Number(s.id)))
+              .sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+          }
+          const allowedCidSet = new Set(classesList.map((c) => Number(c.id)));
+          const allExamSubIds = new Set(
+            examsList.filter((e) => allowedCidSet.has(Number(e.classId)) && Number(e.subjectId) > 0).map((e) => Number(e.subjectId))
+          );
+          const sortedAll = [...subjectsList].sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+          if (allExamSubIds.size === 0) return sortedAll;
+          const primary = sortedAll.filter((s) => allExamSubIds.has(Number(s.id)));
+          const others = sortedAll.filter((s) => !allExamSubIds.has(Number(s.id)));
+          return [...primary, ...others];
+        }
         if (session.role === "TEACHER") {
           const allowedSet = teacherScope?.assignedSubjectIdsByClass?.get(cNum) || new Set();
           return subjectsList
@@ -726,11 +795,9 @@
       function populateExamsForSelectedClass(preserveExam = "") {
         const cid = Number(classSel.value || 0);
         const namesSet = new Set();
-        const allowedTeacherSubs = session.role === "TEACHER"
-          ? (teacherScope?.assignedSubjectIdsByClass?.get(cid) || new Set())
-          : null;
+        const allowedCidSet = new Set(classesList.map((c) => Number(c.id)));
 
-        // Strictly match Android: list ONLY exams actually configured in the active session for the selected class
+        // Strictly match Android: list ONLY exams actually configured in the active session for the selected class(es)
         examsList.forEach((e) => {
           const nm = String(e.examName || "").trim();
           if (!nm) return;
@@ -738,10 +805,17 @@
             namesSet.add(nm);
             return;
           }
-          if (!cid || Number(e.classId) !== cid) return;
-          if (allowedTeacherSubs && allowedTeacherSubs.size > 0) {
+          const eCid = Number(e.classId || 0);
+          if (cid > 0) {
+            if (eCid !== cid) return;
+          } else {
+            if (!allowedCidSet.has(eCid)) return;
+          }
+          if (session.role === "TEACHER") {
+            const allowedSubs = teacherScope?.assignedSubjectIdsByClass?.get(eCid);
+            if (!allowedSubs || allowedSubs.size === 0) return;
             const subId = Number(e.subjectId || 0);
-            if (subId > 0 && !allowedTeacherSubs.has(subId)) return;
+            if (subId > 0 && !allowedSubs.has(subId)) return;
           }
           namesSet.add(nm);
         });
@@ -761,14 +835,16 @@
           examSel.innerHTML = `<option value="">सभी परीक्षाएं</option>` +
             names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
         } else if (names.length === 0) {
-          examSel.innerHTML = `<option value="">इस कक्षा में कोई परीक्षा सेट नहीं</option>`;
+          examSel.innerHTML = `<option value="">${cid > 0 ? "इस कक्षा में कोई परीक्षा सेट नहीं" : "कोई परीक्षा सेट नहीं"}</option>`;
         } else {
-          const allOpt = session.role === "STANDARD_USER" ? `<option value="">सभी परीक्षाएं</option>` : "";
+          const allOpt = (session.role === "STANDARD_USER" || cid === 0) ? `<option value="">सभी परीक्षाएं</option>` : "";
           examSel.innerHTML = allOpt + names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
           if (preserveExam && names.includes(preserveExam)) {
             examSel.value = preserveExam;
-          } else if (names.length > 0) {
+          } else if (cid > 0 && names.length > 0) {
             examSel.value = names[0];
+          } else if (cid === 0) {
+            examSel.value = "";
           }
         }
       }
@@ -784,11 +860,14 @@
 
         if (session.role === "TEACHER") {
           if (subs.length === 0) {
-            subSel.innerHTML = `<option value="">इस कक्षा में कोई आवंटित विषय नहीं</option>`;
+            subSel.innerHTML = `<option value="">${cid > 0 ? "इस कक्षा में कोई आवंटित विषय नहीं" : "कोई आवंटित विषय नहीं"}</option>`;
           } else {
-            subSel.innerHTML = subs.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
+            const allOpt = (cid === 0 && subs.length > 1) ? `<option value="">सभी आवंटित विषय</option>` : "";
+            subSel.innerHTML = allOpt + subs.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
             if (preserveSub && subs.some((s) => String(s.id) === String(preserveSub))) {
               subSel.value = String(preserveSub);
+            } else if (cid === 0 && subs.length > 1) {
+              subSel.value = "";
             }
           }
         } else {
@@ -801,24 +880,43 @@
         }
       }
 
+      const floatingSaveFab = document.getElementById("floatingSaveMarksFab");
+
       function updateDirtySaveButton() {
         let dirtyCount = 0;
         draftMap.forEach((d) => { if (d.dirty) dirtyCount++; });
-        if (dirtyCount > 0) {
+        const canShowSave = saveBtn.style.display !== "none";
+        if (dirtyCount > 0 && canShowSave) {
           saveBtn.style.display = "";
           saveBtn.disabled = false;
           saveBtn.textContent = `💾 बदले गए अंक सेव करें (${dirtyCount})`;
+          if (floatingSaveFab) {
+            floatingSaveFab.style.display = "inline-flex";
+            floatingSaveFab.disabled = false;
+            floatingSaveFab.textContent = `💾 बदले गए अंक अपडेट करें (${dirtyCount})`;
+          }
         } else {
           saveBtn.disabled = true;
           saveBtn.textContent = "💾 बदले गए अंक सेव करें";
+          if (floatingSaveFab) {
+            floatingSaveFab.style.display = "none";
+            floatingSaveFab.disabled = true;
+            floatingSaveFab.textContent = "💾 बदले गए अंक अपडेट करें (0)";
+          }
         }
       }
+
+      floatingSaveFab?.addEventListener("click", () => {
+        if (!saveBtn.disabled && saveBtn.style.display !== "none") {
+          saveBtn.click();
+        }
+      });
 
       const marksProgressMount = document.getElementById("marksProgressCardMount");
 
       function renderMarksEntryProgressCard(liveModeADrafts = null) {
         if (!marksProgressMount) return;
-        if (session.role === "PARENTS") {
+        if (session.role === "PARENTS" || classesList.length === 0) {
           marksProgressMount.style.display = "none";
           return;
         }
@@ -826,20 +924,15 @@
         const examName = examSel.value || "";
         const subId = Number(subSel.value || 0);
 
-        if (!cid) {
-          marksProgressMount.style.display = "none";
-          return;
-        }
-
-        const classStudents = studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false);
         let totalRequired = 0;
         let totalCompleted = 0;
-        let scopeTitle = getClassLabel(cid);
+        let scopeTitle = cid > 0 ? getClassLabel(cid) : "सभी कक्षाएं";
         if (examName) scopeTitle += ` • ${examName}`;
+        else scopeTitle += " • सभी परीक्षाएं";
         if (subId > 0) scopeTitle += ` • ${getSubjectLabel(subId)}`;
         else scopeTitle += " • सभी विषय";
 
-        if (liveModeADrafts && liveModeADrafts.size > 0) {
+        if (cid > 0 && liveModeADrafts && liveModeADrafts.size > 0) {
           totalRequired = liveModeADrafts.size;
           liveModeADrafts.forEach((d) => {
             if (d && (d.isAbsent || String(d.marksStr).trim() !== "")) {
@@ -847,35 +940,46 @@
             }
           });
         } else {
-          const allowedTeacherSubs = session.role === "TEACHER"
-            ? (teacherScope?.assignedSubjectIdsByClass?.get(cid) || new Set())
-            : null;
-          const matchingExams = examsList.filter((e) => {
-            if (Number(e.classId) !== cid) return false;
-            const nm = String(e.examName || "").trim();
-            if (examName && nm !== examName) return false;
-            const exSubId = Number(e.subjectId || 0);
-            if (subId > 0 && exSubId !== subId) return false;
-            if (allowedTeacherSubs && allowedTeacherSubs.size > 0 && exSubId > 0 && !allowedTeacherSubs.has(exSubId)) {
-              return false;
-            }
-            return true;
-          });
-
+          const targetClasses = cid > 0
+            ? classesList.filter((c) => Number(c.id) === cid)
+            : classesList;
           const seenExamSubjectKeys = new Set();
-          matchingExams.forEach((ex) => {
-            const exSubId = Number(ex.subjectId || 0);
-            const exNm = String(ex.examName || "").trim();
-            const dedupeKey = `${Number(ex.classId)}_${exNm}_${exSubId}`;
-            if (seenExamSubjectKeys.has(dedupeKey)) return;
-            seenExamSubjectKeys.add(dedupeKey);
 
-            totalRequired += classStudents.length;
-            classStudents.forEach((stu) => {
-              const m = findExistingMark(stu.id, ex, exNm, exSubId);
-              if (m && (m.isAbsent || (m.marksObtained !== undefined && m.marksObtained !== null && String(m.marksObtained).trim() !== ""))) {
-                totalCompleted++;
+          targetClasses.forEach((clsObj) => {
+            const cIdNum = Number(clsObj.id);
+            const classStudents = studentsList.filter((s) => Number(s.classId) === cIdNum && s.isActive !== false);
+            if (classStudents.length === 0) return;
+
+            const allowedTeacherSubs = session.role === "TEACHER"
+              ? (teacherScope?.assignedSubjectIdsByClass?.get(cIdNum) || new Set())
+              : null;
+
+            const matchingExams = examsList.filter((e) => {
+              if (Number(e.classId) !== cIdNum) return false;
+              const nm = String(e.examName || "").trim();
+              if (examName && nm !== examName) return false;
+              const exSubId = Number(e.subjectId || 0);
+              if (subId > 0 && exSubId !== subId) return false;
+              if (allowedTeacherSubs && (allowedTeacherSubs.size === 0 || (exSubId > 0 && !allowedTeacherSubs.has(exSubId)))) {
+                return false;
               }
+              return true;
+            });
+
+            matchingExams.forEach((ex) => {
+              const exSubId = Number(ex.subjectId || 0);
+              const exNm = String(ex.examName || "").trim();
+              const dedupeKey = `${cIdNum}_${exNm}_${exSubId}`;
+              if (seenExamSubjectKeys.has(dedupeKey)) return;
+              seenExamSubjectKeys.add(dedupeKey);
+
+              totalRequired += classStudents.length;
+              classStudents.forEach((stu) => {
+                const m = findExistingMark(stu.id, ex, exNm, exSubId);
+                if (m && (m.isAbsent || (m.marksObtained !== undefined && m.marksObtained !== null && String(m.marksObtained).trim() !== ""))) {
+                  totalCompleted++;
+                }
+              });
             });
           });
         }
@@ -960,12 +1064,298 @@
         `;
       }
 
+      const matrixPdfWrap = document.getElementById("filteredExamMatrixPdfWrap");
+      const matrixPdfBtn = document.getElementById("openFilteredMatrixPdfBtn");
+      const matrixPdfSub = document.getElementById("filteredMatrixPdfSub");
+
+      function canonicalExamRankWeb(examName) {
+        const l = String(examName || "").trim().toLowerCase();
+        if (l.includes("first") || l.includes("1st") || l.startsWith("ist") || l.includes("प्रथम") || l.includes("ut 1") || l.includes("ut-1")) return 10;
+        if (l.includes("second") || l.includes("2nd") || l.startsWith("iind") || l.includes("द्वितीय") || l.includes("ut 2") || l.includes("ut-2")) return 20;
+        if (l.includes("half") || l === "hy" || l.includes("अर्धवार्षिक") || l.includes("अर्द्धवार्षिक") || l.includes("mid")) return 30;
+        if (l.includes("third") || l.includes("3rd") || l.startsWith("iiird") || l.includes("तृतीय") || l.includes("ut 3") || l.includes("ut-3")) return 40;
+        if ((l.includes("pre") && l.includes("board")) || l.includes("प्री-बोर्ड") || l.includes("प्री बोर्ड")) return 50;
+        if (l.includes("annual") || l.includes("yearly") || l.includes("final") || l.includes("वार्षिक")) return 60;
+        const idx = examDefinitionsList.findIndex((d) => String(d.examName || "").trim().toLowerCase() === l);
+        return idx >= 0 ? (100 + idx) : 900;
+      }
+
+      function abbreviateExamLabelWeb(examName) {
+        const raw = String(examName || "").trim();
+        const l = raw.toLowerCase();
+        if (l.includes("first") || l.includes("1st") || l.startsWith("ist") || l.includes("प्रथम") || l.includes("ut 1") || l.includes("ut-1")) return "Ist";
+        if (l.includes("second") || l.includes("2nd") || l.startsWith("iind") || l.includes("द्वितीय") || l.includes("ut 2") || l.includes("ut-2")) return "IInd";
+        if (l.includes("half") || l === "hy" || l.includes("अर्धवार्षिक") || l.includes("अर्द्धवार्षिक")) return "HY";
+        if (l.includes("third") || l.includes("3rd") || l.startsWith("iiird") || l.includes("तृतीय") || l.includes("ut 3") || l.includes("ut-3")) return "IIIrd";
+        if ((l.includes("pre") && l.includes("board")) || l.includes("प्री-बोर्ड") || l.includes("प्री बोर्ड")) return "PreB";
+        if (l.includes("annual") || l.includes("yearly") || l.includes("final") || l.includes("वार्षिक")) return "Annual";
+        return raw.length <= 8 ? raw : `${raw.slice(0, 7)}.`;
+      }
+
+      function getFilteredExamsForMatrixPdf(cid, examName, subId) {
+        const cNum = Number(cid || 0);
+        const sNum = Number(subId || 0);
+        const allowedCidSet = new Set(classesList.map((c) => Number(c.id)));
+        return examsList.filter((e) => {
+          const eCid = Number(e.classId || 0);
+          if (cNum > 0) {
+            if (eCid !== cNum) return false;
+          } else if (!allowedCidSet.has(eCid)) {
+            return false;
+          }
+          const nm = String(e.examName || "").trim();
+          if (!nm) return false;
+          if (examName && nm !== examName) return false;
+          const exSubId = Number(e.subjectId || 0);
+          if (sNum > 0 && exSubId !== sNum) return false;
+          if (session.role === "TEACHER") {
+            const allowedSubs = teacherScope?.assignedSubjectIdsByClass?.get(eCid);
+            if (!allowedSubs || allowedSubs.size === 0) return false;
+            if (exSubId > 0 && !allowedSubs.has(exSubId)) return false;
+          }
+          return true;
+        });
+      }
+
+      function updateFilteredMatrixPdfBar(cid, examName, subId) {
+        if (!matrixPdfWrap || !matrixPdfSub) return;
+        if (session.role === "PARENTS" || classesList.length === 0) {
+          matrixPdfWrap.style.display = "none";
+          return;
+        }
+        const cNum = Number(cid || 0);
+        const hasAnyFilter = cNum > 0 || Boolean(examName) || Number(subId || 0) > 0 || classSel.value === "";
+        if (!hasAnyFilter) {
+          matrixPdfWrap.style.display = "none";
+          return;
+        }
+        const matched = getFilteredExamsForMatrixPdf(cNum, examName, subId);
+        if (matched.length === 0) {
+          matrixPdfWrap.style.display = "none";
+          return;
+        }
+        const subCount = new Set(matched.map((e) => Number(e.subjectId || 0)).filter((x) => x > 0)).size;
+        const parts = [cNum > 0 ? getClassLabel(cNum) : `सभी कक्षाएं (${classesList.length})`];
+        if (subId > 0) parts.push(getSubjectLabel(subId));
+        else parts.push(`${subCount} विषय`);
+        if (examName) parts.push(examName);
+        else parts.push(`${matched.length} परीक्षाएं`);
+        matrixPdfSub.textContent = parts.join(" • ");
+        matrixPdfWrap.style.display = "flex";
+      }
+
+      function openFilteredExamMatrixPdf({ cid, examName = "", subId = 0, orient = "auto" } = {}) {
+        const cNum = Number(cid || 0);
+        const targetClasses = cNum > 0
+          ? classesList.filter((c) => Number(c.id) === cNum)
+          : classesList;
+        if (targetClasses.length === 0) return;
+
+        const allFilteredExams = getFilteredExamsForMatrixPdf(cNum, examName, subId);
+        if (allFilteredExams.length === 0) {
+          showToast("चुने गए फ़िल्टर के अनुसार कोई परीक्षा उपलब्ध नहीं है।");
+          return;
+        }
+
+        let hasBlankCell = false;
+        let maxSubColsAcrossClasses = 0;
+        let totalStudentsRendered = 0;
+        const totalSubjectIdsSet = new Set();
+
+        const classSectionsHtml = targetClasses.map((clsObj, clsSectionIdx) => {
+          const curCid = Number(clsObj.id);
+          const clsLabel = getClassLabel(curCid);
+          const filteredExams = allFilteredExams.filter((e) => Number(e.classId) === curCid);
+          if (filteredExams.length === 0) return "";
+          const classStudents = sortStudentsForRegister(
+            studentsList.filter((s) => Number(s.classId) === curCid && s.isActive !== false)
+          );
+          if (classStudents.length === 0 && targetClasses.length > 1) return "";
+          totalStudentsRendered += classStudents.length;
+
+          // Group filtered exams by Subject -> Exam Sub-Columns (Ist, IInd, HY, IIIrd, Annual...)
+          const bySubMap = new Map();
+          filteredExams.forEach((ex) => {
+            const sid = Number(ex.subjectId || 0);
+            if (sid > 0) totalSubjectIdsSet.add(sid);
+            if (!bySubMap.has(sid)) bySubMap.set(sid, []);
+            bySubMap.get(sid).push(ex);
+          });
+
+          const subjectGroups = Array.from(bySubMap.entries())
+            .map(([sid, list]) => {
+              const seenNames = new Set();
+              const deduped = [];
+              list.forEach((ex) => {
+                const key = String(ex.examName || "").trim().toLowerCase();
+                if (!key || seenNames.has(key)) return;
+                seenNames.add(key);
+                deduped.push(ex);
+              });
+              deduped.sort((a, b) => {
+                const ra = canonicalExamRankWeb(a.examName);
+                const rb = canonicalExamRankWeb(b.examName);
+                if (ra !== rb) return ra - rb;
+                return Number(a.id || 0) - Number(b.id || 0);
+              });
+              return {
+                subjectId: sid,
+                subjectName: sid > 0 ? getSubjectLabel(sid) : "सामान्य",
+                cols: deduped.map((ex) => ({
+                  exam: ex,
+                  shortLabel: abbreviateExamLabelWeb(ex.examName),
+                  maxMarks: Number(ex.maxMarks || 100)
+                }))
+              };
+            })
+            .sort((a, b) => a.subjectName.localeCompare(b.subjectName));
+
+          const clsSubCols = subjectGroups.reduce((acc, g) => acc + g.cols.length, 0);
+          if (clsSubCols > maxSubColsAcrossClasses) maxSubColsAcrossClasses = clsSubCols;
+
+          const maxColsPerChunk = 15;
+          const chunks = [];
+          let curChunk = [];
+          let curCount = 0;
+          subjectGroups.forEach((grp) => {
+            if (grp.cols.length > maxColsPerChunk) {
+              if (curChunk.length > 0) { chunks.push(curChunk); curChunk = []; curCount = 0; }
+              for (let i = 0; i < grp.cols.length; i += maxColsPerChunk) {
+                chunks.push([{ ...grp, cols: grp.cols.slice(i, i + maxColsPerChunk) }]);
+              }
+            } else {
+              if (curCount + grp.cols.length > maxColsPerChunk && curChunk.length > 0) {
+                chunks.push(curChunk);
+                curChunk = [];
+                curCount = 0;
+              }
+              curChunk.push(grp);
+              curCount += grp.cols.length;
+            }
+          });
+          if (curChunk.length > 0) chunks.push(curChunk);
+
+          return chunks.map((chunkGroups, chunkIdx) => {
+            const superTh = chunkGroups.map((g, gi) =>
+              `<th colspan="${g.cols.length}" class="center" style="background:${gi % 2 === 0 ? "#1e3a5f" : "#2b547e"};color:#ffffff;border-left:2px solid #0f172a;">${escapeHtml(g.subjectName)}</th>`
+            ).join("");
+            const subTh = chunkGroups.map((g, gi) =>
+              g.cols.map((c, ci) =>
+                `<th class="center" style="background:${gi % 2 === 0 ? "#e8f0fe" : "#f1f5f9"};color:#0f172a;font-size:10px;padding:3px 4px;${ci === 0 ? "border-left:2px solid #0f172a;" : ""}">${escapeHtml(c.shortLabel)}<br><small style="color:#475569;">(${escapeHtml(c.maxMarks)})</small></th>`
+              ).join("")
+            ).join("");
+
+            const bodyRows = classStudents.map((stu, idx) => {
+              const cellsHtml = chunkGroups.map((g) =>
+                g.cols.map((c, ci) => {
+                  const m = findExistingMark(stu.id, c.exam, c.exam.examName, c.exam.subjectId);
+                  let cellTxt = "";
+                  if (m) {
+                    if (m.isAbsent) {
+                      cellTxt = `<span class="badge-ab">AB</span>`;
+                    } else if (m.marksObtained !== undefined && m.marksObtained !== null && String(m.marksObtained).trim() !== "") {
+                      const num = Number(m.marksObtained);
+                      const disp = Number.isFinite(num) ? (num % 1 === 0 ? String(Math.round(num)) : num.toFixed(1)) : String(m.marksObtained);
+                      cellTxt = `<strong>${escapeHtml(disp)}</strong>`;
+                    }
+                  }
+                  if (!cellTxt) hasBlankCell = true;
+                  return `<td class="center" style="padding:4px 3px;${ci === 0 ? "border-left:2px solid #0f172a;" : ""}">${cellTxt}</td>`;
+                }).join("")
+              ).join("");
+
+              return `
+                <tr>
+                  <td class="center" style="font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
+                  <td><strong>${escapeHtml(stu.fullName || "")}</strong></td>
+                  <td>${escapeHtml(stu.fatherName || "")}</td>
+                  ${cellsHtml}
+                </tr>
+              `;
+            }).join("");
+
+            const needsClassHeader = targetClasses.length > 1 || chunks.length > 1;
+            const partTitle = needsClassHeader
+              ? `<div style="margin:${(chunkIdx > 0 || clsSectionIdx > 0) ? "12px" : "0"} 0 4px;font-size:12px;font-weight:800;color:#1e3a5f;">🏫 ${escapeHtml(clsLabel)}${chunks.length > 1 ? ` — भाग ${chunkIdx + 1}/${chunks.length}` : ""}</div>`
+              : "";
+
+            return `
+              <div style="${chunkIdx > 0 ? "page-break-before:always;" : ""}">
+                ${partTitle}
+                <table>
+                  <thead>
+                    <tr>
+                      <th rowspan="2" class="center" style="width:42px;background:#1e3a5f;color:#ffffff;">रोल नं.</th>
+                      <th rowspan="2" style="min-width:120px;background:#1e3a5f;color:#ffffff;">विद्यार्थी नाम</th>
+                      <th rowspan="2" style="min-width:110px;background:#1e3a5f;color:#ffffff;">पिता नाम</th>
+                      ${superTh}
+                    </tr>
+                    <tr>${subTh}</tr>
+                  </thead>
+                  <tbody>${bodyRows}</tbody>
+                </table>
+              </div>
+            `;
+          }).join("");
+        }).filter(Boolean).join("");
+
+        const finalBodyHtml = `
+          ${classSectionsHtml}
+          ${hasBlankCell ? `
+            <div style="margin-top:8px;font-size:10.5px;color:#475569;font-weight:600;">
+              * खाली कॉलम में प्रिंटआउट पर मैन्युअल अंक लिखे जा सकते हैं।
+            </div>
+          ` : ""}
+          <div class="pdf-sign-row">
+            <div class="pdf-sign-col">विषय अध्यापक हस्ताक्षर</div>
+            <div class="pdf-sign-col">परीक्षा प्रभारी हस्ताक्षर</div>
+            <div class="pdf-sign-col">प्रधानाचार्य / संस्था प्रधान</div>
+          </div>
+        `;
+
+        const clsLabel = cNum > 0 ? getClassLabel(cNum) : `सभी कक्षाएं (${targetClasses.length})`;
+        const defaultLand = maxSubColsAcrossClasses >= 4;
+        const subTitleParts = [clsLabel];
+        if (subId > 0) subTitleParts.push(getSubjectLabel(subId));
+        else subTitleParts.push(`सभी विषय (${totalSubjectIdsSet.size})`);
+        if (examName) subTitleParts.push(examName);
+        else subTitleParts.push(`सभी परीक्षाएं (${allFilteredExams.length})`);
+
+        openBrandedPrintDocument({
+          session,
+          title: "परीक्षा अंक प्रविष्टि / समेकित मैट्रिक्स पत्रक",
+          subtitle: subTitleParts.join(" — "),
+          metaItems: [
+            `कक्षा: ${clsLabel}`,
+            `विद्यार्थी: ${totalStudentsRendered}`,
+            `विषय: ${totalSubjectIdsSet.size}`,
+            `परीक्षाएं: ${allFilteredExams.length}`
+          ],
+          bodyHtml: finalBodyHtml,
+          landscape: defaultLand,
+          orientation: orient,
+          extraCss: buildExamsPrintCss(orient === "portrait" || (orient === "auto" && !defaultLand)),
+          activityLabel: `${clsLabel} | Exam Matrix PDF`,
+          previewModal: true
+        });
+      }
+
+      matrixPdfBtn?.addEventListener("click", () => {
+        openFilteredExamMatrixPdf({
+          cid: Number(classSel.value || 0),
+          examName: examSel.value || "",
+          subId: Number(subSel.value || 0),
+          orient: getSelectedPrintOrientation()
+        });
+      });
+
       function renderMarksView() {
         draftMap.clear();
         const cid = Number(classSel.value || 0);
         const examName = examSel.value || "";
         const subId = Number(subSel.value || 0);
         renderMarksEntryProgressCard(null);
+        updateFilteredMatrixPdfBar(cid, examName, subId);
 
         // ===== PARENTS VIEW (Read-Only Own Children) =====
         if (session.role === "PARENTS") {
@@ -1038,11 +1428,93 @@
         }
 
         // ===== TEACHER OR STANDARD_USER =====
-        if (!cid) {
+        if (classesList.length === 0) {
           saveBtn.style.display = "none";
+          updateDirtySaveButton();
           printBtn.disabled = true;
           metaBar.style.display = "none";
-          marksMount.innerHTML = `<div class="empty-state">${session.role === "TEACHER" ? "आपके खाते में अभी कोई कक्षा व विषय आवंटित नहीं है।" : "कृपया कक्षा चुनें।"}</div>`;
+          marksMount.innerHTML = `<div class="empty-state">${session.role === "TEACHER" ? "आपके खाते में अभी कोई कक्षा व विषय आवंटित नहीं है।" : "कोई कक्षा उपलब्ध नहीं है।"}</div>`;
+          return;
+        }
+
+        if (!cid) {
+          // All Classes (cid === 0) Mode B Consolidated View
+          saveBtn.style.display = "none";
+          updateDirtySaveButton();
+          const allowedCidSet = new Set(classesList.map((c) => Number(c.id)));
+          const allScopeStudents = sortStudentsForRegister(
+            studentsList.filter((s) => allowedCidSet.has(Number(s.classId)) && s.isActive !== false)
+          );
+          const stuMapAll = new Map(allScopeStudents.map((s) => [Number(s.id), s]));
+          const examMapAll = new Map(examsList.map((e) => [Number(e.id), e]));
+          const matchingAllMarks = marksList.filter((m) => {
+            const stu = stuMapAll.get(Number(m.studentId));
+            if (!stu) return false;
+            const ex = examMapAll.get(Number(m.examId));
+            const nm = ex?.examName || m.examName || "";
+            if (examName && nm !== examName) return false;
+            const mSubId = Number(m.subjectId || 0);
+            if (subId > 0 && mSubId !== subId) return false;
+            if (session.role === "TEACHER") {
+              const allowedSubs = teacherScope?.assignedSubjectIdsByClass?.get(Number(stu.classId));
+              if (!allowedSubs || allowedSubs.size === 0) return false;
+              if (mSubId > 0 && !allowedSubs.has(mSubId)) return false;
+            }
+            return true;
+          });
+
+          metaBar.style.display = "flex";
+          metaBar.innerHTML = `
+            <span>🏫 कक्षा: <strong>सभी कक्षाएं (${classesList.length})</strong></span>
+            <span>📝 परीक्षा: <strong>${escapeHtml(examName || "सभी परीक्षाएं")}</strong></span>
+            <span>📘 विषय: <strong>${subId > 0 ? escapeHtml(getSubjectLabel(subId)) : "सभी विषय"}</strong></span>
+            <span>📊 कुल प्रविष्टियाँ: <strong>${matchingAllMarks.length}</strong></span>
+            <span style="color:var(--primary-dark);">💡 अंक प्रविष्टि / अपडेट करने के लिए ऊपर किसी एक कक्षा को चुनें।</span>
+          `;
+          printBtn.disabled = getFilteredExamsForMatrixPdf(0, examName, subId).length === 0;
+
+          if (matchingAllMarks.length === 0) {
+            marksMount.innerHTML = `<div class="empty-state">सभी कक्षाओं में चुने गए फ़िल्टर के लिए अभी कोई प्राप्तांक दर्ज नहीं है।</div>`;
+            return;
+          }
+
+          marksMount.innerHTML = `
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>कक्षा</th>
+                    <th>विद्यार्थी</th>
+                    <th>परीक्षा</th>
+                    <th>विषय</th>
+                    <th>प्राप्तांक</th>
+                    <th>ग्रेड</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${matchingAllMarks.slice(0, 300).map((m) => {
+                    const stu = stuMapAll.get(Number(m.studentId));
+                    const ex = examMapAll.get(Number(m.examId));
+                    const exLabel = ex?.examName || m.examName || `Exam #${m.examId}`;
+                    const mx = Number(m.maxMarks || ex?.maxMarks || 100);
+                    const marksTxt = m.isAbsent
+                      ? `<span class="badge badge-danger">अनुपस्थित (AB)</span>`
+                      : `<strong>${escapeHtml(m.marksObtained ?? "-")}</strong> / ${escapeHtml(mx)}`;
+                    return `
+                      <tr>
+                        <td><strong>${escapeHtml(getClassLabel(stu?.classId))}</strong></td>
+                        <td><strong>${escapeHtml(stu?.fullName || `Student #${m.studentId}`)}</strong>${stu?.rollNo ? `<br><small style="color:var(--text-muted);">रोल नं.: ${escapeHtml(stu.rollNo)}</small>` : ""}</td>
+                        <td>${escapeHtml(exLabel)}</td>
+                        <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
+                        <td>${marksTxt}</td>
+                        <td><span class="badge badge-primary">${escapeHtml(m.grade || "-")}</span></td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
           return;
         }
 
@@ -1454,6 +1926,7 @@
 
         // Mode B: STANDARD_USER All-Subjects / Consolidated Overview Table
         saveBtn.style.display = "none";
+        updateDirtySaveButton();
         const stuIds = new Set(classStudents.map((s) => Number(s.id)));
         const stuMap = new Map(classStudents.map((s) => [Number(s.id), s]));
         const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
@@ -1739,6 +2212,10 @@
 
         saveBtn.disabled = true;
         saveBtn.textContent = "सेव हो रहा है...";
+        if (floatingSaveFab) {
+          floatingSaveFab.disabled = true;
+          floatingSaveFab.textContent = "सेव हो रहा है...";
+        }
         try {
           let savedCount = 0;
           for (const { sid, d } of dirtyEntries) {
@@ -1886,7 +2363,10 @@
           return;
         }
 
-        if (!cid) return;
+        if (!cid) {
+          openFilteredExamMatrixPdf({ cid: 0, examName, subId, orient });
+          return;
+        }
         const clsLabel = getClassLabel(cid);
         const classStudents = sortStudentsForRegister(
           studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false)
@@ -2115,49 +2595,12 @@
           return;
         }
 
-        // All exams flat table PDF
-        const stuMap = new Map(classStudents.map((s) => [Number(s.id), s]));
-        const bodyHtml = `
-          <table>
-            <thead>
-              <tr>
-                <th class="center">क्र.</th>
-                <th>विद्यार्थी</th>
-                <th>परीक्षा</th>
-                <th>विषय</th>
-                <th class="center">प्राप्तांक</th>
-                <th class="center">ग्रेड</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${matchingMarks.map((m, i) => {
-                const stu = stuMap.get(Number(m.studentId));
-                const ex = examMap.get(Number(m.examId));
-                const mx = Number(m.maxMarks || ex?.maxMarks || 100);
-                return `
-                  <tr>
-                    <td class="center">${i + 1}</td>
-                    <td><strong>${escapeHtml(stu?.fullName || "-")}</strong></td>
-                    <td>${escapeHtml(ex?.examName || m.examName || "-")}</td>
-                    <td>${escapeHtml(getSubjectLabel(m.subjectId))}</td>
-                    <td class="center">${m.isAbsent ? `<span class="badge-ab">AB</span>` : (m.marksObtained != null && m.marksObtained !== "" ? `<strong>${escapeHtml(m.marksObtained)}</strong> / ${escapeHtml(mx)}` : "")}</td>
-                    <td class="center"><strong>${escapeHtml(m.grade || "")}</strong></td>
-                  </tr>
-                `;
-              }).join("")}
-            </tbody>
-          </table>
-        `;
-        openBrandedPrintDocument({
-          session,
-          title: "कक्षावार परीक्षा अंक विवरण",
-          subtitle: `${clsLabel} — सभी परीक्षाएं`,
-          metaItems: [`कक्षा: ${clsLabel}`, `कुल प्रविष्टियाँ: ${matchingMarks.length}`],
-          bodyHtml,
-          landscape: false,
-          orientation: orient,
-          extraCss: buildExamsPrintCss(orient !== "landscape"),
-          activityLabel: `${clsLabel} | All Exams`
+        // All exams grouped Subject -> Exam Sub-Columns Matrix PDF
+        openFilteredExamMatrixPdf({
+          cid,
+          examName: "",
+          subId,
+          orient
         });
       });
 
@@ -2235,9 +2678,14 @@
             classSel.style.display = "";
             classSel.innerHTML = classesList.length === 0
               ? `<option value="">कोई कक्षा आवंटित नहीं</option>`
-              : classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
-            if (initClassId && classesList.some((c) => String(c.id) === String(initClassId))) {
+              : `<option value="">सभी कक्षाएं</option>` +
+                classesList.map((c) => `<option value="${c.id}">${escapeHtml(c.className || `Class ${c.id}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}</option>`).join("");
+            if (initClassId === "0" || (params.has("classId") && params.get("classId") === "")) {
+              classSel.value = "";
+            } else if (initClassId && classesList.some((c) => String(c.id) === String(initClassId))) {
               classSel.value = initClassId;
+            } else if (classesList.length > 0) {
+              classSel.value = String(classesList[0].id);
             }
           }
 
