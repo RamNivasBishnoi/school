@@ -175,7 +175,21 @@
       </button>
     </section>
 
-    <!-- CARD 4: AUTHORIZED TEACHER READ-ONLY GITHUB WEB SYNC (Hidden unless authorized by Admin) -->
+    <!-- CARD 4: SUBSCRIPTION & PLANS -->
+    <section class="card" id="subscription">
+      <div class="sec-head">
+        <h2>💳 मेरा सब्सक्रिप्शन व प्लान (Subscription & UPI Renewal)</h2>
+        <span class="badge badge-primary" id="subStatusBadge">जांच हो रही है...</span>
+      </div>
+      <div id="subStatusMount" class="loader-wrap">सब्सक्रिप्शन विवरण लोड हो रहा है...</div>
+      <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" id="openWebSubModalBtn" style="min-height:44px;font-weight:800;">
+          💳 प्लान चुनें / रिन्यू करें
+        </button>
+      </div>
+    </section>
+
+    <!-- CARD 5: AUTHORIZED TEACHER READ-ONLY GITHUB WEB SYNC (Hidden unless authorized by Admin) -->
     <section class="card" id="authorizedTeacherWebSyncCard" style="display:none;"></section>
   </main>
 
@@ -192,6 +206,8 @@
       resolveEntityPhotoSrc,
       logoutSchoolUserOnly,
       getDisplayRoleLabel,
+      checkWebSubscriptionStatus,
+      openWebSubscriptionModal,
       SECURITY_QUESTIONS_PRESET,
       PASSWORD_RULES_HINT_HI,
       showToast,
@@ -204,6 +220,64 @@
       initAppShell(session, "userProfile", "मेरी प्रोफ़ाइल व पासवर्ड");
       document.getElementById("pwRulesHintBox").textContent = PASSWORD_RULES_HINT_HI;
       attachPasswordEyeToggles(document);
+
+      const refreshSubscriptionCard = async () => {
+        const badgeEl = document.getElementById("subStatusBadge");
+        const mountEl = document.getElementById("subStatusMount");
+        if (!badgeEl || !mountEl) return;
+        try {
+          const sub = await checkWebSubscriptionStatus(session);
+          const nowMs = Date.now();
+          const tempActive = Number(sub?.temporaryAccessUntilMs || 0) > nowMs;
+          const expStr = sub?.expiryMs
+            ? new Date(sub.expiryMs).toLocaleDateString("hi-IN", { day: "2-digit", month: "short", year: "numeric" })
+            : "सेट नहीं";
+          const tempStr = tempActive
+            ? new Date(sub.temporaryAccessUntilMs).toLocaleString("hi-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+            : "";
+
+          if (sub?.expired) {
+            badgeEl.className = "badge badge-danger";
+            badgeEl.textContent = "समाप्त (Expired)";
+            mountEl.className = "";
+            mountEl.innerHTML = `
+              <div class="alert-box alert-danger" style="margin:0;">
+                ⚠️ आपका <strong>${escapeHtml(sub.planTitle || "सब्सक्रिप्शन प्लान")}</strong> (समाप्ति: ${escapeHtml(expStr)}) समाप्त हो चुका है।<br>
+                नीचे <strong>प्लान चुनें / रिन्यू करें</strong> बटन पर क्लिक कर UPI QR से तुरंत रिन्यू करें।
+              </div>
+            `;
+          } else {
+            badgeEl.className = "badge badge-success";
+            badgeEl.textContent = tempActive ? "24h अस्थायी एक्सेस" : "सक्रिय (Active)";
+            mountEl.className = "";
+            mountEl.innerHTML = `
+              <div style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:12px;padding:12px 14px;color:#14532d;font-size:13.5px;line-height:1.55;">
+                <div>✅ <strong>सक्रिय प्लान:</strong> ${escapeHtml(sub?.planTitle || "Active Plan")}</div>
+                <div>📅 <strong>समाप्ति दिनांक:</strong> ${escapeHtml(expStr)}</div>
+                ${tempActive ? `<div style="margin-top:4px;color:#b45309;font-weight:700;">⏳ 24 घंटे अस्थायी एक्सेस सक्रिय: ${escapeHtml(tempStr)} तक (एडमिन सत्यापन प्रतीक्षारत)</div>` : ""}
+              </div>
+            `;
+          }
+        } catch (err) {
+          badgeEl.className = "badge badge-warn";
+          badgeEl.textContent = "त्रुटि";
+          mountEl.className = "";
+          mountEl.innerHTML = `<div class="alert-box alert-warn" style="margin:0;">${escapeHtml(err?.message || "सब्सक्रिप्शन स्थिति लोड नहीं हो सकी।")}</div>`;
+        }
+      };
+
+      document.getElementById("openWebSubModalBtn")?.addEventListener("click", () => {
+        openWebSubscriptionModal(session, { onSubmitted: () => refreshSubscriptionCard() });
+      });
+      refreshSubscriptionCard();
+      if (window.location.hash === "#subscription") {
+        setTimeout(() => {
+          document.getElementById("subscription")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 250);
+      }
+      if (new URLSearchParams(window.location.search).get("openSub") === "1") {
+        setTimeout(() => openWebSubscriptionModal(session, { onSubmitted: () => refreshSubscriptionCard() }), 350);
+      }
 
       const updateHero = (name, photoSrc = "") => {
         const display = name || session.displayName || session.username;
