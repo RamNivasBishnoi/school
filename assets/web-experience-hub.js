@@ -8,6 +8,7 @@ import {
   ANDROID_APK_DOWNLOAD_URL,
   rtdbGet,
   rtdbPut,
+  rtdbPatch,
   resolveSchoolPath,
   emitLiveSignal,
   fetchSchoolEntity,
@@ -15,6 +16,7 @@ import {
   saveTeacherAttendanceItem,
   evaluateWebTeacherDayStatus,
   isTeacherRecordLockedByManagement,
+  isWithinSchoolPeriodHoursWeb,
   TEACHER_ATT_REMARKS,
   getLocalIsoDate,
   getWebTrustedDate,
@@ -30,9 +32,16 @@ import {
 
 const ANDROID_PACKAGE_ID = "com.vidyatrack.school";
 const ANDROID_DEEP_LINK = "vidyatrack://open";
+const ANDROID_FAB_POS_KEY = "vt_android_fab_pos_v1";
 const NOTIF_SEEN_KEY = "vt_web_notif_seen_ids_v1";
 const NOTIF_READ_KEY = "vt_web_notif_read_ids_v1";
 const TEACHER_POPUP_DISMISSED_KEY = "vt_teacher_self_att_popup_dismissed_v1";
+
+function getHubUserScope(session) {
+  if (!session) return "guest";
+  return `${session.nodeName || "S"}_${session.sessionKey || "Y"}_${session.teacherId || session.username || "guest"}`
+    .replace(/[^a-zA-Z0-9_.-]/g, "_");
+}
 
 // ==================== DEFAULT NOTIFICATION CONFIG (SHARED WITH ANDROID) ====================
 export function getDefaultNotificationConfig() {
@@ -141,10 +150,14 @@ function ensureHubStyles() {
       font-size: 12.5px;
       font-family: inherit;
       box-shadow: 0 10px 24px rgba(15, 118, 110, 0.36);
-      cursor: pointer;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
       min-height: 44px;
       transition: transform 0.16s ease, box-shadow 0.16s ease;
     }
+    .vt-android-app-fab.dragging { cursor: grabbing; transition: none; transform: scale(1.03); }
     .vt-android-app-fab:active { transform: scale(0.96); }
     @media (min-width: 900px) {
       .vt-android-app-fab { bottom: 20px; }
@@ -363,14 +376,101 @@ export function initAndroidBrowserAppFab() {
     btn.type = "button";
     btn.id = "vtAndroidAppOpenFab";
     btn.className = "vt-android-app-fab";
-    btn.setAttribute("aria-label", "VidyaTrack Android ऐप खोलें या डाउनलोड करें");
-    btn.innerHTML = `<span style="font-size:16px;">📱</span><span>VidyaTrack ऐप खोलें</span>`;
+    btn.setAttribute("aria-label", "VidyaTrack Android ऐप खोलें या डाउनलोड करें (खींचकर कहीं भी रखें)");
+    btn.innerHTML = `<span style="font-size:15px;">📱</span><span>VidyaTrack ऐप खोलें</span>`;
     document.body.appendChild(btn);
+
+    const clampAndApplyPos = (leftPx, topPx, persist = false) => {
+      const rect = btn.getBoundingClientRect();
+      const w = Math.max(rect.width || 150, 48);
+      const h = Math.max(rect.height || 44, 44);
+      const minX = 8;
+      const minY = 8;
+      const maxX = Math.max(minX, window.innerWidth - w - 8);
+      const maxY = Math.max(minY, window.innerHeight - h - 8);
+      const clampedX = Math.round(Math.max(minX, Math.min(maxX, leftPx)));
+      const clampedY = Math.round(Math.max(minY, Math.min(maxY, topPx)));
+      btn.style.left = `${clampedX}px`;
+      btn.style.top = `${clampedY}px`;
+      btn.style.right = "auto";
+      btn.style.bottom = "auto";
+      if (persist) {
+        try {
+          localStorage.setItem(ANDROID_FAB_POS_KEY, JSON.stringify({ left: clampedX, top: clampedY }));
+        } catch (_) {}
+      }
+    };
+
+    try {
+      const savedPos = JSON.parse(localStorage.getItem(ANDROID_FAB_POS_KEY) || "null");
+      if (savedPos && Number.isFinite(Number(savedPos.left)) && Number.isFinite(Number(savedPos.top))) {
+        clampAndApplyPos(Number(savedPos.left), Number(savedPos.top), false);
+      }
+    } catch (_) {}
+
+    window.addEventListener("resize", () => {
+      if (btn.style.left && btn.style.top && btn.style.left !== "auto") {
+        clampAndApplyPos(parseFloat(btn.style.left), parseFloat(btn.style.top), true);
+      }
+    });
+
+    let dragging = false;
+    let movedDuringDrag = false;
+    let startClientX = 0;
+    let startClientY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+    let suppressClickUntil = 0;
+
+    btn.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === "mouse") return;
+      const rect = btn.getBoundingClientRect();
+      dragging = true;
+      movedDuringDrag = false;
+      startClientX = e.clientX;
+      startClientY = e.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      btn.classList.add("dragging");
+      try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    btn.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startClientX;
+      const dy = e.clientY - startClientY;
+      if (!movedDuringDrag && Math.hypot(dx, dy) > 6) {
+        movedDuringDrag = true;
+      }
+      if (movedDuringDrag) {
+        e.preventDefault();
+        clampAndApplyPos(origLeft + dx, origTop + dy, false);
+      }
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      btn.classList.remove("dragging");
+      try { btn.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (movedDuringDrag) {
+        suppressClickUntil = Date.now() + 260;
+        const rect = btn.getBoundingClientRect();
+        clampAndApplyPos(rect.left, rect.top, true);
+      }
+    };
+    btn.addEventListener("pointerup", endDrag);
+    btn.addEventListener("pointercancel", endDrag);
 
     // Pre-fetch latest APK link quietly
     resolveLatestApkDownloadUrl().catch(() => {});
 
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", async (e) => {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const apkUrl = await resolveLatestApkDownloadUrl();
       launchInstalledAppOrDownloadApk(apkUrl);
     });
@@ -414,6 +514,7 @@ export async function initTeacherSelfAttendanceAssistant(session, onRefresh = nu
   if (teacherId <= 0) return;
 
   ensureHubStyles();
+  const userScope = getHubUserScope(session);
 
   let state = {
     todayIso: getLocalIsoDate(),
@@ -557,7 +658,7 @@ export async function initTeacherSelfAttendanceAssistant(session, onRefresh = nu
       });
       bodyEl.querySelector("#vtSelfAttCancelBtn")?.addEventListener("click", () => {
         modal.classList.remove("open");
-        try { sessionStorage.setItem(`${TEACHER_POPUP_DISMISSED_KEY}_${state.todayIso}`, "1"); } catch (_) {}
+        try { sessionStorage.setItem(`${TEACHER_POPUP_DISMISSED_KEY}_${userScope}_${state.todayIso}`, "1"); } catch (_) {}
       });
       bodyEl.querySelector("#vtSelfAttSaveBtn")?.addEventListener("click", async () => {
         const saveBtn = bodyEl.querySelector("#vtSelfAttSaveBtn");
@@ -651,7 +752,7 @@ export async function initTeacherSelfAttendanceAssistant(session, onRefresh = nu
     await refreshState(false);
     // On login / working day when self-attendance is not yet marked: show popup automatically
     if (!state.isHoliday && state.evalRes && !state.evalRes.isMarked) {
-      const dismissed = sessionStorage.getItem(`${TEACHER_POPUP_DISMISSED_KEY}_${state.todayIso}`);
+      const dismissed = sessionStorage.getItem(`${TEACHER_POPUP_DISMISSED_KEY}_${userScope}_${state.todayIso}`);
       if (!dismissed) {
         setTimeout(() => openSelfAttendanceModal(false), 650);
       }
@@ -769,13 +870,16 @@ export function initWebNotificationHub(session) {
   const btn = document.getElementById("shellNotifHubBtn");
   const isAdmin = isWebAdminRole(session.role, session.username) || Boolean(session.isAdminModeOn);
   const isAdminOrStd = isAdmin || session.role === "STANDARD_USER";
+  const userScope = getHubUserScope(session);
+  const scopedSeenKey = `${NOTIF_SEEN_KEY}_${userScope}`;
+  const scopedReadKey = `${NOTIF_READ_KEY}_${userScope}`;
 
   let items = [];
   let config = getDefaultNotificationConfig();
   let classesList = [];
   let activeTab = "inbox";
-  const seenIds = loadIdSet(NOTIF_SEEN_KEY);
-  const readIds = loadIdSet(NOTIF_READ_KEY);
+  const seenIds = loadIdSet(scopedSeenKey);
+  const readIds = loadIdSet(scopedReadKey);
 
   const updateBadge = () => {
     if (!btn) return;
@@ -828,10 +932,10 @@ export function initWebNotificationHub(session) {
             }
           }
         }
-        saveIdSet(NOTIF_SEEN_KEY, seenIds);
+        saveIdSet(scopedSeenKey, seenIds);
       } else {
         items.forEach((it) => seenIds.add(it.id));
-        saveIdSet(NOTIF_SEEN_KEY, seenIds);
+        saveIdSet(scopedSeenKey, seenIds);
       }
       updateBadge();
     } catch (_) {}
@@ -950,7 +1054,7 @@ export function initWebNotificationHub(session) {
             const href = itemEl.getAttribute("data-href") || "";
             if (nid) {
               readIds.add(String(nid));
-              saveIdSet(NOTIF_READ_KEY, readIds);
+              saveIdSet(scopedReadKey, readIds);
               ackLiveNotifLocal(session, nid);
               dismissWebTaskAlert(session, `LIVE:${nid}`);
               updateBadge();
@@ -975,7 +1079,7 @@ export function initWebNotificationHub(session) {
             ackLiveNotifLocal(session, it.id);
             dismissWebTaskAlert(session, `LIVE:${it.id}`);
           });
-          saveIdSet(NOTIF_READ_KEY, readIds);
+          saveIdSet(scopedReadKey, readIds);
           updateBadge();
           renderBody();
         });
@@ -1145,11 +1249,209 @@ export function initWebNotificationHub(session) {
   }, 30000);
 }
 
+// ==================== 4. LIVE TEACHER PERIOD SUBSTITUTION WATCHER ====================
+export function formatSubstitutionMessageWithTags(order) {
+  const raw = String(order?.customMessage || "").trim() || String(order?.message || "").trim();
+  const teacherName = String(order?.substituteTeacherName || "").trim();
+  const className = String(order?.className || "").trim();
+  const subjectName = String(order?.subjectName || "").trim();
+  const periodLabel = order?.periodNumber ? `कालांश ${order.periodNumber}` : "";
+  if (!raw) {
+    return `${teacherName ? `${teacherName} जी, ` : ""}कृपया ${className || "आवंटित कक्षा"}${subjectName ? ` (${subjectName})` : ""} का ${periodLabel || "आवंटित कालांश"} पढ़ाएं।`;
+  }
+  return raw
+    .replace(/<अध्यापक नाम>|<अध्यापक का नाम>|<शिक्षक नाम>|<शिक्षक>|<Teacher Name>/gi, teacherName)
+    .replace(/<कक्षा>|<कक्षा नाम>|<Class>/gi, className)
+    .replace(/<विषय>|<विषय नाम>|<Subject>/gi, subjectName)
+    .replace(/<कालांश>|<Period>/gi, periodLabel);
+}
+
+function speakHindiSubstitution(text, repeatCount = 1) {
+  try {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const total = Math.max(1, Math.min(3, Number(repeatCount || 1)));
+    for (let i = 0; i < total; i++) {
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = "hi-IN";
+      utt.rate = 0.96;
+      utt.pitch = 1.0;
+      window.speechSynthesis.speak(utt);
+    }
+  } catch (_) {}
+}
+
+export async function initTeacherPeriodSubstitutionWatcher(session) {
+  if (!session || session.role !== "TEACHER" || session.isAdminModeOn) return;
+  const myTeacherId = Number(session.teacherId || 0);
+  if (myTeacherId <= 0) return;
+
+  ensureHubStyles();
+  const userScope = getHubUserScope(session);
+  let activeModalOrderId = "";
+  let cachedTimingNode = null;
+
+  const ensureSubModal = () => {
+    let modal = document.getElementById("vtPeriodSubModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "vtPeriodSubModal";
+      modal.className = "vt-hub-modal-backdrop";
+      modal.innerHTML = `
+        <div class="vt-hub-modal-card" style="width:min(520px,95vw);" role="dialog" aria-modal="true" aria-labelledby="vtPeriodSubTitle">
+          <div class="vt-hub-modal-head" style="background:linear-gradient(135deg,#9a3412,#ea580c);">
+            <h3 id="vtPeriodSubTitle">📢 कालांश प्रतिस्थापन आदेश</h3>
+          </div>
+          <div class="vt-hub-modal-body" id="vtPeriodSubBody"></div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+    return modal;
+  };
+
+  const checkOrders = async () => {
+    try {
+      const todayIso = getWebTrustedTodayIso(cachedTimingNode) || getLocalIsoDate();
+      const [rawOrders, timingNode] = await Promise.all([
+        rtdbGet(session.dataUrl, resolveSchoolPath(session, "period_substitutions"), session.webApiKey).catch(() => null),
+        fetchSchoolEntity(session, "School_Timing", false).catch(() => null)
+      ]);
+      cachedTimingNode = timingNode;
+      if (!rawOrders || typeof rawOrders !== "object") return;
+
+      const hoursInfo = isWithinSchoolPeriodHoursWeb(timingNode, getWebTrustedDate(timingNode) || new Date());
+      const orders = Object.entries(rawOrders)
+        .filter(([, v]) => v && typeof v === "object")
+        .map(([k, v]) => ({ ...v, id: String(v.id || k) }))
+        .filter((o) =>
+          String(o.dateYmd || "").slice(0, 10) === todayIso &&
+          !o.isDismissed &&
+          Number(o.substituteTeacherId) === myTeacherId &&
+          Number(o.periodNumber || 0) >= hoursInfo.firstPeriodNo &&
+          Number(o.periodNumber || 0) <= hoursInfo.lastPeriodNo
+        )
+        .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+
+      if (orders.length === 0) return;
+
+      const target = orders[0];
+      if (activeModalOrderId === target.id) return;
+
+      const dedupeKey = `vt_sub_alerted_${userScope}_${target.id}_${Number(target.createdAtMs || 0)}`;
+      const alreadyShownThisOrder = Boolean(localStorage.getItem(dedupeKey));
+      if (alreadyShownThisOrder && target.acknowledgedAtMs) return;
+
+      const finalMsg = formatSubstitutionMessageWithTags(target);
+      const inHours = hoursInfo.isWithinHours;
+
+      // Record alert timestamp + increment count once per newly received substitution order
+      if (!alreadyShownThisOrder) {
+        try { localStorage.setItem(dedupeKey, String(Date.now())); } catch (_) {}
+        const nextCount = Number(target.announceCount || 0) + 1;
+        const nowMs = Date.now();
+        await rtdbPatch(
+          session.dataUrl,
+          resolveSchoolPath(session, `period_substitutions/${target.id}`),
+          { announcedAtMs: nowMs, announceCount: nextCount, updatedAt: nowMs },
+          session.webApiKey
+        ).catch(() => {});
+        emitLiveSignal(session, "period_substitutions", `${session.sessionKey}/period_substitutions/${target.id}`).catch(() => {});
+        target.announcedAtMs = nowMs;
+        target.announceCount = nextCount;
+      }
+
+      // Browser notification (both inside and outside school hours)
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification(`📢 कालांश ${target.periodNumber} प्रतिस्थापन आदेश`, {
+            body: `${target.className || ""} (${target.subjectName || ""}) — ${finalMsg}`,
+            tag: `vt_sub_${target.id}`
+          });
+        }
+      } catch (_) {}
+
+      // STRICT RULE: Voice announcement ONLY during school hours; outside school hours -> Popup + Notification ONLY!
+      if (inHours && !alreadyShownThisOrder) {
+        const rep = target.isRepeatAnnouncement ? Math.max(2, Number(target.repeatCount || 2)) : 1;
+        speakHindiSubstitution(finalMsg, rep);
+      }
+
+      // Interactive OK popup
+      activeModalOrderId = target.id;
+      const modal = ensureSubModal();
+      const bodyEl = modal.querySelector("#vtPeriodSubBody");
+      bodyEl.innerHTML = `
+        <div style="border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;font-weight:800;${
+          inHours
+            ? "background:#dcfce7;border:1px solid #86efac;color:#14532d;"
+            : "background:#fef3c7;border:1px solid #fcd34d;color:#78350f;"
+        }">
+          ${inHours
+            ? `🔊 विद्यालय समय (${escapeHtml(hoursInfo.rangeLabel)}) में आदेश — घोषणा व सूचना सक्रिय`
+            : `🔕 विद्यालय समय (${escapeHtml(hoursInfo.rangeLabel)}) के बाहर — केवल पॉपअप व नोटिफिकेशन (आवाज़ घोषणा बंद)`}
+        </div>
+        <div style="background:#fff7ed;border:1.5px solid #fdba74;border-radius:12px;padding:12px;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <strong style="font-size:14.5px;color:#9a3412;">कालांश ${escapeHtml(target.periodNumber || "-")} ${target.periodTimeLabel ? `(${escapeHtml(target.periodTimeLabel)})` : ""}</strong>
+            <span style="font-size:11.5px;font-weight:800;color:#7c2d12;background:#ffedd5;padding:3px 9px;border-radius:999px;">${escapeHtml(target.className || "-")}</span>
+          </div>
+          <div style="font-size:13px;font-weight:700;color:#334155;margin-bottom:4px;">विषय: ${escapeHtml(target.subjectName || "-")} ${target.absentTeacherName ? `• मूल शिक्षक: ${escapeHtml(target.absentTeacherName)}` : ""}</div>
+          <div style="font-size:13.5px;font-weight:700;color:#0f172a;line-height:1.5;margin-top:8px;padding-top:8px;border-top:1px dashed #fed7aa;">
+            ${escapeHtml(finalMsg)}
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;color:#475569;font-weight:600;">जारीकर्ता: ${escapeHtml(target.createdBy || "प्रबंधन")}</span>
+          <button type="button" class="btn btn-primary btn-sm" id="vtPeriodSubOkBtn" style="min-width:130px;min-height:44px;font-weight:800;background:#15803d;border-color:#15803d;">
+            ✓ ठीक है (OK)
+          </button>
+        </div>
+      `;
+      modal.classList.add("open");
+
+      bodyEl.querySelector("#vtPeriodSubOkBtn")?.addEventListener("click", async () => {
+        const okBtn = bodyEl.querySelector("#vtPeriodSubOkBtn");
+        okBtn.disabled = true;
+        okBtn.textContent = "पुष्टि हो रही है...";
+        try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (_) {}
+        const ackMs = Date.now();
+        const nextAck = Number(target.ackCount || 0) + 1;
+        await rtdbPatch(
+          session.dataUrl,
+          resolveSchoolPath(session, `period_substitutions/${target.id}`),
+          {
+            isDismissed: true,
+            acknowledgedAtMs: ackMs,
+            ackCount: nextAck,
+            updatedAt: ackMs
+          },
+          session.webApiKey
+        ).catch(() => {});
+        emitLiveSignal(session, "period_substitutions", `${session.sessionKey}/period_substitutions/${target.id}`).catch(() => {});
+        modal.classList.remove("open");
+        activeModalOrderId = "";
+        showToast("प्रतिस्थापन आदेश की पुष्टि दर्ज हो गई ✓");
+        setTimeout(() => checkOrders().catch(() => {}), 400);
+      });
+    } catch (_) {}
+  };
+
+  setTimeout(() => checkOrders().catch(() => {}), 900);
+  setInterval(() => {
+    if (document.visibilityState === "visible") checkOrders().catch(() => {});
+  }, 15000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkOrders().catch(() => {});
+  });
+}
+
 // ==================== MAIN ENTRYPOINT CALLED BY initAppShell ====================
 export function initWebExperienceHub(session, activeKey, onRefresh = null) {
   initAndroidBrowserAppFab();
   if (session) {
     initWebNotificationHub(session);
     initTeacherSelfAttendanceAssistant(session, onRefresh).catch(() => {});
+    initTeacherPeriodSubstitutionWatcher(session).catch(() => {});
   }
 }
