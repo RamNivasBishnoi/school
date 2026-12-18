@@ -340,9 +340,11 @@
           </div>
         </div>
         <div id="selfAttHdPicker" class="staff-att-hd-subrow" style="display:none;margin-top:8px;">
-          <span style="font-size:11.5px;font-weight:800;color:#1e3a8a;">आधा दिन अवकाश चुनें:</span>
-          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M1" style="min-height:36px;">M1: CL • M2: P</button>
-          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M2" style="min-height:36px;">M1: P • M2: CL</button>
+          <span style="font-size:11.5px;font-weight:800;color:#1e3a8a;">आधा दिन (M1/M2) चुनें:</span>
+          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M1_CL" style="min-height:36px;">M1: CL • M2: P</button>
+          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M1_A" style="min-height:36px;">M1: A • M2: P</button>
+          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M2_CL" style="min-height:36px;">M1: P • M2: CL</button>
+          <button type="button" class="btn btn-sm btn-outline self-att-btn" data-mode="HD_M2_A" style="min-height:36px;">M1: P • M2: A</button>
         </div>
       </section>
 
@@ -536,11 +538,18 @@
         return "";
       };
 
-      const hindiStatusLabel = (st) => {
+      const hindiStatusLabel = (st, rec = null) => {
         if (st === "PRESENT") return "उपस्थित (P)";
         if (st === "ABSENT") return "अनुपस्थित (A)";
         if (st === "LEAVE") return "अवकाश (L)";
-        if (st === "HALF_DAY") return "हाफ-डे (HD)";
+        if (st === "HALF_DAY") {
+          if (rec) {
+            const p = extractMeetingPair(rec);
+            const tok = (t) => (t === "PRESENT" ? "P" : t === "LEAVE" ? "CL" : t === "ABSENT" ? "A" : "-");
+            if (p.m1 || p.m2) return `हाफ-डे (M1: ${tok(p.m1)} • M2: ${tok(p.m2)})`;
+          }
+          return "हाफ-डे (HD)";
+        }
         return "लंबित";
       };
 
@@ -801,17 +810,27 @@
       const normalizeMeetingToken = (raw) => {
         const s = String(raw || "").trim().toUpperCase();
         if (s === "PRESENT" || s === "P" || s === "LATE") return "PRESENT";
-        if (s === "ABSENT" || s === "A") return "ABSENT";
-        if (s === "LEAVE" || s === "L" || s === "CL" || s === "SICK_LEAVE") return "LEAVE";
+        if (s === "ABSENT" || s === "A" || s === "SANDWICH_ABSENT") return "ABSENT";
+        if (s === "LEAVE" || s === "L" || s === "CL" || s === "SL" || s === "ML" || s === "PL" || s === "SICK_LEAVE") return "LEAVE";
+        if (s === "HALF_DAY" || s === "HD") return "HALF_DAY";
         if (s === "HOLIDAY" || s === "H") return "HOLIDAY";
         return "";
       };
 
       const extractMeetingPair = (rec) => {
         if (!rec) return { m1: "", m2: "" };
-        const rawM1 = normalizeMeetingToken(rec.meeting1Status || rec.status);
-        const rawM2 = normalizeMeetingToken(rec.meeting2Status || rec.meeting1Status || rec.status);
-        return { m1: rawM1, m2: rawM2 || rawM1 };
+        let m1 = normalizeMeetingToken(rec.meeting1Status || rec.status);
+        let m2 = normalizeMeetingToken(rec.meeting2Status || "");
+        if (m1 === "HALF_DAY" && (!m2 || m2 === "HALF_DAY")) {
+          m1 = "PRESENT";
+          m2 = "ABSENT";
+        } else if (m1 === "HALF_DAY") {
+          m1 = "PRESENT";
+        } else if (m2 === "HALF_DAY") {
+          m2 = "PRESENT";
+        }
+        if (!m2) m2 = m1;
+        return { m1, m2 };
       };
 
       const classifyPairMode = (m1, m2) => {
@@ -819,20 +838,28 @@
         if (m1 === "PRESENT" && m2 === "PRESENT") return "P";
         if (m1 === "ABSENT" && m2 === "ABSENT") return "A";
         if (m1 === "LEAVE" && m2 === "LEAVE") return "CL";
-        if ((m1 === "LEAVE" || m1 === "ABSENT") && m2 === "PRESENT") return "HD_M1";
-        if (m1 === "PRESENT" && (m2 === "LEAVE" || m2 === "ABSENT")) return "HD_M2";
-        if (m1 === "PRESENT" || m2 === "PRESENT") return "HD_M2";
+        if (m1 === "LEAVE" && m2 === "PRESENT") return "HD_M1_CL";
+        if (m1 === "ABSENT" && m2 === "PRESENT") return "HD_M1_A";
+        if (m1 === "PRESENT" && m2 === "LEAVE") return "HD_M2_CL";
+        if (m1 === "PRESENT" && m2 === "ABSENT") return "HD_M2_A";
+        if (m1 === "PRESENT") return "HD_M2_A";
+        if (m2 === "PRESENT") return "HD_M1_A";
         if (m1 === "LEAVE" || m2 === "LEAVE") return "CL";
         if (m1 === "ABSENT" || m2 === "ABSENT") return "A";
         return "";
       };
 
+      const isHalfDayMode = (mode) =>
+        mode === "HD_M1_CL" || mode === "HD_M1_A" || mode === "HD_M2_CL" || mode === "HD_M2_A" || mode === "HD_M1" || mode === "HD_M2";
+
       const pairModeToMeetings = (mode) => {
         if (mode === "P") return { m1: "PRESENT", m2: "PRESENT", status: "PRESENT" };
         if (mode === "A") return { m1: "ABSENT", m2: "ABSENT", status: "ABSENT" };
         if (mode === "CL") return { m1: "LEAVE", m2: "LEAVE", status: "LEAVE" };
-        if (mode === "HD_M1") return { m1: "LEAVE", m2: "PRESENT", status: "HALF_DAY" };
-        if (mode === "HD_M2") return { m1: "PRESENT", m2: "LEAVE", status: "HALF_DAY" };
+        if (mode === "HD_M1_CL" || mode === "HD_M1") return { m1: "LEAVE", m2: "PRESENT", status: "HALF_DAY" };
+        if (mode === "HD_M1_A") return { m1: "ABSENT", m2: "PRESENT", status: "HALF_DAY" };
+        if (mode === "HD_M2_CL" || mode === "HD_M2") return { m1: "PRESENT", m2: "LEAVE", status: "HALF_DAY" };
+        if (mode === "HD_M2_A") return { m1: "PRESENT", m2: "ABSENT", status: "HALF_DAY" };
         return { m1: "", m2: "", status: "" };
       };
 
@@ -840,8 +867,10 @@
         if (mode === "P") return { text: "उपस्थित (P)", cls: "badge-success", ring: "#16a34a" };
         if (mode === "A") return { text: "अनुपस्थित (A)", cls: "badge-danger", ring: "#dc2626" };
         if (mode === "CL") return { text: "अवकाश (CL)", cls: "badge-warn", ring: "#ea580c" };
-        if (mode === "HD_M1") return { text: "आधा दिन (M1: CL • M2: P)", cls: "badge-primary", ring: "#1d4ed8" };
-        if (mode === "HD_M2") return { text: "आधा दिन (M1: P • M2: CL)", cls: "badge-primary", ring: "#1d4ed8" };
+        if (mode === "HD_M1_CL" || mode === "HD_M1") return { text: "आधा दिन (M1: CL • M2: P)", cls: "badge-primary", ring: "#1d4ed8" };
+        if (mode === "HD_M1_A") return { text: "आधा दिन (M1: A • M2: P)", cls: "badge-primary", ring: "#1d4ed8" };
+        if (mode === "HD_M2_CL" || mode === "HD_M2") return { text: "आधा दिन (M1: P • M2: CL)", cls: "badge-primary", ring: "#1d4ed8" };
+        if (mode === "HD_M2_A") return { text: "आधा दिन (M1: P • M2: A)", cls: "badge-primary", ring: "#1d4ed8" };
         return { text: "लंबित", cls: "badge-warn", ring: "#cbd5e1" };
       };
 
@@ -889,7 +918,7 @@
           origM2: pair.m2,
           existingRecord: existing
         };
-        selfHdPickerExpanded = (mode === "HD_M1" || mode === "HD_M2");
+        selfHdPickerExpanded = isHalfDayMode(mode);
 
         document.getElementById("selfTeacherNameLbl").textContent =
           `${myTeacherRecord.fullName || myTeacherRecord.name || session.displayName}${myTeacherRecord.employeeCode ? ` (${myTeacherRecord.employeeCode})` : ""}`;
@@ -912,10 +941,14 @@
 
         const hdToggle = document.getElementById("selfAttHdToggleBtn");
         const hdPicker = document.getElementById("selfAttHdPicker");
-        const isHd = mode === "HD_M1" || mode === "HD_M2";
+        const isHd = isHalfDayMode(mode);
         if (hdToggle) {
           hdToggle.disabled = !lock.allowed;
-          hdToggle.textContent = mode === "HD_M1" ? "🌗 M1 अव." : mode === "HD_M2" ? "🌗 M2 अव." : "🌗 M1/M2";
+          hdToggle.textContent = mode === "HD_M1_CL" ? "🌗 M1 CL"
+            : mode === "HD_M1_A" ? "🌗 M1 A"
+            : mode === "HD_M2_CL" ? "🌗 M2 CL"
+            : mode === "HD_M2_A" ? "🌗 M2 A"
+            : "🌗 M1/M2";
           hdToggle.className = "btn btn-sm self-att-hd-toggle " + (isHd ? "att-btn-hd-active" : "btn-outline");
         }
         if (hdPicker) {
@@ -968,7 +1001,7 @@
           selfDraft.m1 = mapped.m1;
           selfDraft.m2 = mapped.m2;
           selfDraft.status = mapped.status;
-          if (mode !== "HD_M1" && mode !== "HD_M2") selfHdPickerExpanded = false;
+          if (!isHalfDayMode(mode)) selfHdPickerExpanded = false;
           else selfHdPickerExpanded = true;
           updateTeacherSelfUi();
         });
@@ -1060,7 +1093,7 @@
             const m = classifyPairMode(v.m1, v.m2);
             if (m) savedOrSelected++;
             if (m === "P") p++;
-            else if (m === "HD_M1" || m === "HD_M2") hd++;
+            else if (isHalfDayMode(m)) hd++;
           } else {
             if (v.status) savedOrSelected++;
             if (v.status === "PRESENT") p++;
@@ -1146,7 +1179,7 @@
               m2: pair.m2,
               origM1: pair.m1,
               origM2: pair.m2,
-              hdOpen: mode === "HD_M1" || mode === "HD_M2",
+              hdOpen: isHalfDayMode(mode),
               existingRecord: rec
             });
           });
@@ -1156,7 +1189,7 @@
             const d = draftMap.get(tid);
             const mode = classifyPairMode(d.m1, d.m2);
             const meta = describePairModeHindi(mode);
-            const isHd = mode === "HD_M1" || mode === "HD_M2";
+            const isHd = isHalfDayMode(mode);
             const photo = resolveEntityPhotoSrc(t, teacherPhotosMap);
             const initials = String(t.fullName || t.name || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
             const avatarHtml = photo
@@ -1181,12 +1214,14 @@
                   <button type="button" class="btn btn-sm staff-att-btn ${mode === "P" ? "btn-accent" : "btn-outline"}" data-tid="${tid}" data-mode="P" style="min-height:38px;min-width:44px;" ${!lock.allowed ? "disabled" : ""}>P</button>
                   <button type="button" class="btn btn-sm staff-att-btn ${mode === "A" ? "btn-danger" : "btn-outline"}" data-tid="${tid}" data-mode="A" style="min-height:38px;min-width:44px;" ${!lock.allowed ? "disabled" : ""}>A</button>
                   <button type="button" class="btn btn-sm staff-att-btn ${mode === "CL" ? "att-btn-cl-active" : "btn-outline"}" data-tid="${tid}" data-mode="CL" style="min-height:38px;min-width:48px;" ${!lock.allowed ? "disabled" : ""}>CL</button>
-                  <button type="button" class="btn btn-sm staff-hd-toggle ${isHd ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" style="min-height:38px;" ${!lock.allowed ? "disabled" : ""}>${mode === "HD_M1" ? "M1 अव." : mode === "HD_M2" ? "M2 अव." : "M1/M2"}</button>
+                  <button type="button" class="btn btn-sm staff-hd-toggle ${isHd ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" style="min-height:38px;" ${!lock.allowed ? "disabled" : ""}>${mode === "HD_M1_CL" ? "M1 CL" : mode === "HD_M1_A" ? "M1 A" : mode === "HD_M2_CL" ? "M2 CL" : mode === "HD_M2_A" ? "M2 A" : "M1/M2"}</button>
                 </div>
-                <div class="staff-att-hd-subrow" data-hd-box="${tid}" style="display:${(d.hdOpen || isHd) ? "flex" : "none"};">
-                  <span style="font-size:11px;font-weight:800;color:#1e3a8a;">आधा दिन अवकाश:</span>
-                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M1" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M1" style="min-height:34px;font-size:11.5px;" ${!lock.allowed ? "disabled" : ""}>M1: CL • M2: P</button>
-                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M2" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M2" style="min-height:34px;font-size:11.5px;" ${!lock.allowed ? "disabled" : ""}>M1: P • M2: CL</button>
+                <div class="staff-att-hd-subrow" data-hd-box="${tid}" style="display:${(d.hdOpen || isHd) ? "flex" : "none"};flex-wrap:wrap;">
+                  <span style="font-size:11px;font-weight:800;color:#1e3a8a;">आधा दिन (M1/M2):</span>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M1_CL" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M1_CL" style="min-height:34px;font-size:11px;" ${!lock.allowed ? "disabled" : ""}>M1: CL • M2: P</button>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M1_A" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M1_A" style="min-height:34px;font-size:11px;" ${!lock.allowed ? "disabled" : ""}>M1: A • M2: P</button>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M2_CL" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M2_CL" style="min-height:34px;font-size:11px;" ${!lock.allowed ? "disabled" : ""}>M1: P • M2: CL</button>
+                  <button type="button" class="btn btn-sm staff-att-btn ${mode === "HD_M2_A" ? "att-btn-hd-active" : "btn-outline"}" data-tid="${tid}" data-mode="HD_M2_A" style="min-height:34px;font-size:11px;" ${!lock.allowed ? "disabled" : ""}>M1: P • M2: A</button>
                 </div>
               </div>
             `;
@@ -1218,7 +1253,7 @@
                 entry.m1 = mapped.m1;
                 entry.m2 = mapped.m2;
                 entry.status = mapped.status;
-                entry.hdOpen = (mode === "HD_M1" || mode === "HD_M2");
+                entry.hdOpen = isHalfDayMode(mode);
                 cardEl.innerHTML = renderStaffCardInner(tObj);
                 bindStaffCardEvents(cardEl);
                 updateSummaryAndSaveState();
@@ -1852,7 +1887,7 @@
                 <td class="center">${i + 1}</td>
                 <td><strong>${escapeHtml(t.fullName || t.name || "-")}</strong></td>
                 <td>${escapeHtml(t.employeeCode || "-")}</td>
-                <td><span class="badge ${badgeCls}">${escapeHtml(hindiStatusLabel(st))}</span></td>
+                <td><span class="badge ${badgeCls}">${escapeHtml(hindiStatusLabel(st, rec))}</span></td>
                 <td><small>${escapeHtml(rec?.remarks || "-")}</small></td>
               </tr>
             `;
@@ -1915,7 +1950,7 @@
               <td class="center"><strong>${escapeHtml(stu.rollNo || "-")}</strong></td>
               <td><strong>${escapeHtml(stu.fullName || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small></td>
               <td class="center">${escapeHtml(stu.admissionNo || "-")}</td>
-              <td><span class="badge ${badgeCls}">${escapeHtml(hindiStatusLabel(st))}</span></td>
+              <td><span class="badge ${badgeCls}">${escapeHtml(hindiStatusLabel(st, rec))}</span></td>
             </tr>
           `;
         }).join("");
@@ -2089,7 +2124,7 @@
 
         // 2) Session Working Days & Average Attendance (Exact Android AttendanceScreen.kt formula)
         const entityIdSet = new Set(entities.map((e) => e.id));
-        const attMatrix = new Map(); // entityId|day -> PRESENT/ABSENT/LEAVE/HALF_DAY
+        const attMatrix = new Map(); // entityId|day -> { st, m1, m2 }
         const thisMonthDates = new Set();
         const prevMonthsDates = new Set();
         const thisMonthPresentByEntity = new Map();
@@ -2111,10 +2146,13 @@
           const rDay = Number(iso.slice(8, 10));
           const mIdx = rYear * 12 + (rMonth - 1);
 
-          // Store selected month cells for day-by-day grid
+          // Store selected month cells for day-by-day grid with exact M1/M2 orientation
           if (mIdx === reportMonthIdx && rDay >= 1 && rDay <= daysInMonth) {
             const st = normalizeStatus(a);
-            if (st) attMatrix.set(`${tid}|${rDay}`, st);
+            if (st) {
+              const pair = extractMeetingPair(a);
+              attMatrix.set(`${tid}|${rDay}`, { st, m1: pair.m1, m2: pair.m2 });
+            }
           }
 
           // Exclude future months, Sundays, and Holidays from Working Days & Average Attendance
@@ -2166,7 +2204,8 @@
           let p = 0, a = 0, l = 0, hd = 0;
           let runningPresentMeetings = 0;
           const dayCells = dayMeta.map((dm, dIdx) => {
-            const st = attMatrix.get(`${ent.id}|${dm.d}`) || "";
+            const cell = attMatrix.get(`${ent.id}|${dm.d}`) || null;
+            const st = cell?.st || "";
             if (st === "PRESENT") {
               p++; grandP++; grandMarked++; perDayPresentCounts[dIdx]++;
               const m1 = ++runningPresentMeetings;
@@ -2183,8 +2222,14 @@
             }
             if (st === "HALF_DAY") {
               hd++; grandHd++; grandMarked++; perDayPresentCounts[dIdx] += 0.5;
-              const m1 = ++runningPresentMeetings;
-              return `<td class="att-cell-hd"><span class="att-m-pair"><span>${m1}</span><span class="att-m-sep">|</span><span style="color:#991b1b;">A</span></span></td>`;
+              const renderHalfSlot = (tok) => {
+                if (tok === "PRESENT") return `<span>${++runningPresentMeetings}</span>`;
+                if (tok === "LEAVE") return `<span style="color:#b45309;font-weight:800;">L</span>`;
+                return `<span style="color:#991b1b;font-weight:800;">A</span>`;
+              };
+              const m1Slot = renderHalfSlot(cell.m1);
+              const m2Slot = renderHalfSlot(cell.m2);
+              return `<td class="att-cell-hd"><span class="att-m-pair">${m1Slot}<span class="att-m-sep">|</span>${m2Slot}</span></td>`;
             }
             if (dm.isSun) return `<td class="att-cell-s" title="रविवार">S</td>`;
             if (dm.isHol) return `<td class="att-cell-h" title="${escapeHtml(dm.holTitle)}">H</td>`;
