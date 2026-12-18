@@ -1267,8 +1267,7 @@
               return `
                 <tr>
                   <td class="center" style="font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
-                  <td><strong>${escapeHtml(stu.fullName || "")}</strong></td>
-                  <td>${escapeHtml(stu.fatherName || "")}</td>
+                  <td><strong>${escapeHtml(stu.fullName || "")}</strong>${stu.fatherName ? `<br><small style="color:#475569;">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}</td>
                   ${cellsHtml}
                 </tr>
               `;
@@ -1286,8 +1285,7 @@
                   <thead>
                     <tr>
                       <th rowspan="2" class="center" style="width:42px;background:#1e3a5f;color:#ffffff;">रोल नं.</th>
-                      <th rowspan="2" style="min-width:120px;background:#1e3a5f;color:#ffffff;">विद्यार्थी नाम</th>
-                      <th rowspan="2" style="min-width:110px;background:#1e3a5f;color:#ffffff;">पिता नाम</th>
+                      <th rowspan="2" style="min-width:165px;background:#1e3a5f;color:#ffffff;">विद्यार्थी / पिता का नाम</th>
                       ${superTh}
                     </tr>
                     <tr>${subTh}</tr>
@@ -1307,9 +1305,9 @@
             </div>
           ` : ""}
           <div class="pdf-sign-row">
-            <div class="pdf-sign-col">विषय अध्यापक हस्ताक्षर</div>
-            <div class="pdf-sign-col">परीक्षा प्रभारी हस्ताक्षर</div>
-            <div class="pdf-sign-col">प्रधानाचार्य / संस्था प्रधान</div>
+            <div class="pdf-sign-col">कक्षा अध्यापक</div>
+            <div class="pdf-sign-col">परीक्षा प्रभारी</div>
+            <div class="pdf-sign-col">Principal</div>
           </div>
         `;
 
@@ -2277,8 +2275,13 @@
       };
 
       const buildExamsPrintCss = (isPortraitMode) => {
-        if (!isPortraitMode) return "";
-        // Keep student row heights intact while tightening Portrait header/footer/margins to utilize full page height cleanly
+        if (!isPortraitMode) {
+          return `
+            th, td { padding: 3px 5px; font-size: 11px; }
+            .pdf-sign-row { margin-top: 78px; padding-top: 12px; }
+          `;
+        }
+        // Compact cell height to maximize rows per page while maintaining >= 2cm (78px) clear signature space
         return `
           @page {
             size: A4 portrait;
@@ -2288,7 +2291,8 @@
           .pdf-school-name { font-size: 17px; }
           .pdf-meta-bar { margin-top: 5px; padding-top: 4px; }
           .pdf-body { padding-bottom: 18px; }
-          .pdf-sign-row { margin-top: 16px; padding-top: 10px; }
+          th, td { padding: 3px 5px; font-size: 10.8px; line-height: 1.22; }
+          .pdf-sign-row { margin-top: 78px; padding-top: 12px; }
         `;
       };
 
@@ -2434,8 +2438,7 @@
               <tr>
                 <td class="center">${idx + 1}</td>
                 <td class="center">${escapeHtml(stu.rollNo || "")}</td>
-                <td><strong>${escapeHtml(stu.fullName || "")}</strong></td>
-                <td>${escapeHtml(stu.fatherName || "")}</td>
+                <td><strong>${escapeHtml(stu.fullName || "")}</strong>${stu.fatherName ? `<br><small style="color:#475569;">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}</td>
                 <td class="center">${escapeHtml(maxMarks)}</td>
                 ${isSplitMode ? `<td class="center">${isAb ? "AB" : escapeHtml(wStr)}</td><td class="center">${isAb ? "AB" : escapeHtml(oStr)}</td>` : ""}
                 <td class="center"><strong>${isAb ? "AB" : (valStr !== "" ? escapeHtml(valStr) : "")}</strong></td>
@@ -2451,8 +2454,7 @@
                 <tr>
                   <th class="center" style="width:36px;">क्र.</th>
                   <th class="center" style="width:54px;">रोल नं.</th>
-                  <th>विद्यार्थी का नाम</th>
-                  <th>पिता का नाम</th>
+                  <th>विद्यार्थी / पिता का नाम</th>
                   <th class="center" style="width:54px;">पूर्णांक</th>
                   ${isSplitMode ? `<th class="center" style="width:54px;">लिखित</th><th class="center" style="width:54px;">मौखिक</th>` : ""}
                   <th class="center" style="width:66px;">प्राप्तांक</th>
@@ -2470,9 +2472,9 @@
               <span>उत्तीर्ण %: ${appeared > 0 ? ((passed / appeared) * 100).toFixed(1) : "0.0"}%</span>
             </div>
             <div class="pdf-sign-row">
-              <div class="pdf-sign-col">विषय अध्यापक हस्ताक्षर<br><small>(${escapeHtml(session.displayName || "")})</small></div>
-              <div class="pdf-sign-col">कक्षाध्यापक हस्ताक्षर</div>
-              <div class="pdf-sign-col">प्रधानाचार्य / संस्था प्रधान</div>
+              <div class="pdf-sign-col">कक्षा अध्यापक</div>
+              <div class="pdf-sign-col">परीक्षा प्रभारी</div>
+              <div class="pdf-sign-col">Principal</div>
             </div>
           `;
 
@@ -2548,7 +2550,7 @@
                 <tr>
                   <th class="center" style="width:36px;">क्र.</th>
                   <th class="center" style="width:52px;">रोल नं.</th>
-                  <th>विद्यार्थी व पिता का नाम</th>
+                  <th>विद्यार्थी / पिता का नाम</th>
                   ${colSubIds.map((id) => `<th class="center">${escapeHtml(getSubjectLabel(id))}</th>`).join("")}
                   <th class="center">योग</th>
                   <th class="center">%</th>
@@ -2563,7 +2565,7 @@
                     <tr>
                       <td class="center">${idx + 1}</td>
                       <td class="center">${escapeHtml(row.stu.rollNo || "")}</td>
-                      <td><strong>${escapeHtml(row.stu.fullName)}</strong>${row.stu.fatherName ? `<br><small>${escapeHtml(row.stu.fatherName)}</small>` : ""}</td>
+                      <td><strong>${escapeHtml(row.stu.fullName)}</strong>${row.stu.fatherName ? `<br><small style="color:#475569;">पिता: ${escapeHtml(row.stu.fatherName)}</small>` : ""}</td>
                       ${row.cells}
                       <td class="center"><strong>${row.sumMax > 0 && row.hasAnyScore ? `${row.sumObt}/${row.sumMax}` : ""}</strong></td>
                       <td class="center">${pct ? `${pct}%` : ""}</td>
@@ -2574,9 +2576,9 @@
               </tbody>
             </table>
             <div class="pdf-sign-row">
-              <div class="pdf-sign-col">परीक्षा प्रभारी हस्ताक्षर</div>
-              <div class="pdf-sign-col">कक्षाध्यापक हस्ताक्षर</div>
-              <div class="pdf-sign-col">प्रधानाचार्य / संस्था प्रधान</div>
+              <div class="pdf-sign-col">कक्षा अध्यापक</div>
+              <div class="pdf-sign-col">परीक्षा प्रभारी</div>
+              <div class="pdf-sign-col">Principal</div>
             </div>
           `;
 
