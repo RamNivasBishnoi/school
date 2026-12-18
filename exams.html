@@ -284,6 +284,25 @@
       background: rgba(255, 255, 255, 0.24);
       color: #ffffff;
     }
+    .vt-orient-choice-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 60px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .vt-orient-choice-btn:hover {
+      border-color: #1a4d8f;
+      background: #eff6ff;
+      box-shadow: 0 3px 10px rgba(26, 77, 143, 0.12);
+    }
   </style>
 </head>
 <body>
@@ -524,6 +543,41 @@
     </div>
   </div>
 
+  <!-- PDF ORIENTATION PICKER MODAL -->
+  <div class="modal-overlay" id="pdfOrientPickerOverlay" role="dialog" aria-modal="true" aria-labelledby="pdfOrientPickerTitle">
+    <div class="modal-box" style="max-width:460px;">
+      <div class="modal-header">
+        <h3 id="pdfOrientPickerTitle" style="margin:0;font-size:16px;">📄 PDF पेज ओरिएंटेशन चुनें</h3>
+        <button type="button" class="btn btn-soft btn-sm" id="pdfOrientCloseBtn">✕ बंद करें</button>
+      </div>
+      <div class="modal-body" style="padding:14px;">
+        <div id="pdfOrientScopeSummary" style="font-size:12.5px;font-weight:700;color:#334155;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:8px 11px;margin-bottom:12px;"></div>
+        <div style="display:grid;gap:10px;">
+          <button type="button" id="pdfPickPortraitBtn" class="vt-orient-choice-btn">
+            <span style="font-size:24px;line-height:1;">📄</span>
+            <span style="flex:1;text-align:left;">
+              <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14.5px;font-weight:800;color:#0f172a;">
+                पोर्ट्रेट (Portrait — सीधा / लंबा पेज)
+                <span id="pdfOrientRecPortrait" class="badge badge-success" style="display:none;font-size:10.5px;">अनुशंसित</span>
+              </span>
+              <span style="display:block;font-size:12px;font-weight:600;color:#475569;margin-top:2px;">लंबे पेज पर अधिक विद्यार्थी सूची (लगभग 35–40 विद्यार्थी/पेज)</span>
+            </span>
+          </button>
+          <button type="button" id="pdfPickLandscapeBtn" class="vt-orient-choice-btn">
+            <span style="font-size:24px;line-height:1;">🖨️</span>
+            <span style="flex:1;text-align:left;">
+              <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14.5px;font-weight:800;color:#0f172a;">
+                लैंडस्केप (Landscape — आड़ा / हॉरिजॉन्टल पेज)
+                <span id="pdfOrientRecLandscape" class="badge badge-primary" style="display:none;font-size:10.5px;">अनुशंसित</span>
+              </span>
+              <span style="display:block;font-size:12px;font-weight:600;color:#475569;margin-top:2px;">अधिक विषय/परीक्षा कॉलम व पूरे पेज पर 24–28 विद्यार्थी</span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <button type="button" id="floatingSaveMarksFab" class="vt-floating-save-fab no-print" style="display:none;">
     💾 बदले गए अंक अपडेट करें (0)
   </button>
@@ -538,6 +592,7 @@
       resolveTeacherScope,
       renderAppOnlyNoticeBox,
       openBrandedPrintDocument,
+      getWebPortalLink,
       logWebActivity,
       showToast,
       escapeHtml,
@@ -1467,6 +1522,19 @@
         let maxSubColsAcrossClasses = 0;
         let totalStudentsRendered = 0;
         const totalSubjectIdsSet = new Set();
+        const uniqueExamNamesSet = new Set();
+
+        allFilteredExams.forEach((ex) => {
+          const nm = String(ex.examName || "").trim();
+          if (nm) uniqueExamNamesSet.add(nm);
+        });
+
+        const prelimLandscape = orient === "landscape"
+          ? true
+          : orient === "portrait"
+            ? false
+            : allFilteredExams.length >= 4;
+        const maxColsPerChunk = prelimLandscape ? 18 : 10;
 
         const classSectionsHtml = targetClasses.map((clsObj, clsSectionIdx) => {
           const curCid = Number(clsObj.id);
@@ -1519,7 +1587,6 @@
           const clsSubCols = subjectGroups.reduce((acc, g) => acc + g.cols.length, 0);
           if (clsSubCols > maxSubColsAcrossClasses) maxSubColsAcrossClasses = clsSubCols;
 
-          const maxColsPerChunk = 15;
           const chunks = [];
           let curChunk = [];
           let curCount = 0;
@@ -1547,7 +1614,7 @@
             ).join("");
             const subTh = chunkGroups.map((g, gi) =>
               g.cols.map((c, ci) =>
-                `<th class="center" style="background:${gi % 2 === 0 ? "#e8f0fe" : "#f1f5f9"};color:#0f172a;font-size:10px;padding:3px 4px;${ci === 0 ? "border-left:2px solid #0f172a;" : ""}">${escapeHtml(c.shortLabel)}<br><small style="color:#475569;">(${escapeHtml(c.maxMarks)})</small></th>`
+                `<th class="center" style="background:${gi % 2 === 0 ? "#e8f0fe" : "#f1f5f9"};color:#0f172a;font-size:9.5px;${ci === 0 ? "border-left:2px solid #0f172a;" : ""}">${escapeHtml(c.shortLabel)} <small style="color:#475569;">(${escapeHtml(c.maxMarks)})</small></th>`
               ).join("")
             ).join("");
 
@@ -1566,14 +1633,14 @@
                     }
                   }
                   if (!cellTxt) hasBlankCell = true;
-                  return `<td class="center" style="padding:4px 3px;${ci === 0 ? "border-left:2px solid #0f172a;" : ""}">${cellTxt}</td>`;
+                  return `<td class="center" style="${ci === 0 ? "border-left:2px solid #0f172a;" : ""}">${cellTxt}</td>`;
                 }).join("")
               ).join("");
 
               return `
                 <tr>
                   <td class="center" style="font-weight:700;">${escapeHtml(stu.rollNo || String(idx + 1))}</td>
-                  <td><strong>${escapeHtml(stu.fullName || "")}</strong>${stu.fatherName ? `<br><small style="color:#475569;">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}</td>
+                  <td class="stu-name-cell"><strong>${escapeHtml(stu.fullName || "")}</strong>${stu.fatherName ? `<span class="stu-father-sub">पिता: ${escapeHtml(stu.fatherName)}</span>` : ""}</td>
                   ${cellsHtml}
                 </tr>
               `;
@@ -1581,7 +1648,7 @@
 
             const needsClassHeader = targetClasses.length > 1 || chunks.length > 1;
             const partTitle = needsClassHeader
-              ? `<div style="margin:${(chunkIdx > 0 || clsSectionIdx > 0) ? "12px" : "0"} 0 4px;font-size:12px;font-weight:800;color:#1e3a5f;">🏫 ${escapeHtml(clsLabel)}${chunks.length > 1 ? ` — भाग ${chunkIdx + 1}/${chunks.length}` : ""}</div>`
+              ? `<div style="margin:${(chunkIdx > 0 || clsSectionIdx > 0) ? "8px" : "0"} 0 3px;font-size:11.5px;font-weight:800;color:#1e3a5f;">🏫 ${escapeHtml(clsLabel)}${chunks.length > 1 ? ` — भाग ${chunkIdx + 1}/${chunks.length}` : ""}</div>`
               : "";
 
             return `
@@ -1590,8 +1657,8 @@
                 <table>
                   <thead>
                     <tr>
-                      <th rowspan="2" class="center" style="width:42px;background:#1e3a5f;color:#ffffff;">रोल नं.</th>
-                      <th rowspan="2" style="min-width:165px;background:#1e3a5f;color:#ffffff;">विद्यार्थी / पिता का नाम</th>
+                      <th rowspan="2" class="center" style="width:38px;background:#1e3a5f;color:#ffffff;">रोल नं.</th>
+                      <th rowspan="2" class="stu-name-col" style="background:#1e3a5f;color:#ffffff;">विद्यार्थी / पिता का नाम</th>
                       ${superTh}
                     </tr>
                     <tr>${subTh}</tr>
@@ -1606,7 +1673,7 @@
         const finalBodyHtml = `
           ${classSectionsHtml}
           ${hasBlankCell ? `
-            <div style="margin-top:8px;font-size:10.5px;color:#475569;font-weight:600;">
+            <div style="margin-top:6px;font-size:10px;color:#475569;font-weight:600;">
               * खाली कॉलम में प्रिंटआउट पर मैन्युअल अंक लिखे जा सकते हैं।
             </div>
           ` : ""}
@@ -1617,44 +1684,61 @@
           </div>
         `;
 
-        const clsLabel = cNum > 0 ? getClassLabel(cNum) : `सभी कक्षाएं (${targetClasses.length})`;
-        const defaultLand = maxSubColsAcrossClasses >= 4;
-        const subTitleParts = [clsLabel];
-        if (subId > 0) subTitleParts.push(getSubjectLabel(subId));
-        else subTitleParts.push(`सभी विषय (${totalSubjectIdsSet.size})`);
-        if (examName) subTitleParts.push(examName);
-        else subTitleParts.push(`सभी परीक्षाएं (${allFilteredExams.length})`);
-        const rScopeTag = getResultInclusionScopeTag();
-        if (rScopeTag) subTitleParts.push(rScopeTag);
+        const clsLabel = cNum > 0 ? getClassLabel(cNum) : `सभी (${targetClasses.length})`;
+        const defaultLand = maxSubColsAcrossClasses >= 5;
+        const resolvedOrient = (orient === "portrait" || orient === "landscape")
+          ? orient
+          : (defaultLand ? "landscape" : "portrait");
 
-        const matrixMetaItems = [
-          `कक्षा: ${clsLabel}`,
-          `विद्यार्थी: ${totalStudentsRendered}`,
-          `विषय: ${totalSubjectIdsSet.size}`,
-          `परीक्षाएं: ${allFilteredExams.length}`
-        ];
-        if (rScopeTag) matrixMetaItems.push(`विषय श्रेणी: ${rScopeTag}`);
+        const headerSubLabel = subId > 0
+          ? getSubjectLabel(subId)
+          : (totalSubjectIdsSet.size === 1
+            ? getSubjectLabel(Array.from(totalSubjectIdsSet)[0])
+            : `सभी (${totalSubjectIdsSet.size})`);
+        const headerExamLabel = examName
+          ? formatShortExamNameForHeader(examName)
+          : (uniqueExamNamesSet.size === 1
+            ? formatShortExamNameForHeader(Array.from(uniqueExamNamesSet)[0])
+            : `सभी (${uniqueExamNamesSet.size})`);
 
-        openBrandedPrintDocument({
-          session,
-          title: "परीक्षा अंक प्रविष्टि / समेकित मैट्रिक्स पत्रक",
-          subtitle: subTitleParts.join(" — "),
-          metaItems: matrixMetaItems,
+        openExamsMarksPrintDocument({
+          leftMetaHtml: `<span>कक्षा: <strong>${escapeHtml(clsLabel)}</strong></span><span>विद्यार्थी: <strong>${totalStudentsRendered}</strong></span>`,
+          rightMetaHtml: `<span>विषय: <strong>${escapeHtml(headerSubLabel)}</strong></span><span>परीक्षा: <strong>${escapeHtml(headerExamLabel)}</strong></span>`,
           bodyHtml: finalBodyHtml,
-          landscape: defaultLand,
-          orientation: orient,
-          extraCss: buildExamsPrintCss(orient === "portrait" || (orient === "auto" && !defaultLand)),
-          activityLabel: `${clsLabel} | Exam Matrix PDF`,
+          orientation: resolvedOrient,
+          activityLabel: `${clsLabel} | ${headerExamLabel} | ${headerSubLabel}`,
           previewModal: true
         });
       }
 
       matrixPdfBtn?.addEventListener("click", () => {
-        openFilteredExamMatrixPdf({
-          cid: Number(classSel.value || 0),
-          examName: examSel.value || "",
-          subId: Number(subSel.value || 0),
-          orient: getSelectedPrintOrientation()
+        const cid = Number(classSel.value || 0);
+        const examName = examSel.value || "";
+        const subId = Number(subSel.value || 0);
+        const matched = getFilteredExamsForMatrixPdf(cid, examName, subId);
+        if (matched.length === 0) {
+          showToast("चुने गए फ़िल्टर के अनुसार कोई परीक्षा उपलब्ध नहीं है।");
+          return;
+        }
+        const subLabel = subId > 0 ? getSubjectLabel(subId) : "सभी विषय";
+        const exLabel = examName ? formatShortExamNameForHeader(examName) : "सभी परीक्षाएं";
+        const clsLabel = cid > 0 ? getClassLabel(cid) : `सभी कक्षाएं (${classesList.length})`;
+        const maxColsPerClass = (() => {
+          const byClass = new Map();
+          matched.forEach((e) => {
+            const k = Number(e.classId || 0);
+            byClass.set(k, (byClass.get(k) || 0) + 1);
+          });
+          let maxC = 0;
+          byClass.forEach((v) => { if (v > maxC) maxC = v; });
+          return maxC;
+        })();
+        openPdfOrientationPicker({
+          summaryText: `${clsLabel} • ${subLabel} • ${exLabel}`,
+          recommendedOrient: maxColsPerClass >= 5 ? "landscape" : "portrait",
+          onSelect: (chosenOrient) => {
+            openFilteredExamMatrixPdf({ cid, examName, subId, orient: chosenOrient });
+          }
         });
       });
 
@@ -2624,34 +2708,472 @@
         return (val === "portrait" || val === "landscape") ? val : "auto";
       };
 
-      const buildExamsPrintCss = (isPortraitMode) => {
-        if (!isPortraitMode) {
-          return `
-            th, td { padding: 3px 5px; font-size: 11px; }
-            .pdf-sign-row { margin-top: 78px; padding-top: 12px; }
-          `;
+      function formatShortSessionForPdfTitle(sessObj) {
+        let raw = String(sessObj?.activeSessionName || "").trim();
+        if (!raw || raw === "-") {
+          const activeId = Number(sessObj?.activeSessionId || 0);
+          const found = allSessionsList.find((s) => Number(s.id) === activeId);
+          raw = String(found?.sessionName || sessObj?.sessionKey || "").trim();
         }
-        // Compact cell height to maximize rows per page while maintaining >= 2cm (78px) clear signature space
-        return `
-          @page {
-            size: A4 portrait;
-            margin: 7.5mm 7.5mm 11mm 7.5mm;
+        raw = raw.replace(/^(सत्र|session)\s*[:\-]?\s*/i, "").trim();
+        const m = raw.match(/^(\d{4})\s*[-/]\s*(\d{4})$/);
+        if (m) return `${m[1]}-${m[2].slice(2)}`;
+        return raw;
+      }
+
+      function formatShortExamNameForHeader(examName) {
+        const raw = String(examName || "").trim();
+        if (!raw) return "सभी";
+        const l = raw.toLowerCase();
+        const hasAscii = /[a-z0-9]/i.test(raw);
+        if (l.includes("first") || l.includes("1st") || /\bist\b/.test(l) || l.includes("ut 1") || l.includes("ut-1")) {
+          return "First Test";
+        }
+        if (l.includes("प्रथम परख") && !hasAscii) {
+          return "प्रथम परख";
+        }
+        if (l.includes("second") || l.includes("2nd") || /\biind\b/.test(l) || l.includes("ut 2") || l.includes("ut-2")) {
+          return "Second Test";
+        }
+        if (l.includes("द्वितीय परख") && !hasAscii) {
+          return "द्वितीय परख";
+        }
+        if (l.includes("third") || l.includes("3rd") || /\biiird\b/.test(l) || l.includes("ut 3") || l.includes("ut-3")) {
+          return "Third Test";
+        }
+        if (l.includes("तृतीय परख") && !hasAscii) {
+          return "तृतीय परख";
+        }
+        if (l.includes("half") || l === "hy") {
+          return "Half Yearly";
+        }
+        if ((l.includes("अर्धवार्षिक") || l.includes("अर्द्धवार्षिक") || l.includes("अर्द्ध वार्षिक")) && !hasAscii) {
+          return "अर्द्धवार्षिक";
+        }
+        if ((l.includes("pre") && l.includes("board"))) {
+          return "Pre-Board";
+        }
+        if ((l.includes("प्री-बोर्ड") || l.includes("प्री बोर्ड")) && !hasAscii) {
+          return "प्री-बोर्ड";
+        }
+        if (l.includes("annual") || l.includes("yearly") || /\bfinal\b/.test(l)) {
+          return "Annual Exam";
+        }
+        if (l.includes("वार्षिक") && !hasAscii) {
+          return "वार्षिक परीक्षा";
+        }
+        const stripped = raw.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
+        return stripped || raw;
+      }
+
+      const orientPickerOverlay = document.getElementById("pdfOrientPickerOverlay");
+      const orientScopeSummary = document.getElementById("pdfOrientScopeSummary");
+      const recPortraitBadge = document.getElementById("pdfOrientRecPortrait");
+      const recLandscapeBadge = document.getElementById("pdfOrientRecLandscape");
+      let pendingOrientSelectCallback = null;
+
+      function closePdfOrientationPicker() {
+        orientPickerOverlay?.classList.remove("open");
+        pendingOrientSelectCallback = null;
+      }
+
+      function openPdfOrientationPicker({ summaryText = "", recommendedOrient = "portrait", onSelect }) {
+        if (!orientPickerOverlay || typeof onSelect !== "function") {
+          if (typeof onSelect === "function") onSelect(recommendedOrient);
+          return;
+        }
+        pendingOrientSelectCallback = onSelect;
+        if (orientScopeSummary) {
+          orientScopeSummary.textContent = summaryText || "प्रिंट / PDF तैयार करने हेतु पेज ओरिएंटेशन चुनें";
+        }
+        if (recPortraitBadge) recPortraitBadge.style.display = recommendedOrient === "portrait" ? "inline-flex" : "none";
+        if (recLandscapeBadge) recLandscapeBadge.style.display = recommendedOrient === "landscape" ? "inline-flex" : "none";
+        orientPickerOverlay.classList.add("open");
+      }
+
+      document.getElementById("pdfOrientCloseBtn")?.addEventListener("click", closePdfOrientationPicker);
+      orientPickerOverlay?.addEventListener("click", (ev) => {
+        if (ev.target === orientPickerOverlay) closePdfOrientationPicker();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && orientPickerOverlay?.classList.contains("open")) {
+          closePdfOrientationPicker();
+        }
+      });
+      document.getElementById("pdfPickPortraitBtn")?.addEventListener("click", () => {
+        const cb = pendingOrientSelectCallback;
+        const orientSel = document.getElementById("printOrientSelect");
+        if (orientSel) orientSel.value = "PORTRAIT";
+        closePdfOrientationPicker();
+        if (cb) cb("portrait");
+      });
+      document.getElementById("pdfPickLandscapeBtn")?.addEventListener("click", () => {
+        const cb = pendingOrientSelectCallback;
+        const orientSel = document.getElementById("printOrientSelect");
+        if (orientSel) orientSel.value = "LANDSCAPE";
+        closePdfOrientationPicker();
+        if (cb) cb("landscape");
+      });
+
+      function openExamsMarksPrintDocument({
+        leftMetaHtml = "",
+        rightMetaHtml = "",
+        bodyHtml = "",
+        orientation = "portrait",
+        activityLabel = "",
+        previewModal = true
+      } = {}) {
+        const useLandscape = orientation === "landscape";
+        const schoolName = session?.schoolName || "VidyaTrack School";
+        const schoolAddress = session?.schoolAddress || "";
+        const schoolPhone = session?.schoolPhone || "";
+        const schoolCode = session?.schoolCodeNumber || "";
+        const webLink = getWebPortalLink();
+        const shortSession = formatShortSessionForPdfTitle(session);
+        const pillTitle = shortSession ? `परीक्षा अंक प्रविष्टि सूची ${shortSession}` : "परीक्षा अंक प्रविष्टि सूची";
+
+        const subInfoParts = [];
+        if (schoolAddress) subInfoParts.push(schoolAddress);
+        if (schoolCode) subInfoParts.push(`स्कूल कोड: ${schoolCode}`);
+        if (schoolPhone) subInfoParts.push(`मोबाइल: ${schoolPhone}`);
+
+        const docHtml = `<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(pillTitle)} — ${escapeHtml(schoolName)}</title>
+  <style>
+    @page {
+      size: A4 ${useLandscape ? "landscape" : "portrait"};
+      margin: ${useLandscape ? "5.5mm 6mm 10.5mm 6mm" : "6mm 7mm 10.5mm 7mm"};
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: "Noto Sans Devanagari", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: ${useLandscape ? "10.2px" : "10.8px"};
+      line-height: 1.18;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .pdf-header {
+      border: 1.8px solid #1a4d8f;
+      border-radius: 9px;
+      padding: 5px 10px;
+      margin-bottom: 6px;
+      background: #f0f6ff;
+      text-align: center;
+    }
+    .pdf-school-name {
+      margin: 0;
+      font-size: ${useLandscape ? "15.5px" : "16.5px"};
+      font-weight: 800;
+      color: #0f2f5c;
+      line-height: 1.18;
+    }
+    .pdf-school-sub {
+      margin: 2px 0 0 0;
+      font-size: 10.5px;
+      color: #334155;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    .pdf-doc-title {
+      margin: 4px 0 0 0;
+      display: inline-block;
+      background: #1a4d8f;
+      color: #ffffff;
+      padding: 2.5px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .pdf-exam-meta-split {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px 16px;
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px dashed #93c5fd;
+      font-size: ${useLandscape ? "10.5px" : "11px"};
+      font-weight: 700;
+      color: #0f172a;
+      text-align: left;
+    }
+    .pdf-meta-left, .pdf-meta-right {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 3px 14px;
+    }
+    .pdf-meta-right {
+      justify-content: flex-end;
+      text-align: right;
+    }
+    .pdf-body {
+      padding-bottom: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 2px;
+      font-size: ${useLandscape ? "9.8px" : "10.4px"};
+    }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    th, td {
+      border: 1px solid #334155;
+      padding: ${useLandscape ? "2px 3.5px" : "2.5px 5px"};
+      text-align: left;
+      color: #0f172a;
+      vertical-align: middle;
+      line-height: 1.15;
+    }
+    th {
+      background: #dbeafe;
+      color: #0f2f5c;
+      font-weight: 800;
+    }
+    .stu-name-col {
+      min-width: ${useLandscape ? "118px" : "145px"};
+    }
+    .stu-name-cell {
+      line-height: 1.12;
+    }
+    .stu-father-sub {
+      display: block;
+      font-size: 8.5px;
+      line-height: 1.06;
+      color: #475569;
+      font-weight: 500;
+      margin-top: 1px;
+    }
+    tbody tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+    .num, .center { text-align: center; }
+    .badge-pass { color: #166534; font-weight: 800; }
+    .badge-fail { color: #b91c1c; font-weight: 800; }
+    .badge-ab { color: #9a3412; font-weight: 800; }
+    .pdf-sign-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      margin-top: 56px;
+      padding-top: 10px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #1e293b;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .pdf-sign-col {
+      min-width: 150px;
+      text-align: center;
+      border-top: 1px solid #475569;
+      padding-top: 4px;
+    }
+    .pdf-footer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      border-top: 1.5px solid #1a4d8f;
+      background: #ffffff;
+      padding: 3px 4px 1px 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 9.5px;
+      color: #334155;
+    }
+    .pdf-footer-brand { font-weight: 800; color: #0f2f5c; }
+    .pdf-footer-link { font-weight: 700; color: #1a4d8f; word-break: break-all; text-align: right; }
+    @media screen {
+      body {
+        background: #cbd5e1;
+        padding: 12px;
+      }
+      .vt-print-sheet {
+        background: #ffffff;
+        width: ${useLandscape ? "285mm" : "196mm"};
+        max-width: 100%;
+        margin: 0 auto;
+        padding: 7mm 7mm 9mm 7mm;
+        border-radius: 6px;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.18);
+      }
+      .pdf-footer {
+        position: static;
+        margin-top: 14px;
+      }
+    }
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+      }
+      .vt-print-sheet {
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="vt-print-sheet">
+    <header class="pdf-header">
+      <h1 class="pdf-school-name">${escapeHtml(schoolName)}</h1>
+      ${subInfoParts.length ? `<div class="pdf-school-sub">${escapeHtml(subInfoParts.join("  •  "))}</div>` : ""}
+      <div class="pdf-doc-title">${escapeHtml(pillTitle)}</div>
+      <div class="pdf-exam-meta-split">
+        <div class="pdf-meta-left">${leftMetaHtml}</div>
+        <div class="pdf-meta-right">${rightMetaHtml}</div>
+      </div>
+    </header>
+
+    <section class="pdf-body">
+      ${bodyHtml}
+    </section>
+
+    <footer class="pdf-footer">
+      <span class="pdf-footer-brand">Created with Vidya Track</span>
+      <span class="pdf-footer-link">🌐 ${escapeHtml(webLink)}</span>
+    </footer>
+  </div>
+</body>
+</html>`;
+
+        if (session) {
+          logWebActivity(
+            session,
+            "PRINT_PDF",
+            `${pillTitle} PDF (${useLandscape ? "Landscape" : "Portrait"}) प्रिंट/डाउनलोड किया गया`,
+            activityLabel || pillTitle
+          ).catch(() => {});
+        }
+
+        if (previewModal) {
+          const existingModal = document.getElementById("vtPdfPreviewModalOverlay");
+          if (existingModal) existingModal.remove();
+          const overlay = document.createElement("div");
+          overlay.id = "vtPdfPreviewModalOverlay";
+          overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:12px;";
+          overlay.innerHTML = `
+            <div style="background:#ffffff;border-radius:16px;width:min(1080px,98vw);height:min(90vh,860px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#123666;color:#ffffff;">
+                <div style="font-weight:800;font-size:14.5px;min-width:0;flex:1 1 200px;">📄 ${escapeHtml(pillTitle)} • ${useLandscape ? "Landscape" : "Portrait"}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <button type="button" id="vtPreviewPrintBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#16a34a;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:40px;">🖨️ प्रिंट / PDF सेव</button>
+                  <button type="button" id="vtPreviewShareBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#0284c7;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:40px;">📤 शेयर करें</button>
+                  <button type="button" id="vtPreviewCloseBtn" style="border:1px solid rgba(255,255,255,0.45);border-radius:9px;padding:8px 12px;background:rgba(255,255,255,0.14);color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:40px;">✕ बंद करें</button>
+                </div>
+              </div>
+              <iframe id="vtPreviewDocIframe" title="${escapeHtml(pillTitle)}" style="flex:1;width:100%;border:0;background:#cbd5e1;"></iframe>
+            </div>
+          `;
+          document.body.appendChild(overlay);
+          const pFrame = overlay.querySelector("#vtPreviewDocIframe");
+          const pDoc = pFrame?.contentWindow?.document;
+          if (pDoc) {
+            pDoc.open();
+            pDoc.write(docHtml);
+            pDoc.close();
           }
-          .pdf-header { padding: 7px 12px; margin-bottom: 8px; }
-          .pdf-school-name { font-size: 17px; }
-          .pdf-meta-bar { margin-top: 5px; padding-top: 4px; }
-          .pdf-body { padding-bottom: 18px; }
-          th, td { padding: 3px 5px; font-size: 10.8px; line-height: 1.22; }
-          .pdf-sign-row { margin-top: 78px; padding-top: 12px; }
-        `;
-      };
+          const closePreview = () => overlay.remove();
+          overlay.querySelector("#vtPreviewCloseBtn")?.addEventListener("click", closePreview);
+          overlay.addEventListener("click", (ev) => {
+            if (ev.target === overlay) closePreview();
+          });
+          overlay.querySelector("#vtPreviewPrintBtn")?.addEventListener("click", () => {
+            try {
+              pFrame.contentWindow.focus();
+              pFrame.contentWindow.print();
+            } catch (_) {
+              window.print();
+            }
+          });
+          overlay.querySelector("#vtPreviewShareBtn")?.addEventListener("click", async () => {
+            const safeName = `${String(pillTitle || "Exam_Marks_List").replace(/[^a-zA-Z0-9\u0900-\u097F_-]+/g, "_").slice(0, 48)}.html`;
+            try {
+              const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
+              const file = new File([blob], safeName, { type: "text/html" });
+              if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+                await navigator.share({
+                  title: `${pillTitle} — ${schoolName}`,
+                  text: activityLabel || pillTitle,
+                  files: [file]
+                });
+                return;
+              }
+              if (navigator.share) {
+                await navigator.share({
+                  title: `${pillTitle} — ${schoolName}`,
+                  text: `${pillTitle} — ${schoolName}`
+                });
+                return;
+              }
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = safeName;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1500);
+              showToast("दस्तावेज़ शेयर करने हेतु डाउनलोड हो गया।");
+            } catch (err) {
+              if (err?.name !== "AbortError") {
+                showToast("शेयर करने के लिए प्रिंट -> Save as PDF का उपयोग करें।");
+              }
+            }
+          });
+          return;
+        }
+
+        const oldFrame = document.getElementById("vtBrandedPrintFrame");
+        if (oldFrame) oldFrame.remove();
+        const iframe = document.createElement("iframe");
+        iframe.id = "vtBrandedPrintFrame";
+        iframe.style.position = "fixed";
+        iframe.style.right = "0";
+        iframe.style.bottom = "0";
+        iframe.style.width = "0";
+        iframe.style.height = "0";
+        iframe.style.border = "0";
+        iframe.style.visibility = "hidden";
+        document.body.appendChild(iframe);
+
+        const iDoc = iframe.contentWindow?.document;
+        if (!iDoc) {
+          showToast("प्रिंट प्रीव्यू नहीं खुल सका। कृपया ब्राउज़र सेटिंग जांचें।");
+          return;
+        }
+        iDoc.open();
+        iDoc.write(docHtml);
+        iDoc.close();
+        setTimeout(() => {
+          try {
+            iframe.contentWindow.focus();
+            iframe.contentWindow.print();
+          } catch (_) {
+            window.print();
+          }
+        }, 280);
+      }
 
       // ==================== UNIFIED BRANDED PDF EXPORT (CLASS & SUBJECT WISE) ====================
-      printBtn.addEventListener("click", () => {
+      function executePrintMarksPdf(orient) {
         const cid = Number(classSel.value || 0);
         const examName = examSel.value || "";
         const subId = Number(subSel.value || 0);
-        const orient = getSelectedPrintOrientation();
         const rScopeTag = getResultInclusionScopeTag();
 
         // 1. PARENTS PDF
@@ -2707,19 +3229,15 @@
               </tbody>
             </table>
           `;
-          const parentSub = [examName || "समस्त परीक्षाएं", rScopeTag].filter(Boolean).join(" — ");
-          const parentMeta = [`कुल प्रविष्टियाँ: ${rows.length}`];
-          if (rScopeTag) parentMeta.push(`विषय श्रेणी: ${rScopeTag}`);
-          openBrandedPrintDocument({
-            session,
-            title: "विद्यार्थी परीक्षा परिणाम पत्रक",
-            subtitle: parentSub,
-            metaItems: parentMeta,
+          const parentClassLabels = Array.from(new Set(myChildren.map((s) => getClassLabel(s.classId)).filter(Boolean)));
+          const parentClsTxt = parentClassLabels.length ? parentClassLabels.join(", ") : "सभी";
+          const parentExamTxt = examName ? formatShortExamNameForHeader(examName) : "सभी";
+          openExamsMarksPrintDocument({
+            leftMetaHtml: `<span>कक्षा: <strong>${escapeHtml(parentClsTxt)}</strong></span><span>विद्यार्थी: <strong>${myChildren.length}</strong></span>`,
+            rightMetaHtml: `<span>विषय: <strong>सभी</strong></span><span>परीक्षा: <strong>${escapeHtml(parentExamTxt)}</strong></span>`,
             bodyHtml,
-            landscape: false,
             orientation: orient,
-            extraCss: buildExamsPrintCss(orient !== "landscape"),
-            activityLabel: `Parent Marks PDF (${examName || "All"}${rScopeTag ? ` | ${resultInclusionFilter}` : ""})`
+            activityLabel: `Parent Marks PDF (${parentExamTxt})`
           });
           return;
         }
@@ -2799,7 +3317,7 @@
               <tr>
                 <td class="center">${idx + 1}</td>
                 <td class="center">${escapeHtml(stu.rollNo || "")}</td>
-                <td><strong>${escapeHtml(stu.fullName || "")}</strong>${stu.fatherName ? `<br><small style="color:#475569;">पिता: ${escapeHtml(stu.fatherName)}</small>` : ""}</td>
+                <td class="stu-name-cell"><strong>${escapeHtml(stu.fullName || "")}</strong>${stu.fatherName ? `<span class="stu-father-sub">पिता: ${escapeHtml(stu.fatherName)}</span>` : ""}</td>
                 <td class="center">${escapeHtml(maxMarks)}</td>
                 ${isSplitMode ? `<td class="center">${isAb ? "AB" : escapeHtml(wStr)}</td><td class="center">${isAb ? "AB" : escapeHtml(oStr)}</td>` : ""}
                 <td class="center"><strong>${isAb ? "AB" : (valStr !== "" ? escapeHtml(valStr) : "")}</strong></td>
@@ -2814,18 +3332,18 @@
               <thead>
                 <tr>
                   <th class="center" style="width:36px;">क्र.</th>
-                  <th class="center" style="width:54px;">रोल नं.</th>
-                  <th>विद्यार्थी / पिता का नाम</th>
-                  <th class="center" style="width:54px;">पूर्णांक</th>
-                  ${isSplitMode ? `<th class="center" style="width:54px;">लिखित</th><th class="center" style="width:54px;">मौखिक</th>` : ""}
-                  <th class="center" style="width:66px;">प्राप्तांक</th>
-                  <th class="center" style="width:46px;">ग्रेड</th>
-                  <th class="center" style="width:82px;">परिणाम</th>
+                  <th class="center" style="width:52px;">रोल नं.</th>
+                  <th class="stu-name-col">विद्यार्थी / पिता का नाम</th>
+                  <th class="center" style="width:52px;">पूर्णांक</th>
+                  ${isSplitMode ? `<th class="center" style="width:52px;">लिखित</th><th class="center" style="width:52px;">मौखिक</th>` : ""}
+                  <th class="center" style="width:62px;">प्राप्तांक</th>
+                  <th class="center" style="width:44px;">ग्रेड</th>
+                  <th class="center" style="width:78px;">परिणाम</th>
                 </tr>
               </thead>
               <tbody>${rowsHtml}</tbody>
             </table>
-            <div style="margin-top:10px;padding:7px 10px;border:1px solid #93c5fd;border-radius:8px;background:#f8fafc;font-size:11.5px;display:flex;flex-wrap:wrap;gap:12px;font-weight:700;">
+            <div style="margin-top:8px;padding:5px 9px;border:1px solid #93c5fd;border-radius:7px;background:#f8fafc;font-size:10.5px;display:flex;flex-wrap:wrap;gap:12px;font-weight:700;">
               <span>कुल विद्यार्थी: ${classStudents.length}</span>
               <span>उपस्थित: ${appeared}</span>
               <span>अनुपस्थित (AB): ${absent}</span>
@@ -2839,24 +3357,13 @@
             </div>
           `;
 
-          const specMeta = [
-            `कक्षा: ${clsLabel}`,
-            `परीक्षा: ${examName}`,
-            `विषय: ${subLabel}`,
-            `पूर्णांक: ${maxMarks} (उत्तीर्णांक: ${passingMarks})`
-          ];
-          if (rScopeTag) specMeta.push(`विषय श्रेणी: ${rScopeTag}`);
-
-          openBrandedPrintDocument({
-            session,
-            title: "विषयवार परीक्षा अंक प्रविष्टि पत्रक",
-            subtitle: `${clsLabel} — ${examName} — विषय: ${subLabel}${rScopeTag ? ` (${rScopeTag})` : ""}`,
-            metaItems: specMeta,
+          const shortExamLbl = formatShortExamNameForHeader(examName);
+          openExamsMarksPrintDocument({
+            leftMetaHtml: `<span>कक्षा: <strong>${escapeHtml(clsLabel)}</strong></span><span>विद्यार्थी: <strong>${classStudents.length}</strong></span>`,
+            rightMetaHtml: `<span>विषय: <strong>${escapeHtml(subLabel)}</strong></span><span>परीक्षा: <strong>${escapeHtml(shortExamLbl)}</strong></span>`,
             bodyHtml,
-            landscape: false,
             orientation: orient,
-            extraCss: buildExamsPrintCss(orient !== "landscape"),
-            activityLabel: `${clsLabel} | ${examName} | ${subLabel}`
+            activityLabel: `${clsLabel} | ${shortExamLbl} | ${subLabel}`
           });
           return;
         }
@@ -2923,9 +3430,9 @@
             <table>
               <thead>
                 <tr>
-                  <th class="center" style="width:36px;">क्र.</th>
-                  <th class="center" style="width:52px;">रोल नं.</th>
-                  <th>विद्यार्थी / पिता का नाम</th>
+                  <th class="center" style="width:34px;">क्र.</th>
+                  <th class="center" style="width:48px;">रोल नं.</th>
+                  <th class="stu-name-col">विद्यार्थी / पिता का नाम</th>
                   ${colSubIds.map((id) => `<th class="center">${escapeHtml(getSubjectLabel(id))}</th>`).join("")}
                   <th class="center">योग</th>
                   <th class="center">%</th>
@@ -2940,7 +3447,7 @@
                     <tr>
                       <td class="center">${idx + 1}</td>
                       <td class="center">${escapeHtml(row.stu.rollNo || "")}</td>
-                      <td><strong>${escapeHtml(row.stu.fullName)}</strong>${row.stu.fatherName ? `<br><small style="color:#475569;">पिता: ${escapeHtml(row.stu.fatherName)}</small>` : ""}</td>
+                      <td class="stu-name-cell"><strong>${escapeHtml(row.stu.fullName)}</strong>${row.stu.fatherName ? `<span class="stu-father-sub">पिता: ${escapeHtml(row.stu.fatherName)}</span>` : ""}</td>
                       ${row.cells}
                       <td class="center"><strong>${row.sumMax > 0 && row.hasAnyScore ? `${row.sumObt}/${row.sumMax}` : ""}</strong></td>
                       <td class="center">${pct ? `${pct}%` : ""}</td>
@@ -2957,19 +3464,14 @@
             </div>
           `;
 
-          const defaultLand = colSubIds.length >= 5;
-          const consolMeta = [`कक्षा: ${clsLabel}`, `परीक्षा: ${examName}`, `कुल विद्यार्थी: ${classStudents.length}`, `विषय: ${colSubIds.length}`];
-          if (rScopeTag) consolMeta.push(`विषय श्रेणी: ${rScopeTag}`);
-          openBrandedPrintDocument({
-            session,
-            title: "कक्षावार समग्र परीक्षा अंक तालिका",
-            subtitle: `${clsLabel} — ${examName} (${rScopeTag || "सभी विषय"})`,
-            metaItems: consolMeta,
+          const shortExamLbl = formatShortExamNameForHeader(examName);
+          const subTxt = colSubIds.length === 1 ? getSubjectLabel(colSubIds[0]) : `सभी (${colSubIds.length})`;
+          openExamsMarksPrintDocument({
+            leftMetaHtml: `<span>कक्षा: <strong>${escapeHtml(clsLabel)}</strong></span><span>विद्यार्थी: <strong>${classStudents.length}</strong></span>`,
+            rightMetaHtml: `<span>विषय: <strong>${escapeHtml(subTxt)}</strong></span><span>परीक्षा: <strong>${escapeHtml(shortExamLbl)}</strong></span>`,
             bodyHtml,
-            landscape: defaultLand,
             orientation: orient,
-            extraCss: buildExamsPrintCss(orient === "portrait" || (orient === "auto" && !defaultLand)),
-            activityLabel: `${clsLabel} | ${examName} | ${rScopeTag || "All Subjects"}`
+            activityLabel: `${clsLabel} | ${shortExamLbl} | ${subTxt}`
           });
           return;
         }
@@ -2980,6 +3482,87 @@
           examName: "",
           subId,
           orient
+        });
+      }
+
+      printBtn.addEventListener("click", () => {
+        const cid = Number(classSel.value || 0);
+        const examName = examSel.value || "";
+        const subId = Number(subSel.value || 0);
+        const rScopeTag = getResultInclusionScopeTag();
+
+        if (session.role === "PARENTS") {
+          openPdfOrientationPicker({
+            summaryText: `विद्यार्थी अंक पत्रक • ${examName ? formatShortExamNameForHeader(examName) : "सभी परीक्षाएं"}`,
+            recommendedOrient: "portrait",
+            onSelect: (chosenOrient) => executePrintMarksPdf(chosenOrient)
+          });
+          return;
+        }
+
+        if (!cid) {
+          const matched = getFilteredExamsForMatrixPdf(0, examName, subId);
+          if (matched.length === 0) {
+            showToast("चुने गए फ़िल्टर के अनुसार कोई परीक्षा उपलब्ध नहीं है।");
+            return;
+          }
+          openPdfOrientationPicker({
+            summaryText: `सभी कक्षाएं (${classesList.length}) • ${subId > 0 ? getSubjectLabel(subId) : "सभी विषय"} • ${examName ? formatShortExamNameForHeader(examName) : "सभी परीक्षाएं"}`,
+            recommendedOrient: matched.length >= 5 ? "landscape" : "portrait",
+            onSelect: (chosenOrient) => executePrintMarksPdf(chosenOrient)
+          });
+          return;
+        }
+
+        const clsLabel = getClassLabel(cid);
+        if (examName && subId > 0) {
+          const activeExam = findMatchingExam(cid, examName, subId);
+          if (activeExam && !matchesResultInclusion(activeExam, subId)) {
+            showToast(`चुना गया विषय वर्तमान ${rScopeTag || resultInclusionFilter} फ़िल्टर में शामिल नहीं है।`);
+            return;
+          }
+          openPdfOrientationPicker({
+            summaryText: `${clsLabel} • ${getSubjectLabel(subId)} • ${formatShortExamNameForHeader(examName)}`,
+            recommendedOrient: "portrait",
+            onSelect: (chosenOrient) => executePrintMarksPdf(chosenOrient)
+          });
+          return;
+        }
+
+        if (examName && !subId) {
+          const subIdsSet = new Set();
+          examsList
+            .filter((e) => Number(e.classId) === cid && String(e.examName || "").trim() === examName && Number(e.subjectId) > 0 && matchesResultInclusion(e, e.subjectId))
+            .forEach((e) => subIdsSet.add(Number(e.subjectId)));
+          const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+          marksList.forEach((m) => {
+            const sId = Number(m.subjectId || 0);
+            if (sId <= 0) return;
+            const ex = examMap.get(Number(m.examId));
+            if (String(ex?.examName || m.examName || "").trim() !== examName) return;
+            if (matchesResultInclusion(ex, sId)) subIdsSet.add(sId);
+          });
+          if (subIdsSet.size === 0) {
+            showToast(`चुने गए फ़िल्टर${rScopeTag ? ` (${rScopeTag})` : ""} के अनुसार इस परीक्षा में कोई विषय उपलब्ध नहीं है।`);
+            return;
+          }
+          openPdfOrientationPicker({
+            summaryText: `${clsLabel} • ${subIdsSet.size} विषय • ${formatShortExamNameForHeader(examName)}`,
+            recommendedOrient: subIdsSet.size >= 5 ? "landscape" : "portrait",
+            onSelect: (chosenOrient) => executePrintMarksPdf(chosenOrient)
+          });
+          return;
+        }
+
+        const matched = getFilteredExamsForMatrixPdf(cid, "", subId);
+        if (matched.length === 0) {
+          showToast("चुने गए फ़िल्टर के अनुसार कोई परीक्षा उपलब्ध नहीं है।");
+          return;
+        }
+        openPdfOrientationPicker({
+          summaryText: `${clsLabel} • ${subId > 0 ? getSubjectLabel(subId) : "सभी विषय"} • सभी परीक्षाएं`,
+          recommendedOrient: matched.length >= 5 ? "landscape" : "portrait",
+          onSelect: (chosenOrient) => executePrintMarksPdf(chosenOrient)
         });
       });
 
