@@ -731,9 +731,14 @@ export async function logoutSchoolUserOnly() {
     } catch (_) {}
     try { await recordWebEmailAndDeviceLog(cur, "WEB_LOGOUT"); } catch (_) {}
   }
-  localStorage.removeItem(SESSION_KEY);
-  sessionStorage.removeItem(SESSION_KEY);
-  sessionStorage.clear();
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    Object.keys(sessionStorage).forEach((k) => {
+      if (k.startsWith("vt_")) sessionStorage.removeItem(k);
+    });
+    sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.clear();
+  } catch (_) {}
   window.location.href = "./index.html";
 }
 
@@ -2195,9 +2200,18 @@ export function clearEntityCache(session, entityName = null) {
 export async function emitLiveSignal(session, entityKey, subPathRelative) {
   try {
     const now = Date.now();
-    const cleanSubPath = `/${String(subPathRelative || "").replace(/^\/+/, "")}`;
+    let cleanSubPath = `/${String(subPathRelative || "").replace(/^\/+/, "")}`;
+    const isRootConfig =
+      cleanSubPath.startsWith("/system_config/") ||
+      entityKey === "student_profile_permissions" ||
+      entityKey === "notification_config" ||
+      entityKey === "School_Timing";
+    const signalScope = isRootConfig ? "_root" : session.sessionKey;
+    if (!isRootConfig && session.sessionKey && !cleanSubPath.startsWith(`/${session.sessionKey}/`)) {
+      cleanSubPath = `/${session.sessionKey}/${cleanSubPath.replace(/^\/+/, "")}`;
+    }
     const eventObj = {
-      session: session.sessionKey,
+      session: signalScope,
       entity: entityKey,
       subPath: cleanSubPath,
       op: "put",
@@ -2211,7 +2225,7 @@ export async function emitLiveSignal(session, entityKey, subPathRelative) {
         entity: entityKey,
         op: "put",
         path: cleanSubPath,
-        scope: session.sessionKey,
+        scope: signalScope,
         sender: "vidyatrack_web",
         ts: now,
         last_event: eventObj
@@ -2222,7 +2236,7 @@ export async function emitLiveSignal(session, entityKey, subPathRelative) {
     if (entityKey === "exam_marks") versionPatch.exams = now;
     await rtdbPatch(
       session.dataUrl,
-      `${session.nodeName}/system_config/meta_versions/${session.sessionKey}`,
+      `${session.nodeName}/system_config/meta_versions/${signalScope}`,
       versionPatch,
       session.webApiKey
     );
@@ -3062,12 +3076,17 @@ export async function saveStudentAttendanceItem(session, payloadObj) {
   const targetId = Number(payloadObj.targetId || payloadObj.studentId || 0);
   const attKey = `STUDENT_${targetId}_${sanitizedDate}`;
   const path = resolveSchoolPath(session, `attendance/student_attendance/${attKey}`);
-  await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
+  const stampedPayload = {
+    ...payloadObj,
+    markedByUserId: String(payloadObj.markedByUserId || session.username || session.userId || "").trim(),
+    markedByName: String(payloadObj.markedByName || session.displayName || session.username || "").trim()
+  };
+  await rtdbPut(session.dataUrl, path, stampedPayload, session.webApiKey);
   clearEntityCache(session, "attendance");
   await emitLiveSignal(session, "attendance", `${session.sessionKey}/attendance/student_attendance/${attKey}`);
   // Auto-notify linked Parent via unified notification hub (fire-and-forget)
   import("./web-experience-hub.js").then(({ publishUnifiedAppNotification }) => {
-    const st1 = String(payloadObj.meeting1Status || payloadObj.status || "").toUpperCase();
+    const st1 = String(stampedPayload.meeting1Status || stampedPayload.status || "").toUpperCase();
     const statusHi = st1 === "PRESENT" || st1 === "P" ? "उपस्थित (Present)" : (st1 === "LEAVE" || st1 === "L" ? "अवकाश (Leave)" : "अनुपस्थित (Absent)");
     publishUnifiedAppNotification(session, {
       triggerKey: "studentAttendanceToParent",
@@ -3076,7 +3095,7 @@ export async function saveStudentAttendanceItem(session, payloadObj) {
       message: `दिनांक ${sanitizedDate} को विद्यार्थी उपस्थिति स्थिति: ${statusHi} दर्ज की गई।`,
       targetRoles: ["PARENTS"],
       targetStudentIds: targetId > 0 ? [targetId] : [],
-      targetClassIds: Number(payloadObj.classId || 0) > 0 ? [Number(payloadObj.classId)] : []
+      targetClassIds: Number(stampedPayload.classId || 0) > 0 ? [Number(stampedPayload.classId)] : []
     }).catch(() => {});
   }).catch(() => {});
   return attKey;
@@ -3091,15 +3110,20 @@ export async function saveTeacherAttendanceItem(session, payloadObj) {
   const targetId = Number(payloadObj.targetId || payloadObj.teacherId || 0);
   const attKey = `TEACHER_${targetId}_${sanitizedDate}`;
   const path = resolveSchoolPath(session, `attendance/teacher_attendance/${attKey}`);
-  await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
+  const stampedPayload = {
+    ...payloadObj,
+    markedByUserId: String(payloadObj.markedByUserId || session.username || session.userId || "").trim(),
+    markedByName: String(payloadObj.markedByName || session.displayName || session.username || "").trim()
+  };
+  await rtdbPut(session.dataUrl, path, stampedPayload, session.webApiKey);
   clearEntityCache(session, "attendance");
   await emitLiveSignal(session, "attendance", `${session.sessionKey}/attendance/teacher_attendance/${attKey}`);
   // Auto-notify Teacher if saved/updated by Admin or Standard User
-  const byMgmt = isTeacherRecordLockedByManagement(payloadObj) || session.role === "STANDARD_USER" || isWebAdminRole(session.role, session.username) || Boolean(session.isAdminModeOn);
+  const byMgmt = isTeacherRecordLockedByManagement(stampedPayload) || session.role === "STANDARD_USER" || isWebAdminRole(session.role, session.username) || Boolean(session.isAdminModeOn);
   if (byMgmt && targetId > 0 && Number(session.teacherId || 0) !== targetId) {
     import("./web-experience-hub.js").then(({ publishUnifiedAppNotification }) => {
-      const m1 = String(payloadObj.meeting1Status || payloadObj.status || "").toUpperCase();
-      const m2 = String(payloadObj.meeting2Status || m1).toUpperCase();
+      const m1 = String(stampedPayload.meeting1Status || stampedPayload.status || "").toUpperCase();
+      const m2 = String(stampedPayload.meeting2Status || m1).toUpperCase();
       publishUnifiedAppNotification(session, {
         triggerKey: "teacherAttendanceByMgmtToTeacher",
         category: "ATTENDANCE",
@@ -3687,8 +3711,8 @@ export function openBrandedPrintDocument({
       display: flex;
       justify-content: space-between;
       gap: 24px;
-      margin-top: 28px;
-      padding-top: 16px;
+      margin-top: 76px;
+      padding-top: 12px;
       font-size: 11.5px;
       font-weight: 700;
       color: #1e293b;
@@ -5388,6 +5412,52 @@ export function resolvePeriodTimingsFromSchoolTiming(timingNode) {
   });
 
   return { activeProfile, isWinter, activeTimingLabel, periodMap, slots };
+}
+
+export function isWithinSchoolPeriodHoursWeb(timingNode, now = new Date()) {
+  const resolved = resolvePeriodTimingsFromSchoolTiming(timingNode);
+  const periodKeys = Array.from(resolved.periodMap.keys()).filter((n) => n >= 1 && n <= 12).sort((a, b) => a - b);
+  const firstPeriodNo = periodKeys.length > 0 ? periodKeys[0] : 1;
+  const lastPeriodNo = periodKeys.length > 0 ? periodKeys[periodKeys.length - 1] : 8;
+  const fallbackStart = resolved.isWinter ? (9 * 60 + 30) : (7 * 60 + 30);
+  const fallbackEnd = resolved.isWinter ? (15 * 60 + 50) : (13 * 60 + 50);
+
+  const firstSlot = resolved.periodMap.get(firstPeriodNo);
+  const lastSlot = resolved.periodMap.get(lastPeriodNo);
+  const slotStarts = [];
+  const slotEnds = [];
+  (resolved.slots || []).forEach((s) => {
+    const st = parseTimeToMinutesOfDay(s.startTime || s.start_time || s.from);
+    const en = parseTimeToMinutesOfDay(s.endTime || s.end_time || s.to);
+    if (st !== null) slotStarts.push(st);
+    if (en !== null) slotEnds.push(en);
+  });
+
+  const firstPeriodStart = parseTimeToMinutesOfDay(firstSlot?.startTime);
+  const lastPeriodEnd = parseTimeToMinutesOfDay(lastSlot?.endTime);
+  const schoolStartMinutes = firstPeriodStart !== null
+    ? firstPeriodStart
+    : (slotStarts.length > 0 ? Math.min(...slotStarts) : fallbackStart);
+  const rawEnd = lastPeriodEnd !== null
+    ? lastPeriodEnd
+    : (slotEnds.length > 0 ? Math.max(...slotEnds) : fallbackEnd);
+  const schoolEndMinutes = Math.max(rawEnd, schoolStartMinutes);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const isWithinHours = nowMinutes >= schoolStartMinutes && nowMinutes <= schoolEndMinutes;
+
+  const startLabel = formatMinutesTo12Hour(schoolStartMinutes);
+  const endLabel = formatMinutesTo12Hour(schoolEndMinutes);
+  return {
+    ...resolved,
+    firstPeriodNo,
+    lastPeriodNo,
+    schoolStartMinutes,
+    schoolEndMinutes,
+    startLabel,
+    endLabel,
+    rangeLabel: `${startLabel} - ${endLabel}`,
+    isWithinHours
+  };
 }
 
 export function computeAttendanceTimeWindow(timingNode, now = new Date()) {
@@ -7350,14 +7420,22 @@ export async function fetchSubscriptionPlansAndUpi() {
     rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/UPI_Accounts").catch(() => null)
   ]);
 
-  const toList = (raw) => {
+  const toList = (raw, preferredKey = "") => {
     if (!raw) return [];
     if (Array.isArray(raw)) return raw.filter((x) => x && typeof x === "object");
-    if (typeof raw === "object") return Object.values(raw).filter((x) => x && typeof x === "object");
+    if (typeof raw === "object") {
+      if (preferredKey && raw[preferredKey] != null) {
+        const inner = raw[preferredKey];
+        if (Array.isArray(inner)) return inner.filter((x) => x && typeof x === "object");
+        if (typeof inner === "object") return Object.values(inner).filter((x) => x && typeof x === "object");
+      }
+      if (Array.isArray(raw.items)) return raw.items.filter((x) => x && typeof x === "object");
+      return Object.values(raw).filter((x) => x && typeof x === "object" && !Array.isArray(x));
+    }
     return [];
   };
 
-  let plans = toList(rawPlans).map((p) => ({
+  let plans = toList(rawPlans, "plans").map((p) => ({
     id: String(p.id || p.planCode || ""),
     planCode: String(p.planCode || "CUSTOM"),
     titleHi: String(p.titleHi || p.titleEn || "Plan"),
@@ -7380,7 +7458,7 @@ export async function fetchSubscriptionPlansAndUpi() {
 
   if (plans.length === 0) plans = vtDefaultSubPlans();
 
-  let upiAccounts = toList(rawUpi).map((u, idx) => ({
+  let upiAccounts = toList(rawUpi, "accounts").map((u, idx) => ({
     id: String(u.id || `upi_${idx}`),
     upiId: String(u.upiId || "9828405629@ybl").trim(),
     mobileNumber: String(u.mobileNumber || "9828405629").trim(),
