@@ -431,7 +431,7 @@
         <div id="stuPermHint" style="font-size:12px;color:#475569;font-weight:600;">डिफ़ॉल्ट रूप से बिना अनुमति कक्षाध्यापक को कोई विवरण नहीं दिखता (Hidden)।</div>
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn btn-outline btn-sm" id="cancelStuPermBtn" style="min-height:40px;">रद्द करें</button>
-          <button type="button" class="btn btn-primary btn-sm" id="saveStuPermBtn" style="min-height:40px;font-weight:800;">💾 अनुमतियां सहेजें</button>
+          <button type="button" class="btn btn-primary btn-sm" id="saveStuPermBtn" style="min-height:40px;font-weight:800;opacity:0.6;" disabled>💾 अनुमतियां सहेजें</button>
         </div>
       </div>
     </div>
@@ -488,7 +488,9 @@
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
       const shouldAutoOpenRollMgr = params.get("openRollManager") === "1";
+      const shouldAutoOpenProfilePerms = params.get("openProfilePermissions") === "1";
       let autoOpenedRollMgrOnce = false;
+      let autoOpenedProfilePermsOnce = false;
 
       const modal = document.getElementById("studentModal");
       const profileModal = document.getElementById("studentProfileModal");
@@ -1307,10 +1309,35 @@
       let stuPermDraft = { classes: {} };
       let originalStuPermDraft = { classes: {} };
 
+      const normalizeStuPermClassEntry = (entry) => {
+        const allEd = Boolean(entry?.allFieldsEditable);
+        const fields = {};
+        STUDENT_PROFILE_FIELD_SPECS.forEach((sp) => {
+          const raw = String(entry?.fields?.[sp.key] || "HIDDEN").trim().toUpperCase();
+          fields[sp.key] = (raw === "EDITABLE" || raw === "VIEW_ONLY" || raw === "HIDDEN") ? raw : "HIDDEN";
+        });
+        return { allFieldsEditable: allEd, fields };
+      };
+
+      const areStuPermDraftsEqual = (a, b) => {
+        const aClasses = a?.classes && typeof a.classes === "object" ? a.classes : {};
+        const bClasses = b?.classes && typeof b.classes === "object" ? b.classes : {};
+        const allKeys = new Set([...Object.keys(aClasses), ...Object.keys(bClasses)]);
+        for (const k of allKeys) {
+          const normA = normalizeStuPermClassEntry(aClasses[k]);
+          const normB = normalizeStuPermClassEntry(bClasses[k]);
+          if (normA.allFieldsEditable !== normB.allFieldsEditable) return false;
+          for (const sp of STUDENT_PROFILE_FIELD_SPECS) {
+            if (normA.fields[sp.key] !== normB.fields[sp.key]) return false;
+          }
+        }
+        return true;
+      };
+
       const updateStuPermSaveBtnState = () => {
         const btn = document.getElementById("saveStuPermBtn");
         if (!btn) return;
-        const hasChanges = JSON.stringify(stuPermDraft) !== JSON.stringify(originalStuPermDraft);
+        const hasChanges = !areStuPermDraftsEqual(stuPermDraft, originalStuPermDraft);
         btn.disabled = !hasChanges;
         btn.style.opacity = hasChanges ? "1" : "0.6";
       };
@@ -1366,22 +1393,24 @@
         updateStuPermSaveBtnState();
       };
 
-      openStuPermBtn?.addEventListener("click", async () => {
+      const openStuPermModal = async (preferredClassId = "") => {
         if (!canEditOrAddStudents() || editableClassesList.length === 0) return;
-        const freshPerms = await fetchStudentProfilePermissions(session).catch(() => studentProfilePerms);
+        const freshPerms = await fetchStudentProfilePermissions(session, null, true).catch(() => studentProfilePerms);
         studentProfilePerms = freshPerms;
         stuPermDraft = JSON.parse(JSON.stringify(freshPerms && freshPerms.classes ? freshPerms : { classes: {} }));
         originalStuPermDraft = JSON.parse(JSON.stringify(stuPermDraft));
         const sel = document.getElementById("stuPermClassSelect");
         sel.innerHTML = editableClassesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
-        const curCls = document.getElementById("classFilter")?.value;
+        const curCls = preferredClassId || document.getElementById("classFilter")?.value;
         if (curCls && editableClassesList.some((c) => String(c.id) === String(curCls))) {
           sel.value = String(curCls);
         }
         renderStuPermFields();
         updateStuPermSaveBtnState();
         stuPermModal.classList.add("open");
-      });
+      };
+
+      openStuPermBtn?.addEventListener("click", () => openStuPermModal());
 
       document.getElementById("stuPermClassSelect")?.addEventListener("change", renderStuPermFields);
       document.getElementById("stuPermAllEditableChk")?.addEventListener("change", (e) => {
@@ -1424,6 +1453,7 @@
 
       document.getElementById("saveStuPermBtn")?.addEventListener("click", async () => {
         if (!canEditOrAddStudents()) return;
+        if (areStuPermDraftsEqual(stuPermDraft, originalStuPermDraft)) return;
         const btn = document.getElementById("saveStuPermBtn");
         btn.disabled = true;
         btn.textContent = "⏳ सहेजा जा रहा है...";
@@ -1436,14 +1466,23 @@
             }
           });
           studentProfilePerms = await saveStudentProfilePermissions(session, stuPermDraft);
+          if (Array.isArray(classesList) && studentProfilePerms?.classes) {
+            classesList.forEach((cls) => {
+              const cid = Number(cls?.id || 0);
+              const savedPol = studentProfilePerms.classes[String(cid)];
+              if (savedPol) cls.studentProfilePermissions = savedPol;
+            });
+          }
+          stuPermDraft = JSON.parse(JSON.stringify(studentProfilePerms && studentProfilePerms.classes ? studentProfilePerms : { classes: {} }));
+          originalStuPermDraft = JSON.parse(JSON.stringify(stuPermDraft));
           closeStuPermModal();
           renderTable();
           showToast("कक्षा अध्यापक प्रोफ़ाइल अनुमतियां सफलतापूर्वक सहेजी गईं ✓");
         } catch (err) {
           showToast(`त्रुटि: ${err?.message || err}`, true);
         } finally {
-          btn.disabled = false;
           btn.textContent = "💾 अनुमतियां सहेजें";
+          updateStuPermSaveBtnState();
         }
       });
 
@@ -1460,7 +1499,7 @@
             session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
             fetchStudentPhotosMap(session, force).catch(() => new Map()),
-            fetchStudentProfilePermissions(session).catch(() => ({ classes: {} }))
+            fetchStudentProfilePermissions(session, null, force).catch(() => ({ classes: {} }))
           ]);
           studentsList = students;
           classesList = classes;
@@ -1472,6 +1511,9 @@
           if (shouldAutoOpenRollMgr && !autoOpenedRollMgrOnce && canEditOrAddStudents()) {
             autoOpenedRollMgrOnce = true;
             openRollManagerModal(initialClassId);
+          } else if (shouldAutoOpenProfilePerms && !autoOpenedProfilePermsOnce && canEditOrAddStudents()) {
+            autoOpenedProfilePermsOnce = true;
+            await openStuPermModal(initialClassId);
           }
         } catch (err) {
           document.getElementById("studentsTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
