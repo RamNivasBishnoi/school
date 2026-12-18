@@ -2201,11 +2201,13 @@ export async function emitLiveSignal(session, entityKey, subPathRelative) {
   try {
     const now = Date.now();
     let cleanSubPath = `/${String(subPathRelative || "").replace(/^\/+/, "")}`;
-    const isRootConfig =
+    const hasSessionPrefix = Boolean(session?.sessionKey) && cleanSubPath.startsWith(`/${session.sessionKey}/`);
+    const isRootConfig = !hasSessionPrefix && (
       cleanSubPath.startsWith("/system_config/") ||
       entityKey === "student_profile_permissions" ||
       entityKey === "notification_config" ||
-      entityKey === "School_Timing";
+      entityKey === "School_Timing"
+    );
     const signalScope = isRootConfig ? "_root" : session.sessionKey;
     if (!isRootConfig && session.sessionKey && !cleanSubPath.startsWith(`/${session.sessionKey}/`)) {
       cleanSubPath = `/${session.sessionKey}/${cleanSubPath.replace(/^\/+/, "")}`;
@@ -7999,49 +8001,215 @@ export const STUDENT_PROFILE_FIELD_SPECS = [
   { key: "resultsTab", labelHi: "परीक्षा परिणाम टैब", labelEn: "Exam Results Tab", isFormEditableField: false }
 ];
 
-export async function fetchStudentProfilePermissions(session) {
-  if (!session || !session.nodeName) return { classes: {} };
-  const raw = await rtdbGet(
-    session.dataUrl,
-    `${session.nodeName}/system_config/student_profile_permissions`,
-    session.webApiKey
-  ).catch(() => null);
-  if (!raw || typeof raw !== "object") return { classes: {} };
-  const classesObj = raw.classes && typeof raw.classes === "object" ? raw.classes : raw;
-  const cleanClasses = {};
-  for (const [k, v] of Object.entries(classesObj)) {
-    const cid = Number(k);
-    if (!Number.isFinite(cid) || cid <= 0 || !v || typeof v !== "object") continue;
-    cleanClasses[String(cid)] = {
-      classId: cid,
-      allFieldsEditable: Boolean(v.allFieldsEditable),
-      fields: v.fields && typeof v.fields === "object" ? { ...v.fields } : {},
-      updatedAt: Number(v.updatedAt || 0),
-      updatedBy: String(v.updatedBy || "")
-    };
+function normalizeClassProfilePermissionWeb(cid, rawObj) {
+  if (!Number.isFinite(cid) || cid <= 0 || !rawObj || typeof rawObj !== "object") return null;
+  const rawFields = rawObj.fields && typeof rawObj.fields === "object" ? rawObj.fields : {};
+  const cleanFields = {};
+  for (const sp of STUDENT_PROFILE_FIELD_SPECS) {
+    const val = String(rawFields[sp.key] || "HIDDEN").trim().toUpperCase();
+    cleanFields[sp.key] = (val === "EDITABLE" || val === "EDIT")
+      ? "EDITABLE"
+      : (val === "VIEW_ONLY" || val === "VIEW" || val === "READ_ONLY")
+        ? "VIEW_ONLY"
+        : "HIDDEN";
   }
-  return { updatedAt: Number(raw.updatedAt || 0), classes: cleanClasses };
+  for (const [fk, fv] of Object.entries(rawFields)) {
+    if (!(fk in cleanFields)) {
+      const val = String(fv || "HIDDEN").trim().toUpperCase();
+      cleanFields[fk] = (val === "EDITABLE" || val === "EDIT")
+        ? "EDITABLE"
+        : (val === "VIEW_ONLY" || val === "VIEW" || val === "READ_ONLY")
+          ? "VIEW_ONLY"
+          : "HIDDEN";
+    }
+  }
+  return {
+    classId: cid,
+    allFieldsEditable: Boolean(rawObj.allFieldsEditable),
+    fields: cleanFields,
+    updatedAt: Number(rawObj.updatedAt || 0),
+    updatedBy: String(rawObj.updatedBy || "")
+  };
+}
+
+function hasClassProfilePermissionDataWeb(pol) {
+  if (!pol || typeof pol !== "object") return false;
+  if (pol.allFieldsEditable) return true;
+  return Object.values(pol.fields || {}).some((v) => String(v || "HIDDEN").toUpperCase() !== "HIDDEN");
+}
+
+function extractClassesMapFromPermRawWeb(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  const classesObj = raw.classes && typeof raw.classes === "object" ? raw.classes : raw;
+  for (const [k, v] of Object.entries(classesObj)) {
+    const cid = Number(v?.classId || k);
+    const norm = normalizeClassProfilePermissionWeb(cid, v);
+    if (norm) out[String(cid)] = norm;
+  }
+  return out;
+}
+
+function mergeClassPermissionMapsWeb(...sources) {
+  const merged = {};
+  for (const src of sources) {
+    if (!src || typeof src !== "object") continue;
+    for (const [k, pol] of Object.entries(src)) {
+      const cid = Number(pol?.classId || k);
+      if (!Number.isFinite(cid) || cid <= 0) continue;
+      const key = String(cid);
+      const prev = merged[key];
+      if (!prev || Number(pol.updatedAt || 0) > Number(prev.updatedAt || 0)) {
+        merged[key] = pol;
+      } else if (
+        Number(pol.updatedAt || 0) === Number(prev.updatedAt || 0) &&
+        !hasClassProfilePermissionDataWeb(prev) &&
+        hasClassProfilePermissionDataWeb(pol)
+      ) {
+        merged[key] = pol;
+      }
+    }
+  }
+  return merged;
+}
+
+export async function fetchStudentProfilePermissions(session, prefetchedClasses = null, forceRefresh = false) {
+  if (!session || !session.nodeName) return { classes: {} };
+  const sessKey = String(session.sessionKey || "").trim();
+
+  const [classesList, sessRaw, rootRaw] = await Promise.all([
+    Array.isArray(prefetchedClasses)
+      ? Promise.resolve(prefetchedClasses)
+      : fetchSchoolEntity(session, "classes", forceRefresh).catch(() => []),
+    sessKey
+      ? rtdbGet(
+          session.dataUrl,
+          `${session.nodeName}/${sessKey}/system_config/student_profile_permissions`,
+          session.webApiKey
+        ).catch(() => null)
+      : Promise.resolve(null),
+    rtdbGet(
+      session.dataUrl,
+      `${session.nodeName}/system_config/student_profile_permissions`,
+      session.webApiKey
+    ).catch(() => null)
+  ]);
+
+  const classProfileMap = {};
+  if (Array.isArray(classesList)) {
+    for (const cls of classesList) {
+      if (!cls || typeof cls !== "object") continue;
+      const cid = Number(cls.id || 0);
+      const rawPerm = cls.studentProfilePermissions || cls.classTeacherProfilePermissions;
+      const norm = normalizeClassProfilePermissionWeb(cid, rawPerm);
+      if (norm) classProfileMap[String(cid)] = norm;
+    }
+  }
+
+  const sessMap = extractClassesMapFromPermRawWeb(sessRaw);
+  const rootMap = extractClassesMapFromPermRawWeb(rootRaw);
+  const mergedClasses = mergeClassPermissionMapsWeb(classProfileMap, sessMap, rootMap);
+  const maxUpdatedAt = Math.max(
+    Number(sessRaw?.updatedAt || 0),
+    Number(rootRaw?.updatedAt || 0),
+    ...Object.values(mergedClasses).map((c) => Number(c?.updatedAt || 0)),
+    0
+  );
+  return { updatedAt: maxUpdatedAt, classes: mergedClasses };
 }
 
 export async function saveStudentProfilePermissions(session, policyRoot) {
   if (!session || !session.nodeName) throw new Error("अमान्य सत्र");
   const now = Date.now();
+  const sessKey = String(session.sessionKey || "").trim();
+  const sessId = Number(session.activeSessionId || session.sessionId || 1);
+  const actor = String(session.displayName || session.username || "Admin").trim();
+
+  const rawClasses = policyRoot?.classes && typeof policyRoot.classes === "object" ? policyRoot.classes : {};
+  const cleanClasses = {};
+  for (const [k, v] of Object.entries(rawClasses)) {
+    const cid = Number(v?.classId || k);
+    const norm = normalizeClassProfilePermissionWeb(cid, v);
+    if (norm) {
+      cleanClasses[String(cid)] = {
+        ...norm,
+        updatedAt: Number(norm.updatedAt || now) || now,
+        updatedBy: norm.updatedBy || actor
+      };
+    }
+  }
+
+  // Patch existing session Class Profiles (never create orphan stub class nodes)
+  let patchedClassCount = 0;
+  if (sessKey) {
+    const existingClasses = await fetchSchoolEntity(session, "classes", true).catch(() => []);
+    const existingClassIds = new Set(
+      (Array.isArray(existingClasses) ? existingClasses : [])
+        .map((c) => Number(c?.id || 0))
+        .filter((id) => id > 0)
+    );
+    const patchPromises = [];
+    for (const [k, pol] of Object.entries(cleanClasses)) {
+      const cid = Number(k);
+      if (!existingClassIds.has(cid)) continue;
+      patchedClassCount += 1;
+      patchPromises.push(
+        rtdbPatch(
+          session.dataUrl,
+          `${session.nodeName}/${sessKey}/classes/${cid}`,
+          {
+            studentProfilePermissions: pol,
+            currentSessionId: sessId,
+            updatedAt: pol.updatedAt || now
+          },
+          session.webApiKey
+        )
+      );
+    }
+    if (patchPromises.length > 0) {
+      await Promise.all(patchPromises);
+    }
+  }
+
   const payload = {
     updatedAt: now,
-    classes: policyRoot?.classes && typeof policyRoot.classes === "object" ? policyRoot.classes : {}
+    classes: cleanClasses
   };
+
+  if (sessKey) {
+    await rtdbPut(
+      session.dataUrl,
+      `${session.nodeName}/${sessKey}/system_config/student_profile_permissions`,
+      payload,
+      session.webApiKey
+    );
+  }
   await rtdbPut(
     session.dataUrl,
     `${session.nodeName}/system_config/student_profile_permissions`,
     payload,
     session.webApiKey
   );
-  await emitLiveSignal(session, "student_profile_permissions", "system_config/student_profile_permissions").catch(() => {});
+
+  clearEntityCache(session, "classes");
+  if (sessKey) {
+    if (patchedClassCount > 0) {
+      await emitLiveSignal(session, "classes", `${sessKey}/classes`).catch(() => {});
+    }
+    await emitLiveSignal(
+      session,
+      "student_profile_permissions",
+      `${sessKey}/system_config/student_profile_permissions`
+    ).catch(() => {});
+  } else {
+    await emitLiveSignal(session, "student_profile_permissions", "system_config/student_profile_permissions").catch(() => {});
+  }
+
   logWebActivity(
     session,
     "UPDATE_STUDENT_PROFILE_PERMISSIONS",
     "कक्षा अध्यापक विद्यार्थी प्रोफ़ाइल अनुमतियां अपडेट की गईं",
-    `Classes: ${Object.keys(payload.classes).length}`
+    `Session: ${session.activeSessionName || sessKey || "-"} | Classes: ${Object.keys(cleanClasses).length}`
   ).catch(() => {});
   return payload;
 }
