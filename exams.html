@@ -205,6 +205,85 @@
         font-size: 13px;
       }
     }
+    .vt-result-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      margin: -2px 0 10px 0;
+      border-radius: 12px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+    }
+    .vt-result-filter-label {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #334155;
+      margin-right: 2px;
+    }
+    .vt-rfilter-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1.25;
+      cursor: pointer;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .vt-rfilter-chip:hover {
+      background: #f1f5f9;
+    }
+    .vt-rfilter-chip.active[data-rfilter="ALL"] {
+      background: #1a4d8f;
+      border-color: #123666;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(26, 77, 143, 0.24);
+    }
+    .vt-rfilter-chip[data-rfilter="R+"] {
+      background: #f0fdf4;
+      border-color: #86efac;
+      color: #14532d;
+    }
+    .vt-rfilter-chip.active[data-rfilter="R+"] {
+      background: #15803d;
+      border-color: #166534;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(21, 128, 61, 0.26);
+    }
+    .vt-rfilter-chip[data-rfilter="R-"] {
+      background: #fffbeb;
+      border-color: #fcd34d;
+      color: #78350f;
+    }
+    .vt-rfilter-chip.active[data-rfilter="R-"] {
+      background: #b45309;
+      border-color: #92400e;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(180, 83, 9, 0.26);
+    }
+    .vt-rfilter-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      background: rgba(15, 23, 42, 0.1);
+    }
+    .vt-rfilter-chip.active .vt-rfilter-count {
+      background: rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
   </style>
 </head>
 <body>
@@ -253,6 +332,19 @@
           <select id="subjectFilter" style="flex:1 1 180px;">
             <option value="">विषय चुनें</option>
           </select>
+        </div>
+
+        <div id="resultInclusionFilterBar" class="vt-result-filter-bar no-print" role="group" aria-label="रिजल्ट में शामिल व अतिरिक्त विषय फ़िल्टर" style="display:none;">
+          <span class="vt-result-filter-label">विषय फ़िल्टर:</span>
+          <button type="button" class="vt-rfilter-chip active" data-rfilter="ALL" aria-pressed="true">
+            सभी <span class="vt-rfilter-count" id="rFilterCountAll">0</span>
+          </button>
+          <button type="button" class="vt-rfilter-chip" data-rfilter="R+" aria-pressed="false">
+            R+ रिजल्ट में शामिल विषय <span class="vt-rfilter-count" id="rFilterCountPlus">0</span>
+          </button>
+          <button type="button" class="vt-rfilter-chip" data-rfilter="R-" aria-pressed="false">
+            R- अतिरिक्त विषय <span class="vt-rfilter-count" id="rFilterCountMinus">0</span>
+          </button>
         </div>
 
         <div id="filteredExamMatrixPdfWrap" class="no-print" style="display:none;justify-content:center;margin:4px 0 12px 0;">
@@ -543,6 +635,7 @@
       let draftMap = new Map(); // studentId -> { marksStr, writtenStr, oralStr, isAbsent, existingMark, dirty }
       let marksStatusFilter = "ALL"; // ALL | PENDING | COMPLETED
       let marksSortOrder = "ROLL";   // ROLL | DESC | ASC
+      let resultInclusionFilter = "ALL"; // ALL | R+ | R-
       let marksPopupCloseTimer = null;
       let marksPopupTickTimer = null;
 
@@ -578,6 +671,7 @@
       const classSel = document.getElementById("classFilter");
       const examSel = document.getElementById("examFilter");
       const subSel = document.getElementById("subjectFilter");
+      const resultFilterBar = document.getElementById("resultInclusionFilterBar");
       const saveBtn = document.getElementById("saveMarksBtn");
       const printBtn = document.getElementById("printMarksPdfBtn");
       const metaBar = document.getElementById("examMetaBar");
@@ -620,23 +714,218 @@
         return sub?.subjectName || `Subject #${sid}`;
       }
 
-      function getAllowedSubjectsForClass(cid) {
+      function isKnownNonResultCoScholasticNameWeb(subjectName) {
+        const norm = String(subjectName || "").trim().toLowerCase();
+        if (!norm) return false;
+        if (
+          norm.includes("कंप्यूटर विज्ञान") ||
+          norm.includes("कम्प्यूटर विज्ञान") ||
+          norm.includes("computer science") ||
+          norm.includes("सूचना प्रणाली") ||
+          norm.includes("informatics")
+        ) {
+          return false;
+        }
+        return [
+          "कार्यानुभव", "कला शिक्षा", "स्वास्थ्य", "कंप्यूटर", "कम्प्यूटर",
+          "सामान्य ज्ञान", "जीवन कौशल", "स्वतंत्रता आन्दोलन", "शौर्य परम्परा",
+          "सूचना प्रौद्योगिकी", "स्वर्णिम भारत", "supw", "समाजोपयोगी",
+          "चित्रकला व बालगीत", "राजस्थान का इतिहास एवं संस्कृति",
+          "work experience", "art education", "health education", "life skills"
+        ].some((kw) => norm.includes(kw));
+      }
+
+      function isVocationalTradeNameWeb(subjectName) {
+        const norm = String(subjectName || "").trim().toLowerCase();
+        if (!norm) return false;
+        return [
+          "vocational", "व्यावसायिक", "automobile", "ऑटोमोबाइल", "beauty", "ब्यूटी",
+          "dress", "ड्रेस", "electrical", "इलेक्ट्रिकल", "health care", "हेल्थ केयर",
+          "information technology", "it/ites", "ites", "irrigation", "सिंचाई",
+          "security", "सिक्योरिटी", "retail", "रिटेल", "tourism", "टूरिज्म"
+        ].some((kw) => norm.includes(kw));
+      }
+
+      function isSubjectIncludedInResult(subObj) {
+        if (!subObj) return true;
+        if (subObj.isIncludedInFinal === false || subObj.isIncludedInFinal === "false" || subObj.isIncludedInFinal === 0) {
+          return false;
+        }
+        const rawType = String(subObj.subjectType || "").trim().toUpperCase();
+        const sName = String(subObj.subjectName || "");
+        if (rawType === "NON_RESULT" || rawType === "NON_RESULT_COMPULSORY" || rawType === "CO_SCHOLASTIC") {
+          return false;
+        }
+        if (rawType === "EXTRA" || rawType === "ADDITIONAL") {
+          return isVocationalTradeNameWeb(sName);
+        }
+        if (isKnownNonResultCoScholasticNameWeb(sName) && rawType !== "COMPULSORY" && rawType !== "OPTIONAL") {
+          return false;
+        }
+        return true;
+      }
+
+      function isExamIncludedInResult(examObj, fallbackSubjectId = 0) {
+        if (examObj) {
+          const rawFlag = examObj.isIncludedInFinal !== undefined ? examObj.isIncludedInFinal : examObj.includedInFinal;
+          if (rawFlag === false || rawFlag === "false" || rawFlag === 0) {
+            return false;
+          }
+          const sid = Number(examObj.subjectId || fallbackSubjectId || 0);
+          const sub = sid > 0 ? subjectsList.find((s) => Number(s.id) === sid) : null;
+          if (sub && !isSubjectIncludedInResult(sub)) {
+            return false;
+          }
+          if (rawFlag === true || rawFlag === "true" || rawFlag === 1) {
+            return true;
+          }
+        }
+        const sid = Number(fallbackSubjectId || examObj?.subjectId || 0);
+        if (sid > 0) {
+          const sub = subjectsList.find((s) => Number(s.id) === sid);
+          if (sub) return isSubjectIncludedInResult(sub);
+        }
+        return true;
+      }
+
+      function matchesResultInclusion(examObj, fallbackSubjectId = 0) {
+        if (resultInclusionFilter === "ALL") return true;
+        const included = isExamIncludedInResult(examObj, fallbackSubjectId);
+        return resultInclusionFilter === "R+" ? included : !included;
+      }
+
+      function getResultInclusionScopeTag() {
+        if (resultInclusionFilter === "R+") return "R+ (रिजल्ट में शामिल विषय)";
+        if (resultInclusionFilter === "R-") return "R- (अतिरिक्त विषय)";
+        return "";
+      }
+
+      function subjectMatchesResultFilterInScope(subObj, cid, examName) {
+        const sid = Number(subObj?.id || 0);
+        if (resultInclusionFilter === "ALL") return true;
         const cNum = Number(cid || 0);
+        const allowedCidSet = new Set(classesList.map((c) => Number(c.id)));
+        const scopedExams = examsList.filter((e) => {
+          if (Number(e.subjectId) !== sid) return false;
+          const eCid = Number(e.classId || 0);
+          if (cNum > 0 ? eCid !== cNum : !allowedCidSet.has(eCid)) return false;
+          if (examName && String(e.examName || "").trim() !== examName) return false;
+          return true;
+        });
+        const candidateExams = scopedExams.length > 0
+          ? scopedExams
+          : examsList.filter((e) => Number(e.subjectId) === sid && (cNum > 0 ? Number(e.classId) === cNum : allowedCidSet.has(Number(e.classId))));
+        if (candidateExams.length > 0) {
+          return candidateExams.some((ex) => matchesResultInclusion(ex, sid));
+        }
+        return matchesResultInclusion(null, sid);
+      }
+
+      function updateResultInclusionFilterBar() {
+        if (!resultFilterBar) return;
+        const cNum = Number(classSel.value || 0);
+        const examName = examSel.value || "";
+
+        let rPlusCount = 0;
+        let rMinusCount = 0;
+
+        if (session.role === "PARENTS") {
+          const norm10 = (v) => String(v || "").replace(/\D/g, "").slice(-10);
+          const myMob = norm10(session.mobileNumber || session.username);
+          const childIds = new Set(
+            studentsList
+              .filter((s) => myMob && (norm10(s.fatherMobile) === myMob || norm10(s.motherMobile) === myMob || norm10(s.guardianMobile) === myMob))
+              .map((s) => Number(s.id))
+          );
+          const examMap = new Map(examsList.map((e) => [Number(e.id), e]));
+          const seenSub = new Map();
+          marksList.forEach((m) => {
+            if (!childIds.has(Number(m.studentId))) return;
+            const ex = examMap.get(Number(m.examId));
+            const nm = ex?.examName || m.examName || "";
+            if (examName && nm !== examName) return;
+            const sid = Number(m.subjectId || ex?.subjectId || 0);
+            if (sid <= 0 || seenSub.has(sid)) return;
+            seenSub.set(sid, isExamIncludedInResult(ex, sid));
+          });
+          seenSub.forEach((inc) => { if (inc) rPlusCount++; else rMinusCount++; });
+        } else {
+          if (classesList.length === 0) {
+            resultFilterBar.style.display = "none";
+            return;
+          }
+          const allowedCidSet = new Set(classesList.map((c) => Number(c.id)));
+          const seenPairs = new Map();
+          examsList.forEach((e) => {
+            const eCid = Number(e.classId || 0);
+            if (cNum > 0 ? eCid !== cNum : !allowedCidSet.has(eCid)) return;
+            const nm = String(e.examName || "").trim();
+            if (examName && nm !== examName) return;
+            const sid = Number(e.subjectId || 0);
+            if (sid <= 0) return;
+            if (session.role === "TEACHER") {
+              const allowedSubs = teacherScope?.assignedSubjectIdsByClass?.get(eCid);
+              if (!allowedSubs || !allowedSubs.has(sid)) return;
+            }
+            const key = cNum > 0 ? String(sid) : `${eCid}_${sid}`;
+            if (!seenPairs.has(key)) {
+              seenPairs.set(key, isExamIncludedInResult(e, sid));
+            }
+          });
+          if (seenPairs.size === 0) {
+            const baseSubs = getAllowedSubjectsForClass(cNum, true);
+            baseSubs.forEach((s) => {
+              if (isSubjectIncludedInResult(s)) rPlusCount++;
+              else rMinusCount++;
+            });
+          } else {
+            seenPairs.forEach((inc) => { if (inc) rPlusCount++; else rMinusCount++; });
+          }
+        }
+
+        const totalCount = rPlusCount + rMinusCount;
+        resultFilterBar.style.display = "flex";
+        const allEl = document.getElementById("rFilterCountAll");
+        const plusEl = document.getElementById("rFilterCountPlus");
+        const minusEl = document.getElementById("rFilterCountMinus");
+        if (allEl) allEl.textContent = String(totalCount);
+        if (plusEl) plusEl.textContent = String(rPlusCount);
+        if (minusEl) minusEl.textContent = String(rMinusCount);
+
+        resultFilterBar.querySelectorAll(".vt-rfilter-chip").forEach((btn) => {
+          const val = btn.getAttribute("data-rfilter") || "ALL";
+          const isActive = val === resultInclusionFilter;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+        });
+      }
+
+      function getAllowedSubjectsForClass(cid, skipResultFilter = false) {
+        const cNum = Number(cid || 0);
+        const curExamName = examSel?.value || "";
+        const applyRFilter = (list) => (skipResultFilter || resultInclusionFilter === "ALL")
+          ? list
+          : list.filter((s) => subjectMatchesResultFilterInScope(s, cNum, curExamName));
+
         if (cNum <= 0) {
           if (session.role === "TEACHER") {
             const unionSet = new Set();
             (teacherScope?.assignedSubjectIdsByClass || new Map()).forEach((sSet) => {
               if (sSet) sSet.forEach((id) => unionSet.add(Number(id)));
             });
-            return subjectsList
-              .filter((s) => unionSet.has(Number(s.id)))
-              .sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+            return applyRFilter(
+              subjectsList
+                .filter((s) => unionSet.has(Number(s.id)))
+                .sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")))
+            );
           }
           const allowedCidSet = new Set(classesList.map((c) => Number(c.id)));
           const allExamSubIds = new Set(
             examsList.filter((e) => allowedCidSet.has(Number(e.classId)) && Number(e.subjectId) > 0).map((e) => Number(e.subjectId))
           );
-          const sortedAll = [...subjectsList].sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+          const sortedAll = applyRFilter(
+            [...subjectsList].sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")))
+          );
           if (allExamSubIds.size === 0) return sortedAll;
           const primary = sortedAll.filter((s) => allExamSubIds.has(Number(s.id)));
           const others = sortedAll.filter((s) => !allExamSubIds.has(Number(s.id)));
@@ -644,9 +933,11 @@
         }
         if (session.role === "TEACHER") {
           const allowedSet = teacherScope?.assignedSubjectIdsByClass?.get(cNum) || new Set();
-          return subjectsList
-            .filter((s) => allowedSet.has(Number(s.id)))
-            .sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+          return applyRFilter(
+            subjectsList
+              .filter((s) => allowedSet.has(Number(s.id)))
+              .sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")))
+          );
         }
         // STANDARD_USER: all subjects linked to exams/marks of this class OR all school subjects
         const classExamSubIds = new Set(
@@ -658,7 +949,9 @@
             classExamSubIds.add(Number(m.subjectId));
           }
         });
-        const sortedAll = [...subjectsList].sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+        const sortedAll = applyRFilter(
+          [...subjectsList].sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")))
+        );
         if (classExamSubIds.size === 0) return sortedAll;
         const primary = sortedAll.filter((s) => classExamSubIds.has(Number(s.id)));
         const others = sortedAll.filter((s) => !classExamSubIds.has(Number(s.id)));
@@ -860,7 +1153,10 @@
 
         if (session.role === "TEACHER") {
           if (subs.length === 0) {
-            subSel.innerHTML = `<option value="">${cid > 0 ? "इस कक्षा में कोई आवंटित विषय नहीं" : "कोई आवंटित विषय नहीं"}</option>`;
+            const emptyLabel = resultInclusionFilter !== "ALL"
+              ? `${resultInclusionFilter} फ़िल्टर में कोई आवंटित विषय नहीं`
+              : (cid > 0 ? "इस कक्षा में कोई आवंटित विषय नहीं" : "कोई आवंटित विषय नहीं");
+            subSel.innerHTML = `<option value="">${escapeHtml(emptyLabel)}</option>`;
           } else {
             const allOpt = (cid === 0 && subs.length > 1) ? `<option value="">सभी आवंटित विषय</option>` : "";
             subSel.innerHTML = allOpt + subs.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
@@ -872,7 +1168,10 @@
           }
         } else {
           // STANDARD_USER: can view All Subjects OR pick a specific Subject for single-subject register/editing/PDF
-          subSel.innerHTML = `<option value="">सभी विषय (समग्र सूची)</option>` +
+          const allLabel = resultInclusionFilter === "R+"
+            ? "सभी R+ (रिजल्ट में शामिल विषय)"
+            : (resultInclusionFilter === "R-" ? "सभी R- (अतिरिक्त विषय)" : "सभी विषय (समग्र सूची)");
+          subSel.innerHTML = `<option value="">${escapeHtml(allLabel)}</option>` +
             subs.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Subject ${s.id}`)}</option>`).join("");
           if (preserveSub && subs.some((s) => String(s.id) === String(preserveSub))) {
             subSel.value = String(preserveSub);
@@ -931,8 +1230,11 @@
         else scopeTitle += " • सभी परीक्षाएं";
         if (subId > 0) scopeTitle += ` • ${getSubjectLabel(subId)}`;
         else scopeTitle += " • सभी विषय";
+        const rScopeTag = getResultInclusionScopeTag();
+        if (rScopeTag) scopeTitle += ` • ${rScopeTag}`;
 
-        if (cid > 0 && liveModeADrafts && liveModeADrafts.size > 0) {
+        const activeSubjectExam = (cid > 0 && examName && subId > 0) ? findMatchingExam(cid, examName, subId) : null;
+        if (cid > 0 && liveModeADrafts && liveModeADrafts.size > 0 && (!activeSubjectExam || matchesResultInclusion(activeSubjectExam, subId))) {
           totalRequired = liveModeADrafts.size;
           liveModeADrafts.forEach((d) => {
             if (d && (d.isAbsent || String(d.marksStr).trim() !== "")) {
@@ -960,6 +1262,7 @@
               if (examName && nm !== examName) return false;
               const exSubId = Number(e.subjectId || 0);
               if (subId > 0 && exSubId !== subId) return false;
+              if (!matchesResultInclusion(e, exSubId)) return false;
               if (allowedTeacherSubs && (allowedTeacherSubs.size === 0 || (exSubId > 0 && !allowedTeacherSubs.has(exSubId)))) {
                 return false;
               }
@@ -1108,6 +1411,7 @@
           if (examName && nm !== examName) return false;
           const exSubId = Number(e.subjectId || 0);
           if (sNum > 0 && exSubId !== sNum) return false;
+          if (!matchesResultInclusion(e, exSubId)) return false;
           if (session.role === "TEACHER") {
             const allowedSubs = teacherScope?.assignedSubjectIdsByClass?.get(eCid);
             if (!allowedSubs || allowedSubs.size === 0) return false;
@@ -1124,7 +1428,7 @@
           return;
         }
         const cNum = Number(cid || 0);
-        const hasAnyFilter = cNum > 0 || Boolean(examName) || Number(subId || 0) > 0 || classSel.value === "";
+        const hasAnyFilter = cNum > 0 || Boolean(examName) || Number(subId || 0) > 0 || resultInclusionFilter !== "ALL" || classSel.value === "";
         if (!hasAnyFilter) {
           matrixPdfWrap.style.display = "none";
           return;
@@ -1140,6 +1444,8 @@
         else parts.push(`${subCount} विषय`);
         if (examName) parts.push(examName);
         else parts.push(`${matched.length} परीक्षाएं`);
+        const rScopeTag = getResultInclusionScopeTag();
+        if (rScopeTag) parts.push(rScopeTag);
         matrixPdfSub.textContent = parts.join(" • ");
         matrixPdfWrap.style.display = "flex";
       }
@@ -1318,17 +1624,22 @@
         else subTitleParts.push(`सभी विषय (${totalSubjectIdsSet.size})`);
         if (examName) subTitleParts.push(examName);
         else subTitleParts.push(`सभी परीक्षाएं (${allFilteredExams.length})`);
+        const rScopeTag = getResultInclusionScopeTag();
+        if (rScopeTag) subTitleParts.push(rScopeTag);
+
+        const matrixMetaItems = [
+          `कक्षा: ${clsLabel}`,
+          `विद्यार्थी: ${totalStudentsRendered}`,
+          `विषय: ${totalSubjectIdsSet.size}`,
+          `परीक्षाएं: ${allFilteredExams.length}`
+        ];
+        if (rScopeTag) matrixMetaItems.push(`विषय श्रेणी: ${rScopeTag}`);
 
         openBrandedPrintDocument({
           session,
           title: "परीक्षा अंक प्रविष्टि / समेकित मैट्रिक्स पत्रक",
           subtitle: subTitleParts.join(" — "),
-          metaItems: [
-            `कक्षा: ${clsLabel}`,
-            `विद्यार्थी: ${totalStudentsRendered}`,
-            `विषय: ${totalSubjectIdsSet.size}`,
-            `परीक्षाएं: ${allFilteredExams.length}`
-          ],
+          metaItems: matrixMetaItems,
           bodyHtml: finalBodyHtml,
           landscape: defaultLand,
           orientation: orient,
@@ -1352,6 +1663,8 @@
         const cid = Number(classSel.value || 0);
         const examName = examSel.value || "";
         const subId = Number(subSel.value || 0);
+        const rScopeTag = getResultInclusionScopeTag();
+        updateResultInclusionFilterBar();
         renderMarksEntryProgressCard(null);
         updateFilteredMatrixPdfBar(cid, examName, subId);
 
@@ -1376,12 +1689,13 @@
             const ex = examMap.get(Number(m.examId));
             const nm = ex?.examName || m.examName || "";
             if (examName && nm !== examName) return false;
+            if (!matchesResultInclusion(ex, m.subjectId)) return false;
             return true;
           });
 
           printBtn.disabled = matching.length === 0;
           if (matching.length === 0) {
-            marksMount.innerHTML = `<div class="empty-state">आपके विद्यार्थी का कोई परीक्षा प्राप्तांक अभी उपलब्ध नहीं है।</div>`;
+            marksMount.innerHTML = `<div class="empty-state">${rScopeTag ? `${escapeHtml(rScopeTag)} में आपके विद्यार्थी का कोई प्राप्तांक अभी उपलब्ध नहीं है।` : "आपके विद्यार्थी का कोई परीक्षा प्राप्तांक अभी उपलब्ध नहीं है।"}</div>`;
             return;
           }
 
@@ -1453,6 +1767,7 @@
             if (examName && nm !== examName) return false;
             const mSubId = Number(m.subjectId || 0);
             if (subId > 0 && mSubId !== subId) return false;
+            if (!matchesResultInclusion(ex, mSubId)) return false;
             if (session.role === "TEACHER") {
               const allowedSubs = teacherScope?.assignedSubjectIdsByClass?.get(Number(stu.classId));
               if (!allowedSubs || allowedSubs.size === 0) return false;
@@ -1466,13 +1781,14 @@
             <span>🏫 कक्षा: <strong>सभी कक्षाएं (${classesList.length})</strong></span>
             <span>📝 परीक्षा: <strong>${escapeHtml(examName || "सभी परीक्षाएं")}</strong></span>
             <span>📘 विषय: <strong>${subId > 0 ? escapeHtml(getSubjectLabel(subId)) : "सभी विषय"}</strong></span>
+            ${rScopeTag ? `<span>🏷️ श्रेणी: <strong>${escapeHtml(rScopeTag)}</strong></span>` : ""}
             <span>📊 कुल प्रविष्टियाँ: <strong>${matchingAllMarks.length}</strong></span>
             <span style="color:var(--primary-dark);">💡 अंक प्रविष्टि / अपडेट करने के लिए ऊपर किसी एक कक्षा को चुनें।</span>
           `;
           printBtn.disabled = getFilteredExamsForMatrixPdf(0, examName, subId).length === 0;
 
           if (matchingAllMarks.length === 0) {
-            marksMount.innerHTML = `<div class="empty-state">सभी कक्षाओं में चुने गए फ़िल्टर के लिए अभी कोई प्राप्तांक दर्ज नहीं है।</div>`;
+            marksMount.innerHTML = `<div class="empty-state">सभी कक्षाओं में चुने गए फ़िल्टर${rScopeTag ? ` (${escapeHtml(rScopeTag)})` : ""} के लिए अभी कोई प्राप्तांक दर्ज नहीं है।</div>`;
             return;
           }
 
@@ -1537,8 +1853,24 @@
               <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
               <span>📝 परीक्षा: <strong>${escapeHtml(examName)}</strong></span>
               <span>📘 विषय: <strong>${escapeHtml(getSubjectLabel(subId))}</strong></span>
+              ${rScopeTag ? `<span>🏷️ श्रेणी: <strong>${escapeHtml(rScopeTag)}</strong></span>` : ""}
             `;
             marksMount.innerHTML = `<div class="empty-state">इस कक्षा के चुने गए विषय हेतु <strong>${escapeHtml(examName)}</strong> परीक्षा सेट नहीं है।</div>`;
+            return;
+          }
+
+          if (!matchesResultInclusion(activeExam, subId)) {
+            saveBtn.style.display = "none";
+            printBtn.disabled = true;
+            metaBar.style.display = "flex";
+            metaBar.innerHTML = `
+              <span>📅 सत्र: <strong>${escapeHtml(session.activeSessionName || session.sessionKey || "-")}</strong></span>
+              <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
+              <span>📝 परीक्षा: <strong>${escapeHtml(examName)}</strong></span>
+              <span>📘 विषय: <strong>${escapeHtml(getSubjectLabel(subId))}</strong></span>
+              ${rScopeTag ? `<span>🏷️ श्रेणी: <strong>${escapeHtml(rScopeTag)}</strong></span>` : ""}
+            `;
+            marksMount.innerHTML = `<div class="empty-state">चुना गया विषय वर्तमान <strong>${escapeHtml(rScopeTag)}</strong> फ़िल्टर के अंतर्गत नहीं आता है।</div>`;
             return;
           }
 
@@ -1549,6 +1881,9 @@
           const passingMarks = Number(activeExam.passingMarks ?? activeExam.minPassingMarks ?? Math.round(maxMarks * 0.33));
           const examDate = resolveExamDisplayDate(cid, examName, subId, activeExam);
           const { isLocked: isDateLocked, lockDateStr } = getExamDateLockState(cid, examName, subId, activeExam);
+          const examInclusionBadge = isExamIncludedInResult(activeExam, subId)
+            ? "R+ रिजल्ट में शामिल"
+            : "R- अतिरिक्त विषय";
 
           metaBar.style.display = "flex";
           metaBar.innerHTML = `
@@ -1556,6 +1891,7 @@
             <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
             <span>📝 परीक्षा: <strong>${escapeHtml(examName)}</strong></span>
             <span>📘 विषय: <strong>${escapeHtml(getSubjectLabel(subId))}</strong></span>
+            <span>🏷️ श्रेणी: <strong>${escapeHtml(examInclusionBadge)}</strong></span>
             <span>🎯 पूर्णांक: <strong>${escapeHtml(maxMarks)}</strong>${isSplitMode ? ` (लिखित ${escapeHtml(writtenMax)} + मौखिक/प्रायोगिक ${escapeHtml(oralMax)})` : ""} • उत्तीर्णांक: ${escapeHtml(passingMarks)}</span>
             ${examDate ? `<span>🗓️ दिनांक: <strong>${escapeHtml(examDate)}</strong></span>` : ""}
             <span>👨‍🎓 विद्यार्थी: <strong>${classStudents.length}</strong></span>
@@ -1935,6 +2271,7 @@
           const nm = ex?.examName || m.examName || "";
           if (examName && nm !== examName) return false;
           if (subId > 0 && Number(m.subjectId) !== subId) return false;
+          if (!matchesResultInclusion(ex, m.subjectId)) return false;
           return true;
         });
 
@@ -1943,14 +2280,16 @@
           <span>🏫 कक्षा: <strong>${escapeHtml(getClassLabel(cid))}</strong></span>
           <span>📝 परीक्षा: <strong>${escapeHtml(examName || "सभी परीक्षाएं")}</strong></span>
           <span>📘 विषय: <strong>${subId > 0 ? escapeHtml(getSubjectLabel(subId)) : "सभी विषय"}</strong></span>
+          ${rScopeTag ? `<span>🏷️ श्रेणी: <strong>${escapeHtml(rScopeTag)}</strong></span>` : ""}
           <span>📊 कुल प्रविष्टियाँ: <strong>${matchingMarks.length}</strong></span>
           <span style="color:var(--primary-dark);">💡 किसी एक परीक्षा व विषय को चुनकर आप सीधे अंक दर्ज/अपडेट व विषयवार PDF प्रिंट कर सकते हैं।</span>
         `;
 
-        printBtn.disabled = classStudents.length === 0 && matchingMarks.length === 0;
+        printBtn.disabled = (classStudents.length === 0 && matchingMarks.length === 0) ||
+          (resultInclusionFilter !== "ALL" && getFilteredExamsForMatrixPdf(cid, examName, subId).length === 0 && matchingMarks.length === 0);
 
         if (matchingMarks.length === 0) {
-          marksMount.innerHTML = `<div class="empty-state">चुनी गई कक्षा/परीक्षा के लिए कोई प्राप्तांक रिकॉर्ड नहीं मिला। अंक दर्ज करने के लिए ऊपर परीक्षा और विषय चुनें।</div>`;
+          marksMount.innerHTML = `<div class="empty-state">चुनी गई कक्षा/परीक्षा${rScopeTag ? ` (${escapeHtml(rScopeTag)})` : ""} के लिए कोई प्राप्तांक रिकॉर्ड नहीं मिला। अंक दर्ज करने के लिए ऊपर परीक्षा और विषय चुनें।</div>`;
           return;
         }
 
@@ -1967,11 +2306,22 @@
 
         // If a specific exam is selected with All Subjects, display a clean Student × Subject Matrix with live sorting!
         if (examName && !subId) {
-          const subIdsSet = new Set(matchingMarks.map((m) => Number(m.subjectId)).filter((x) => x > 0));
+          const subIdsSet = new Set();
+          matchingMarks.forEach((m) => {
+            const sId = Number(m.subjectId || 0);
+            if (sId <= 0) return;
+            const exObj = examMap.get(Number(m.examId)) || findMatchingExam(cid, examName, sId);
+            if (matchesResultInclusion(exObj, sId)) subIdsSet.add(sId);
+          });
           examsList
-            .filter((e) => Number(e.classId) === cid && e.examName === examName && Number(e.subjectId) > 0)
+            .filter((e) => Number(e.classId) === cid && String(e.examName || "").trim() === examName && Number(e.subjectId) > 0 && matchesResultInclusion(e, e.subjectId))
             .forEach((e) => subIdsSet.add(Number(e.subjectId)));
           const colSubIds = Array.from(subIdsSet).sort((a, b) => getSubjectLabel(a).localeCompare(getSubjectLabel(b)));
+          if (colSubIds.length === 0) {
+            printBtn.disabled = true;
+            marksMount.innerHTML = `<div class="empty-state">चुने गए फ़िल्टर${rScopeTag ? ` (${escapeHtml(rScopeTag)})` : ""} के लिए इस परीक्षा में कोई विषय उपलब्ध नहीं है।</div>`;
+            return;
+          }
 
           const paintMatrixTable = () => {
             const studentSummaries = classStudents.map((stu, idx) => {
@@ -2302,6 +2652,7 @@
         const examName = examSel.value || "";
         const subId = Number(subSel.value || 0);
         const orient = getSelectedPrintOrientation();
+        const rScopeTag = getResultInclusionScopeTag();
 
         // 1. PARENTS PDF
         if (session.role === "PARENTS") {
@@ -2316,7 +2667,10 @@
           const rows = marksList.filter((m) => {
             if (!childIds.has(Number(m.studentId))) return false;
             const ex = examMap.get(Number(m.examId));
-            return !examName || (ex?.examName || m.examName || "") === examName;
+            const nm = ex?.examName || m.examName || "";
+            if (examName && nm !== examName) return false;
+            if (!matchesResultInclusion(ex, m.subjectId)) return false;
+            return true;
           });
           const bodyHtml = `
             <table>
@@ -2353,16 +2707,19 @@
               </tbody>
             </table>
           `;
+          const parentSub = [examName || "समस्त परीक्षाएं", rScopeTag].filter(Boolean).join(" — ");
+          const parentMeta = [`कुल प्रविष्टियाँ: ${rows.length}`];
+          if (rScopeTag) parentMeta.push(`विषय श्रेणी: ${rScopeTag}`);
           openBrandedPrintDocument({
             session,
             title: "विद्यार्थी परीक्षा परिणाम पत्रक",
-            subtitle: examName || "समस्त परीक्षाएं",
-            metaItems: [`कुल प्रविष्टियाँ: ${rows.length}`],
+            subtitle: parentSub,
+            metaItems: parentMeta,
             bodyHtml,
             landscape: false,
             orientation: orient,
             extraCss: buildExamsPrintCss(orient !== "landscape"),
-            activityLabel: `Parent Marks PDF (${examName || "All"})`
+            activityLabel: `Parent Marks PDF (${examName || "All"}${rScopeTag ? ` | ${resultInclusionFilter}` : ""})`
           });
           return;
         }
@@ -2380,6 +2737,10 @@
         if (examName && subId > 0) {
           const subLabel = getSubjectLabel(subId);
           const activeExam = findMatchingExam(cid, examName, subId);
+          if (activeExam && !matchesResultInclusion(activeExam, subId)) {
+            showToast(`चुना गया विषय वर्तमान ${rScopeTag || resultInclusionFilter} फ़िल्टर में शामिल नहीं है।`);
+            return;
+          }
           const maxMarks = Number(activeExam?.maxMarks || 100);
           const passingMarks = Number(activeExam?.passingMarks ?? activeExam?.minPassingMarks ?? Math.round(maxMarks * 0.33));
 
@@ -2478,16 +2839,19 @@
             </div>
           `;
 
+          const specMeta = [
+            `कक्षा: ${clsLabel}`,
+            `परीक्षा: ${examName}`,
+            `विषय: ${subLabel}`,
+            `पूर्णांक: ${maxMarks} (उत्तीर्णांक: ${passingMarks})`
+          ];
+          if (rScopeTag) specMeta.push(`विषय श्रेणी: ${rScopeTag}`);
+
           openBrandedPrintDocument({
             session,
             title: "विषयवार परीक्षा अंक प्रविष्टि पत्रक",
-            subtitle: `${clsLabel} — ${examName} — विषय: ${subLabel}`,
-            metaItems: [
-              `कक्षा: ${clsLabel}`,
-              `परीक्षा: ${examName}`,
-              `विषय: ${subLabel}`,
-              `पूर्णांक: ${maxMarks} (उत्तीर्णांक: ${passingMarks})`
-            ],
+            subtitle: `${clsLabel} — ${examName} — विषय: ${subLabel}${rScopeTag ? ` (${rScopeTag})` : ""}`,
+            metaItems: specMeta,
             bodyHtml,
             landscape: false,
             orientation: orient,
@@ -2505,15 +2869,26 @@
           const ex = examMap.get(Number(m.examId));
           const nm = ex?.examName || m.examName || "";
           if (examName && nm !== examName) return false;
+          if (!matchesResultInclusion(ex, m.subjectId)) return false;
           return true;
         });
 
         if (examName) {
-          const subIdsSet = new Set(matchingMarks.map((m) => Number(m.subjectId)).filter((x) => x > 0));
+          const subIdsSet = new Set();
+          matchingMarks.forEach((m) => {
+            const sId = Number(m.subjectId || 0);
+            if (sId <= 0) return;
+            const exObj = examMap.get(Number(m.examId)) || findMatchingExam(cid, examName, sId);
+            if (matchesResultInclusion(exObj, sId)) subIdsSet.add(sId);
+          });
           examsList
-            .filter((e) => Number(e.classId) === cid && e.examName === examName && Number(e.subjectId) > 0)
+            .filter((e) => Number(e.classId) === cid && String(e.examName || "").trim() === examName && Number(e.subjectId) > 0 && matchesResultInclusion(e, e.subjectId))
             .forEach((e) => subIdsSet.add(Number(e.subjectId)));
           const colSubIds = Array.from(subIdsSet).sort((a, b) => getSubjectLabel(a).localeCompare(getSubjectLabel(b)));
+          if (colSubIds.length === 0) {
+            showToast(`चुने गए फ़िल्टर${rScopeTag ? ` (${rScopeTag})` : ""} के अनुसार इस परीक्षा में कोई विषय उपलब्ध नहीं है।`);
+            return;
+          }
 
           const pdfMatrixRows = classStudents.map((stu) => {
             let sumObt = 0, sumMax = 0, hasAnyScore = false;
@@ -2583,16 +2958,18 @@
           `;
 
           const defaultLand = colSubIds.length >= 5;
+          const consolMeta = [`कक्षा: ${clsLabel}`, `परीक्षा: ${examName}`, `कुल विद्यार्थी: ${classStudents.length}`, `विषय: ${colSubIds.length}`];
+          if (rScopeTag) consolMeta.push(`विषय श्रेणी: ${rScopeTag}`);
           openBrandedPrintDocument({
             session,
             title: "कक्षावार समग्र परीक्षा अंक तालिका",
-            subtitle: `${clsLabel} — ${examName} (सभी विषय)`,
-            metaItems: [`कक्षा: ${clsLabel}`, `परीक्षा: ${examName}`, `कुल विद्यार्थी: ${classStudents.length}`],
+            subtitle: `${clsLabel} — ${examName} (${rScopeTag || "सभी विषय"})`,
+            metaItems: consolMeta,
             bodyHtml,
             landscape: defaultLand,
             orientation: orient,
             extraCss: buildExamsPrintCss(orient === "portrait" || (orient === "auto" && !defaultLand)),
-            activityLabel: `${clsLabel} | ${examName} | All Subjects`
+            activityLabel: `${clsLabel} | ${examName} | ${rScopeTag || "All Subjects"}`
           });
           return;
         }
@@ -2612,8 +2989,20 @@
         populateSubjectsForSelectedClass();
         renderMarksView();
       });
-      examSel.addEventListener("change", renderMarksView);
+      examSel.addEventListener("change", () => {
+        populateSubjectsForSelectedClass(subSel.value);
+        renderMarksView();
+      });
       subSel.addEventListener("change", renderMarksView);
+      resultFilterBar?.querySelectorAll(".vt-rfilter-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextFilter = btn.getAttribute("data-rfilter") || "ALL";
+          if (nextFilter === resultInclusionFilter) return;
+          resultInclusionFilter = nextFilter;
+          populateSubjectsForSelectedClass(subSel.value);
+          renderMarksView();
+        });
+      });
 
       // ==================== DATA LOADER ====================
       const loadExams = async (force = false) => {
