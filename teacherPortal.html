@@ -1085,18 +1085,22 @@
                 if (btnCl) btnCl.style.display = "none";
                 btnHalf.style.display = "none";
               } else {
-                const m1Now = String(todaySelfAttRecord?.meeting1Status || "").trim().toUpperCase();
-                const m2Now = String(todaySelfAttRecord?.meeting2Status || "").trim().toUpperCase();
+                const rawM1Now = String(todaySelfAttRecord?.meeting1Status || todaySelfAttRecord?.status || "").trim().toUpperCase();
+                const rawM2Now = String(todaySelfAttRecord?.meeting2Status || rawM1Now || "").trim().toUpperCase();
+                const m1Now = rawM1Now === "HALF_DAY" ? "PRESENT" : (rawM1Now === "CL" || rawM1Now === "L" ? "LEAVE" : rawM1Now);
+                const m2Now = rawM2Now === "HALF_DAY" ? "ABSENT" : (rawM2Now === "CL" || rawM2Now === "L" ? "LEAVE" : rawM2Now);
                 let prettyStatus = teacherDayEval.statusLabel;
                 if (m1Now === "LEAVE" && m2Now === "PRESENT") prettyStatus = "आधा दिन (M1: CL • M2: P)";
+                else if (m1Now === "ABSENT" && m2Now === "PRESENT") prettyStatus = "आधा दिन (M1: A • M2: P)";
                 else if (m1Now === "PRESENT" && m2Now === "LEAVE") prettyStatus = "आधा दिन (M1: P • M2: CL)";
+                else if (m1Now === "PRESENT" && m2Now === "ABSENT") prettyStatus = "आधा दिन (M1: P • M2: A)";
                 else if (m1Now === "LEAVE" && m2Now === "LEAVE") prettyStatus = "अवकाश (CL)";
                 else if (m1Now === "PRESENT" && m2Now === "PRESENT") prettyStatus = "उपस्थित (P)";
                 badgeEl.textContent = prettyStatus;
                 badgeEl.className = "badge " + (
                   teacherDayEval.isEffectivePresentNow
                     ? "badge-success"
-                    : (m1Now === "LEAVE" || m2Now === "LEAVE" ? "badge-primary" : "badge-danger")
+                    : (m1Now === "LEAVE" || m2Now === "LEAVE" || m1Now === "PRESENT" || m2Now === "PRESENT" ? "badge-primary" : "badge-danger")
                 );
 
                 if (teacherDayEval.isLockedByAdmin) {
@@ -1318,7 +1322,8 @@
           const [
             students, attendance, homework,
             rawExams, rawExamDefs, rawExamTimeTables, rawMarks,
-            liveNotifs, busRoutes, feeStructures, feePayments
+            liveNotifs, busRoutes, feeStructures, feePayments,
+            homeworkDefaultsNode
           ] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "attendance", force).catch(() => []),
@@ -1330,7 +1335,8 @@
             fetchTeacherLiveNotifications(session, force).catch(() => []),
             fetchSchoolEntity(session, "bus_routes", force).catch(() => []),
             fetchSchoolEntity(session, "fee_structures", force).catch(() => []),
-            fetchSchoolEntity(session, "fee_payments", force).catch(() => [])
+            fetchSchoolEntity(session, "fee_payments", force).catch(() => []),
+            rtdbGet(session.dataUrl, `${session.nodeName}/system_config/homework_defaults`, session.webApiKey).catch(() => null)
           ]);
           if (myLoadSeq !== portalLoadSeq) return;
 
@@ -1747,7 +1753,10 @@
             }
             return d.toISOString().slice(0, 10);
           };
-          const cutoffHwIso = findWorkingDaysAgoIso(7);
+          const allowedHwDays = new Set([7, 10, 15, 30]);
+          const parsedHwTabDays = Number(homeworkDefaultsNode?.homeworkTabUncheckedWorkingDays || 15);
+          const effectiveHwAlertDays = allowedHwDays.has(parsedHwTabDays) ? parsedHwTabDays : 15;
+          const cutoffHwIso = findWorkingDaysAgoIso(effectiveHwAlertDays);
           const latestHwMap = new Map(); // classId|subId|studentId -> maxIsoDate
           homework.forEach((h) => {
             if (!h.isChecked) return;
@@ -1800,7 +1809,7 @@
                 html: `
                 <div class="vt-pending-item hw" data-alert-key="${escapeHtml(alertKey)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
                   <div style="flex:1 1 240px;">
-                    <div style="font-weight:800;font-size:14px;color:#1e3a8a;">📚 7 कार्यदिवस से लंबित गृहकार्य जांच (${hwPendingGroups.length} विषय)</div>
+                    <div style="font-weight:800;font-size:14px;color:#1e3a8a;">📚 ${effectiveHwAlertDays} कार्यदिवस से लंबित गृहकार्य जांच (${hwPendingGroups.length} विषय)</div>
                     <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
                       ${hwPendingGroups.slice(0, 3).map((g) => `${escapeHtml(g.className)} • ${escapeHtml(g.subjectName)}: ${g.overdueCnt}/${g.total} विद्यार्थी बाकी`).join("<br>")}
                     </div>
