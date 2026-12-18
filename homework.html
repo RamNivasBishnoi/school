@@ -284,6 +284,21 @@
       const draftMap = new Map();
       let activeStatusFilter = "ALL"; // ALL | CHECKED | DOUBLE_CHECKED | NOT_CHECKED | HAS_NOTES
 
+      const isStudentAbsentOnDate = (studentId, targetIso) => {
+        const cleanDate = toIsoDate(targetIso);
+        if (!cleanDate) return false;
+        const rec = (attendanceList || []).find((a) =>
+          String(a.targetType || "").toUpperCase() === "STUDENT" &&
+          Number(a.targetId || a.studentId || 0) === Number(studentId) &&
+          toIsoDate(a.date) === cleanDate
+        );
+        if (!rec) return false;
+        const m1 = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
+        const m2 = String(rec.meeting2Status || "").trim().toUpperCase();
+        const isAbsToken = (tok) => tok === "ABSENT" || tok === "A" || tok === "अनुपस्थित";
+        return isAbsToken(m1) || (!m1 && isAbsToken(m2));
+      };
+
       const updateSummary = () => {
         let done = 0;
         for (const v of draftMap.values()) if (v.isChecked) done++;
@@ -476,10 +491,13 @@
             latestDate = isoDate;
           }
 
+          const isAbsentOnDate = isStudentAbsentOnDate(sid, isoDate);
+
           return {
             stu,
             sid,
             draft,
+            isAbsentOnDate,
             effChecked,
             effDouble,
             effNotes,
@@ -548,10 +566,13 @@
                 </tr>
               </thead>
               <tbody>
-                ${filtered.map(({ stu, sid, draft, effDouble, latestDate, checkCountInWindow }) => `
-                  <tr>
+                ${filtered.map(({ stu, sid, draft, isAbsentOnDate, effDouble, latestDate, checkCountInWindow }) => {
+                  const rowDisabled = isHwBlocked || isAbsentOnDate;
+                  return `
+                  <tr style="${isAbsentOnDate ? "background:#fef2f2;" : ""}">
                     <td>
                       <strong>${escapeHtml(stu.fullName || "-")}</strong>
+                      ${isAbsentOnDate ? `<span class="badge" style="margin-left:4px;font-size:10px;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;">अनुपस्थित (Absent)</span>` : ""}
                       ${effDouble ? `<span class="badge badge-primary" style="margin-left:4px;font-size:10px;">✓✓ डबल</span>` : ""}
                       <div style="font-size:11.5px;color:var(--text-muted);">
                         Roll: ${escapeHtml(stu.rollNo || "-")} • ${escapeHtml(stu.fatherName || "")}
@@ -560,17 +581,18 @@
                     </td>
                     <td>
                       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                        <button type="button" class="btn btn-sm hw-toggle-btn ${draft.isChecked ? "btn-accent" : "btn-outline"}" data-sid="${sid}" ${isHwBlocked ? "disabled" : ""}>
-                          ${draft.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण"}
+                        <button type="button" class="btn btn-sm hw-toggle-btn ${isAbsentOnDate ? "btn-outline" : (draft.isChecked ? "btn-accent" : "btn-outline")}" data-sid="${sid}" ${rowDisabled ? "disabled" : ""} style="${isAbsentOnDate ? "background:#fee2e2;color:#991b1b;border-color:#fca5a5;opacity:0.9;" : ""}">
+                          ${isAbsentOnDate ? "❌ अनुपस्थित (Absent)" : (draft.isChecked ? "✓ पूर्ण (Checked)" : "✗ अपूर्ण")}
                         </button>
-                        ${!isHwBlocked ? `<button type="button" class="btn btn-sm btn-soft hw-20slots-btn" data-sid="${sid}" title="20 स्लॉट देखें, जोड़ें, डिलीट व रिस्टोर करें">📋 20 स्लॉट</button>` : ""}
+                        ${!isHwBlocked ? `<button type="button" class="btn btn-sm btn-soft hw-20slots-btn" data-sid="${sid}" ${isAbsentOnDate ? "disabled" : ""} title="${isAbsentOnDate ? "विद्यार्थी अनुपस्थित है" : "20 स्लॉट देखें, जोड़ें, डिलीट व रिस्टोर करें"}">📋 20 स्लॉट</button>` : ""}
                       </div>
                     </td>
                     <td>
-                      <input type="text" class="hw-rem-inp" data-sid="${sid}" value="${escapeHtml(draft.remarks)}" placeholder="${isHwBlocked ? "बंद (केवल 6+)" : "वैकल्पिक टिप्पणी"}" ${isHwBlocked ? "disabled" : ""} style="min-height:36px;padding:6px 8px;min-width:130px;" />
+                      <input type="text" class="hw-rem-inp" data-sid="${sid}" value="${escapeHtml(draft.remarks)}" placeholder="${isAbsentOnDate ? "अनुपस्थित — बंद" : (isHwBlocked ? "बंद (केवल 6+)" : "वैकल्पिक टिप्पणी")}" ${rowDisabled ? "disabled" : ""} style="min-height:36px;padding:6px 8px;min-width:130px;" />
                     </td>
                   </tr>
-                `).join("")}
+                `;
+                }).join("")}
               </tbody>
             </table>
           </div>
@@ -579,6 +601,11 @@
         if (!isHwBlocked) {
           mount.querySelectorAll(".hw-toggle-btn").forEach((btn) => {
             btn.addEventListener("click", () => {
+              const sid = Number(btn.getAttribute("data-sid"));
+              if (isStudentAbsentOnDate(sid, isoDate)) {
+                showToast("यह विद्यार्थी चुनी गई तिथि को अनुपस्थित (Absent) है — गृहकार्य जांच बंद है।", true);
+                return;
+              }
               // Immediate check for both checked/unchecked button taps when teacher is Absent/Leave/Half-Day blocked
               if (session.role === "TEACHER" && myTeacherId > 0) {
                 const tEval = evaluateWebTeacherDayStatus(
@@ -595,7 +622,6 @@
                   return;
                 }
               }
-              const sid = Number(btn.getAttribute("data-sid"));
               const entry = draftMap.get(sid);
               if (!entry) return;
               entry.isChecked = !entry.isChecked;
@@ -658,6 +684,7 @@
           let saved = 0;
 
           for (const [sid, entry] of draftMap.entries()) {
+            if (isStudentAbsentOnDate(sid, isoDate)) continue;
             const targetId = entry.existing?.id
               ? Number(entry.existing.id)
               : await allocateNextEntityId(session, "maxHomeworkCheckId", hwRecords);
@@ -1015,7 +1042,7 @@
             isTch ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
             isTch ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             isTch ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
-            isTch ? fetchSchoolEntity(session, "attendance", true).catch(() => []) : Promise.resolve([]),
+            fetchSchoolEntity(session, "attendance", true).catch(() => []),
             isTch ? fetchSchoolEntity(session, "holidays", force).catch(() => []) : Promise.resolve([]),
             isTch
               ? fetchSchoolEntity(session, "School_Timing", force).catch(async () =>
