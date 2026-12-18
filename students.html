@@ -1305,6 +1305,15 @@
 
       // ==================== CLASS TEACHER STUDENT PROFILE PERMISSIONS ADMIN MODAL ====================
       let stuPermDraft = { classes: {} };
+      let originalStuPermDraft = { classes: {} };
+
+      const updateStuPermSaveBtnState = () => {
+        const btn = document.getElementById("saveStuPermBtn");
+        if (!btn) return;
+        const hasChanges = JSON.stringify(stuPermDraft) !== JSON.stringify(originalStuPermDraft);
+        btn.disabled = !hasChanges;
+        btn.style.opacity = hasChanges ? "1" : "0.6";
+      };
 
       const ensureClassDraft = (cid) => {
         const key = String(Number(cid));
@@ -1348,9 +1357,13 @@
         listEl.querySelectorAll(".stu-perm-field-sel").forEach((sel) => {
           sel.addEventListener("change", () => {
             const fk = sel.getAttribute("data-fkey");
-            if (fk) pol.fields[fk] = sel.value;
+            if (fk) {
+              pol.fields[fk] = sel.value;
+              updateStuPermSaveBtnState();
+            }
           });
         });
+        updateStuPermSaveBtnState();
       };
 
       openStuPermBtn?.addEventListener("click", async () => {
@@ -1358,6 +1371,7 @@
         const freshPerms = await fetchStudentProfilePermissions(session).catch(() => studentProfilePerms);
         studentProfilePerms = freshPerms;
         stuPermDraft = JSON.parse(JSON.stringify(freshPerms && freshPerms.classes ? freshPerms : { classes: {} }));
+        originalStuPermDraft = JSON.parse(JSON.stringify(stuPermDraft));
         const sel = document.getElementById("stuPermClassSelect");
         sel.innerHTML = editableClassesList.map((c) => `<option value="${c.id}">${escapeHtml(classMap.get(Number(c.id)))}</option>`).join("");
         const curCls = document.getElementById("classFilter")?.value;
@@ -1365,6 +1379,7 @@
           sel.value = String(curCls);
         }
         renderStuPermFields();
+        updateStuPermSaveBtnState();
         stuPermModal.classList.add("open");
       });
 
@@ -1404,6 +1419,7 @@
           };
         });
         showToast("वर्तमान कक्षा की अनुमतियां सभी कक्षाओं पर लागू कर दी गईं — सहेजने के लिए 'अनुमतियां सहेजें' दबाएं।");
+        updateStuPermSaveBtnState();
       });
 
       document.getElementById("saveStuPermBtn")?.addEventListener("click", async () => {
