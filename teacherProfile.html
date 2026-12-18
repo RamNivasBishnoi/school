@@ -401,7 +401,9 @@
             icon = "✅";
             style = "background:#dcfce7;color:#14532d;border:1.5px solid #22c55e;font-weight:800;";
           } else if (p1 || p2) {
-            label = "अर्ध-दिवस (Half Day)";
+            const s1 = p1 ? "P" : l1 ? "CL" : "A";
+            const s2 = p2 ? "P" : l2 ? "CL" : "A";
+            label = `आधा दिन (M1: ${s1} • M2: ${s2})`;
             icon = "🕒";
             style = "background:#fef3c7;color:#78350f;border:1.5px solid #f59e0b;font-weight:800;";
           } else if (l1 || l2) {
