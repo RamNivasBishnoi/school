@@ -203,6 +203,7 @@
         <span>🕒 कालांश समय-सारणी प्रबंधक (Time Table)</span>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm no-print" id="openAddPeriodBtn" style="display:none;">➕ कालांश जोड़ें</button>
+          <button type="button" class="btn btn-sm no-print" id="openSubModalBtn" style="display:none;background:#ea580c;color:#ffffff;border:1px solid #c2410c;font-weight:800;">📢 प्रतिस्थापन (Substitution)</button>
           <button type="button" class="btn btn-soft btn-sm no-print" id="openCopyDayBtn" style="display:none;">📋 एक दिन कॉपी करें</button>
           <button type="button" class="btn btn-accent btn-sm no-print" id="openBusRouteTimingBtn" style="display:none;">🚌 बस रूट समय</button>
           <button type="button" class="btn btn-soft btn-sm no-print" id="openPrintDialogBtn">🖨️ प्रिंट / PDF</button>
@@ -240,6 +241,14 @@
       </div>
 
       <div id="periodsMount" class="loader-wrap">कालांश समय-सारणी लोड हो रही है...</div>
+    </section>
+
+    <section class="card no-print" id="todaySubSummaryCard" style="display:none;margin-top:14px;">
+      <div class="card-title">
+        <span>📢 आज के कालांश प्रतिस्थापन आदेश (Today's Substitution Orders)</span>
+        <button type="button" class="btn btn-sm" id="openSubFromCardBtn" style="background:#ea580c;color:#fff;border:none;font-weight:800;">➕ नया आदेश जारी करें</button>
+      </div>
+      <div id="todaySubCardBody"></div>
     </section>
 
     <div id="appOnlyMount"></div>
@@ -475,16 +484,105 @@
     </div>
   </div>
 
+  <!-- Period Substitution Order Modal (Admin & Standard User) -->
+  <div class="modal-backdrop" id="periodSubModal" role="dialog" aria-modal="true" aria-labelledby="periodSubModalTitle">
+    <div class="modal-dialog" style="max-width:680px;">
+      <div class="modal-head" style="background:linear-gradient(135deg,#9a3412,#ea580c);color:#ffffff;">
+        <h3 id="periodSubModalTitle" style="color:#ffffff;">📢 कालांश प्रतिस्थापन आदेश (Period Substitution)</h3>
+        <button type="button" class="btn btn-soft btn-sm" id="closeSubModalX">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:76vh;overflow-y:auto;">
+        <div id="subHoursBanner" style="border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;font-weight:700;"></div>
+        <div id="subFormErr" class="alert-box alert-danger" style="display:none;margin-bottom:10px;"></div>
+
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label for="subPeriodNo">कालांश (प्रथम से अंतिम कालांश के भीतर) *</label>
+            <select id="subPeriodNo" class="form-control"></select>
+          </div>
+          <div class="form-group">
+            <label for="subClassId">कक्षा *</label>
+            <select id="subClassId" class="form-control"></select>
+          </div>
+        </div>
+
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label for="subSubjectId">विषय *</label>
+            <select id="subSubjectId" class="form-control"></select>
+          </div>
+          <div class="form-group">
+            <label for="subTeacherId">प्रतिस्थापन अध्यापक (Substitute Teacher) *</label>
+            <select id="subTeacherId" class="form-control"></select>
+          </div>
+        </div>
+
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-group">
+            <label for="subAbsentTeacherId">अनुपस्थित / मूल अध्यापक (वैकल्पिक)</label>
+            <select id="subAbsentTeacherId" class="form-control"></select>
+          </div>
+          <div class="form-group" style="display:flex;align-items:flex-end;gap:10px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;cursor:pointer;margin-bottom:8px;">
+              <input type="checkbox" id="subRepeatChk" style="width:18px;height:18px;accent-color:#ea580c;" />
+              दोहराएं (Repeat)
+            </label>
+            <select id="subRepeatCount" class="form-control" style="max-width:110px;">
+              <option value="2">2 बार</option>
+              <option value="3">3 बार</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
+            <label for="subCustomMsg" style="margin:0;">घोषणा / सूचना संदेश (टैग सहित मैन्युअल संपादित करें)</label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-soft btn-sm" id="subResetMsgBtn">↺ डिफ़ॉल्ट संदेश</button>
+              <button type="button" class="btn btn-accent btn-sm" id="subPreviewAudioBtn">🔊 घोषणा पूर्वावलोकन सुनें</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+            <button type="button" class="btn btn-outline btn-sm sub-tag-chip" data-tag="<अध्यापक नाम>">+ &lt;अध्यापक नाम&gt;</button>
+            <button type="button" class="btn btn-outline btn-sm sub-tag-chip" data-tag="<कक्षा>">+ &lt;कक्षा&gt;</button>
+            <button type="button" class="btn btn-outline btn-sm sub-tag-chip" data-tag="<विषय>">+ &lt;विषय&gt;</button>
+            <button type="button" class="btn btn-outline btn-sm sub-tag-chip" data-tag="<कालांश>">+ &lt;कालांश&gt;</button>
+          </div>
+          <textarea id="subCustomMsg" class="form-control" rows="3" maxlength="400"></textarea>
+          <div id="subMsgPreviewText" style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;font-size:12px;color:#1e293b;font-weight:600;"></div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+          <button type="button" class="btn btn-soft btn-sm" id="cancelSubModalBtn">बंद करें</button>
+          <button type="button" class="btn btn-primary btn-sm" id="issueSubOrderBtn" style="background:#ea580c;border-color:#ea580c;font-weight:800;">📢 प्रतिस्थापन आदेश जारी करें</button>
+        </div>
+
+        <hr style="margin:14px 0;border:none;border-top:1px solid #e2e8f0;" />
+        <div style="font-size:13.5px;font-weight:800;color:#0f172a;margin-bottom:8px;">📋 आज के जारी प्रतिस्थापन आदेश व स्थिति</div>
+        <div id="todaySubOrdersMount"></div>
+      </div>
+    </div>
+  </div>
+
   <script type="module">
     import {
       requireWebAuth,
       initAppShell,
+      rtdbGet,
+      rtdbPut,
+      rtdbDelete,
+      resolveSchoolPath,
+      emitLiveSignal,
       fetchSchoolEntity,
       allocateNextEntityId,
       saveSchoolEntityItem,
       deleteSchoolEntityItem,
       resolveTeacherScope,
       resolvePeriodTimingsFromSchoolTiming,
+      isWithinSchoolPeriodHoursWeb,
+      getLocalIsoDate,
+      getWebTrustedDate,
+      getWebTrustedTodayIso,
       renderAppOnlyNoticeBox,
       openBrandedPrintDocument,
       openBusRouteTimingModal,
@@ -492,6 +590,7 @@
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
+    import { formatSubstitutionMessageWithTags } from "./assets/web-experience-hub.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
@@ -529,6 +628,7 @@
       const tchSel = document.getElementById("teacherFilter");
       const modeTabsBar = document.getElementById("modeTabsBar");
       const addPeriodBtn = document.getElementById("openAddPeriodBtn");
+      const subModalBtn = document.getElementById("openSubModalBtn");
       const copyDayBtn = document.getElementById("openCopyDayBtn");
       const busTimingBtn = document.getElementById("openBusRouteTimingBtn");
       const openPrintDialogBtn = document.getElementById("openPrintDialogBtn");
@@ -542,6 +642,8 @@
       let subjectsList = [];
       let periodsList = [];
       let assignmentsList = [];
+      let schoolTimingNode = null;
+      let todaySubOrdersList = [];
       let timingByPeriodNo = new Map();
       let activeTimingLabel = "";
       let classMap = new Map();
@@ -563,6 +665,7 @@
       if (isStandardUser) {
         modeTabsBar.style.display = "flex";
         addPeriodBtn.style.display = "";
+        subModalBtn.style.display = "";
         copyDayBtn.style.display = "";
         busTimingBtn.style.display = "";
         busTimingBtn.addEventListener("click", () => openBusRouteTimingModal(session, () => loadPeriods(true)));
@@ -1894,6 +1997,331 @@
         });
       });
 
+      // =========================================================================
+      // Period Substitution Management (Bounded to First..Last School Period + Preview + Status)
+      // =========================================================================
+      const DEFAULT_SUB_TEMPLATE = "<अध्यापक नाम> जी, आज <कालांश> में कृपया <कक्षा> (<विषय>) का प्रतिस्थापन कालांश लें।";
+      const periodSubModal = document.getElementById("periodSubModal");
+      const subHoursBanner = document.getElementById("subHoursBanner");
+      const subFormErr = document.getElementById("subFormErr");
+      const subPeriodNo = document.getElementById("subPeriodNo");
+      const subClassId = document.getElementById("subClassId");
+      const subSubjectId = document.getElementById("subSubjectId");
+      const subTeacherId = document.getElementById("subTeacherId");
+      const subAbsentTeacherId = document.getElementById("subAbsentTeacherId");
+      const subRepeatChk = document.getElementById("subRepeatChk");
+      const subRepeatCount = document.getElementById("subRepeatCount");
+      const subCustomMsg = document.getElementById("subCustomMsg");
+      const subMsgPreviewText = document.getElementById("subMsgPreviewText");
+      const todaySubOrdersMount = document.getElementById("todaySubOrdersMount");
+      const todaySubSummaryCard = document.getElementById("todaySubSummaryCard");
+      const todaySubCardBody = document.getElementById("todaySubCardBody");
+
+      const fmtSubClock = (ms) => {
+        const n = Number(ms || 0);
+        if (n <= 0) return "";
+        try {
+          return new Date(n).toLocaleTimeString("hi-IN", { hour: "2-digit", minute: "2-digit" });
+        } catch (_) {
+          return "";
+        }
+      };
+
+      const renderTodaySubOrdersMarkup = (orders) => {
+        if (!orders || orders.length === 0) {
+          return `<div class="empty-state" style="padding:14px;">आज अभी कोई कालांश प्रतिस्थापन आदेश जारी नहीं किया गया है।</div>`;
+        }
+        return orders.map((o) => {
+          const alertCnt = Number(o.announceCount || 0);
+          const alertTm = fmtSubClock(o.announcedAtMs);
+          const ackCnt = Number(o.ackCount || 0);
+          const ackTm = fmtSubClock(o.acknowledgedAtMs);
+          const resolvedMsg = formatSubstitutionMessageWithTags(o);
+          return `
+            <div style="border:1.5px solid ${ackCnt > 0 ? "#86efac" : "#fdba74"};background:${ackCnt > 0 ? "#f0fdf4" : "#fff7ed"};border-radius:12px;padding:10px 12px;margin-bottom:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <strong style="font-size:13.5px;color:#0f172a;">कालांश ${escapeHtml(o.periodNumber)} (${escapeHtml(o.periodTimeLabel || "-")}) • ${escapeHtml(o.className || "-")} (${escapeHtml(o.subjectName || "-")})</strong>
+                  <div style="font-size:12.5px;font-weight:700;color:#9a3412;margin-top:2px;">
+                    👩‍🏫 प्रतिस्थापन: ${escapeHtml(o.substituteTeacherName || "-")}
+                    ${o.absentTeacherName ? ` <span style="color:#475569;font-weight:600;">(मूल: ${escapeHtml(o.absentTeacherName)})</span>` : ""}
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${isStandardUser ? `<button type="button" class="btn btn-soft btn-sm sub-preview-row-btn" data-id="${escapeHtml(o.id)}" title="आवाज़ सुनें">🔊</button>` : ""}
+                  ${isStandardUser ? `<button type="button" class="btn btn-danger btn-sm sub-del-row-btn" data-id="${escapeHtml(o.id)}" title="हटाएं">🗑️</button>` : ""}
+                </div>
+              </div>
+              <div style="font-size:12px;color:#334155;margin-top:5px;">${escapeHtml(resolvedMsg)}</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:7px;font-size:11.5px;font-weight:700;">
+                <span style="padding:3px 8px;border-radius:999px;background:#e0f2fe;color:#075985;">
+                  🔔 अलर्ट/घोषणा: ${alertCnt > 0 ? `${alertTm || "भेजा गया"} (${alertCnt} बार)` : "प्रतीक्षारत (0 बार)"}
+                </span>
+                <span style="padding:3px 8px;border-radius:999px;background:${ackCnt > 0 ? "#dcfce7" : "#fef3c7"};color:${ackCnt > 0 ? "#166534" : "#92400e"};">
+                  ${ackCnt > 0 ? `✓ OK क्लिक: ${ackTm || "पुष्ट"} (${ackCnt} बार)` : "⏳ OK लंबित (0 बार)"}
+                </span>
+                ${o.outsideSchoolHours ? `<span style="padding:3px 8px;border-radius:999px;background:#fae8ff;color:#86198f;">🔕 समय बाहर (केवल पॉपअप/नोटिफिकेशन)</span>` : ""}
+              </div>
+            </div>
+          `;
+        }).join("");
+      };
+
+      const wireSubOrderRowActions = (container) => {
+        container.querySelectorAll(".sub-preview-row-btn").forEach((b) => {
+          b.addEventListener("click", () => {
+            const ord = todaySubOrdersList.find((x) => String(x.id) === String(b.getAttribute("data-id")));
+            if (!ord || !("speechSynthesis" in window)) return;
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(formatSubstitutionMessageWithTags(ord));
+            u.lang = "hi-IN";
+            u.rate = 0.96;
+            window.speechSynthesis.speak(u);
+          });
+        });
+        container.querySelectorAll(".sub-del-row-btn").forEach((b) => {
+          b.addEventListener("click", async () => {
+            const id = b.getAttribute("data-id");
+            if (!id || !confirm("क्या आप इस प्रतिस्थापन आदेश को हटाना चाहते हैं?")) return;
+            await rtdbDelete(session.dataUrl, resolveSchoolPath(session, `period_substitutions/${id}`), session.webApiKey).catch(() => {});
+            await emitLiveSignal(session, "period_substitutions", `${session.sessionKey}/period_substitutions/${id}`).catch(() => {});
+            showToast("प्रतिस्थापन आदेश हटाया गया");
+            await loadTodaySubOrders();
+          });
+        });
+      };
+
+      const renderTodaySubOrdersViews = () => {
+        const html = renderTodaySubOrdersMarkup(todaySubOrdersList);
+        if (todaySubOrdersMount) {
+          todaySubOrdersMount.innerHTML = html;
+          wireSubOrderRowActions(todaySubOrdersMount);
+        }
+        if (todaySubSummaryCard && todaySubCardBody) {
+          if (isStandardUser && todaySubOrdersList.length > 0) {
+            todaySubSummaryCard.style.display = "";
+            todaySubCardBody.innerHTML = html;
+            wireSubOrderRowActions(todaySubCardBody);
+          } else {
+            todaySubSummaryCard.style.display = "none";
+          }
+        }
+      };
+
+      const loadTodaySubOrders = async () => {
+        try {
+          const todayIso = getWebTrustedTodayIso(schoolTimingNode) || getLocalIsoDate();
+          const raw = await rtdbGet(session.dataUrl, resolveSchoolPath(session, "period_substitutions"), session.webApiKey).catch(() => null);
+          const hoursInfo = isWithinSchoolPeriodHoursWeb(schoolTimingNode, getWebTrustedDate(schoolTimingNode) || new Date());
+          const all = raw && typeof raw === "object"
+            ? Object.entries(raw).filter(([, v]) => v && typeof v === "object").map(([k, v]) => ({ ...v, id: String(v.id || k) }))
+            : [];
+          todaySubOrdersList = all
+            .filter((o) =>
+              String(o.dateYmd || "").slice(0, 10) === todayIso &&
+              Number(o.periodNumber || 0) >= hoursInfo.firstPeriodNo &&
+              Number(o.periodNumber || 0) <= hoursInfo.lastPeriodNo
+            )
+            .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+          renderTodaySubOrdersViews();
+        } catch (_) {}
+      };
+
+      const buildCurrentSubPreviewDraft = () => {
+        const pNo = Number(subPeriodNo.value || 0);
+        const cid = Number(subClassId.value || 0);
+        const sid = Number(subSubjectId.value || 0);
+        const tid = Number(subTeacherId.value || 0);
+        return {
+          periodNumber: pNo,
+          className: classMap.get(cid) || "",
+          subjectName: subjectMap.get(sid) || "",
+          substituteTeacherName: teacherMap.get(tid) || "",
+          customMessage: subCustomMsg.value || DEFAULT_SUB_TEMPLATE
+        };
+      };
+
+      const refreshSubMessagePreview = () => {
+        const txt = formatSubstitutionMessageWithTags(buildCurrentSubPreviewDraft());
+        subMsgPreviewText.textContent = `पूर्वावलोकन: "${txt}"`;
+      };
+
+      const populateSubModalSubjects = () => {
+        const cid = Number(subClassId.value || 0);
+        const subs = subjectsList
+          .filter((s) => Number(s.classId) === cid)
+          .sort((a, b) => String(a.subjectName || "").localeCompare(String(b.subjectName || "")));
+        subSubjectId.innerHTML = subs.length > 0
+          ? subs.map((s) => `<option value="${s.id}">${escapeHtml(s.subjectName || `Sub ${s.id}`)}</option>`).join("")
+          : `<option value="0">सामान्य विषय</option>`;
+        refreshSubMessagePreview();
+      };
+
+      const openSubstitutionModal = () => {
+        subFormErr.style.display = "none";
+        const hoursInfo = isWithinSchoolPeriodHoursWeb(schoolTimingNode, getWebTrustedDate(schoolTimingNode) || new Date());
+        if (hoursInfo.isWithinHours) {
+          subHoursBanner.style.cssText = "border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;font-weight:700;background:#dcfce7;border:1px solid #86efac;color:#14532d;";
+          subHoursBanner.innerHTML = `✅ वर्तमान समय विद्यालय समय (${escapeHtml(hoursInfo.rangeLabel)} • कालांश ${hoursInfo.firstPeriodNo} से ${hoursInfo.lastPeriodNo}) के भीतर है। अध्यापक को पॉपअप, नोटिफिकेशन व आवाज़ घोषणा तीनों मिलेंगे।`;
+        } else {
+          subHoursBanner.style.cssText = "border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;font-weight:700;background:#fef3c7;border:1px solid #fcd34d;color:#78350f;";
+          subHoursBanner.innerHTML = `🔕 अभी विद्यालय समय (${escapeHtml(hoursInfo.rangeLabel)} • कालांश ${hoursInfo.firstPeriodNo} से ${hoursInfo.lastPeriodNo}) के बाहर है। जारी करने पर अध्यापक को ऐप व वेब में केवल <strong>पॉपअप और नोटिफिकेशन</strong> मिलेगा (आवाज़ घोषणा नहीं होगी)।`;
+        }
+
+        // Strictly populate ONLY firstPeriodNo..lastPeriodNo
+        const periodOpts = [];
+        for (let pNo = hoursInfo.firstPeriodNo; pNo <= hoursInfo.lastPeriodNo; pNo++) {
+          const sl = timingByPeriodNo.get(pNo);
+          const tm = sl?.startTime ? ` (${sl.startTime}${sl.endTime ? ` - ${sl.endTime}` : ""})` : "";
+          periodOpts.push(`<option value="${pNo}">कालांश ${pNo}${escapeHtml(tm)}</option>`);
+        }
+        subPeriodNo.innerHTML = periodOpts.join("");
+
+        subClassId.innerHTML = allClassesList.map((c) => `<option value="${c.id}">${escapeHtml(classDisplayName(c))}</option>`).join("");
+        if (clsSel.value && allClassesList.some((c) => String(c.id) === String(clsSel.value))) {
+          subClassId.value = clsSel.value;
+        }
+        subTeacherId.innerHTML = activeTeachersList.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || `Teacher #${t.id}`)}</option>`).join("");
+        subAbsentTeacherId.innerHTML = `<option value="-1">कोई नहीं / निर्दिष्ट नहीं</option>`
+          + activeTeachersList.map((t) => `<option value="${t.id}">${escapeHtml(t.fullName || `Teacher #${t.id}`)}</option>`).join("");
+
+        if (!subCustomMsg.value.trim()) subCustomMsg.value = DEFAULT_SUB_TEMPLATE;
+        populateSubModalSubjects();
+        loadTodaySubOrders();
+        periodSubModal.classList.add("open");
+      };
+
+      const closeSubModal = () => {
+        try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (_) {}
+        periodSubModal.classList.remove("open");
+      };
+
+      document.getElementById("closeSubModalX")?.addEventListener("click", closeSubModal);
+      document.getElementById("cancelSubModalBtn")?.addEventListener("click", closeSubModal);
+      periodSubModal?.addEventListener("click", (ev) => { if (ev.target === periodSubModal) closeSubModal(); });
+      subModalBtn?.addEventListener("click", openSubstitutionModal);
+      document.getElementById("openSubFromCardBtn")?.addEventListener("click", openSubstitutionModal);
+
+      subClassId?.addEventListener("change", populateSubModalSubjects);
+      subPeriodNo?.addEventListener("change", refreshSubMessagePreview);
+      subSubjectId?.addEventListener("change", refreshSubMessagePreview);
+      subTeacherId?.addEventListener("change", refreshSubMessagePreview);
+      subCustomMsg?.addEventListener("input", refreshSubMessagePreview);
+
+      document.getElementById("subResetMsgBtn")?.addEventListener("click", () => {
+        subCustomMsg.value = DEFAULT_SUB_TEMPLATE;
+        refreshSubMessagePreview();
+      });
+
+      document.querySelectorAll(".sub-tag-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const tag = chip.getAttribute("data-tag") || "";
+          if (!tag || !subCustomMsg) return;
+          const pos = subCustomMsg.selectionStart ?? subCustomMsg.value.length;
+          const v = subCustomMsg.value;
+          const insert = (pos > 0 && !v[pos - 1]?.match(/\s/) ? " " : "") + tag + " ";
+          subCustomMsg.value = v.slice(0, pos) + insert + v.slice(pos);
+          subCustomMsg.focus();
+          refreshSubMessagePreview();
+        });
+      });
+
+      document.getElementById("subPreviewAudioBtn")?.addEventListener("click", () => {
+        const msg = formatSubstitutionMessageWithTags(buildCurrentSubPreviewDraft());
+        if (!("speechSynthesis" in window)) {
+          showToast(`पूर्वावलोकन: ${msg}`);
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(msg);
+        u.lang = "hi-IN";
+        u.rate = 0.96;
+        window.speechSynthesis.speak(u);
+      });
+
+      document.getElementById("issueSubOrderBtn")?.addEventListener("click", async () => {
+        subFormErr.style.display = "none";
+        const hoursInfo = isWithinSchoolPeriodHoursWeb(schoolTimingNode, getWebTrustedDate(schoolTimingNode) || new Date());
+        const pNo = Number(subPeriodNo.value || 0);
+        const cid = Number(subClassId.value || 0);
+        const sid = Number(subSubjectId.value || 0);
+        const tid = Number(subTeacherId.value || 0);
+        const absTid = Number(subAbsentTeacherId.value || -1);
+
+        if (pNo < hoursInfo.firstPeriodNo || pNo > hoursInfo.lastPeriodNo) {
+          subFormErr.textContent = `कालांश केवल प्रथम कालांश (${hoursInfo.firstPeriodNo}) से अंतिम कालांश (${hoursInfo.lastPeriodNo}) के बीच होना चाहिए।`;
+          subFormErr.style.display = "block";
+          return;
+        }
+        if (cid <= 0 || tid <= 0) {
+          subFormErr.textContent = "कृपया कक्षा और प्रतिस्थापन अध्यापक अवश्य चुनें।";
+          subFormErr.style.display = "block";
+          return;
+        }
+
+        const btn = document.getElementById("issueSubOrderBtn");
+        btn.disabled = true;
+        btn.textContent = "जारी हो रहा है...";
+        try {
+          const nowMs = Date.now();
+          const todayIso = getWebTrustedTodayIso(schoolTimingNode) || getLocalIsoDate();
+          const id = `sub_${todayIso}_${pNo}_${cid}_${tid}_${nowMs}`;
+          const sl = timingByPeriodNo.get(pNo);
+          const timeLabel = sl?.startTime ? `${sl.startTime}${sl.endTime ? ` - ${sl.endTime}` : ""}` : `Period ${pNo}`;
+          const rawCustom = (subCustomMsg.value || DEFAULT_SUB_TEMPLATE).trim();
+          const orderObj = {
+            id,
+            dateYmd: todayIso,
+            dayOfWeek: todayKey,
+            periodNumber: pNo,
+            periodTimeLabel: timeLabel,
+            classId: cid,
+            className: classMap.get(cid) || `Class ${cid}`,
+            subjectId: sid,
+            subjectName: subjectMap.get(sid) || "सामान्य विषय",
+            absentTeacherId: absTid > 0 ? absTid : -1,
+            absentTeacherName: absTid > 0 ? (teacherMap.get(absTid) || "") : "",
+            substituteTeacherId: tid,
+            substituteTeacherName: teacherMap.get(tid) || `Teacher ${tid}`,
+            customMessage: rawCustom,
+            message: formatSubstitutionMessageWithTags({
+              periodNumber: pNo,
+              className: classMap.get(cid) || "",
+              subjectName: subjectMap.get(sid) || "",
+              substituteTeacherName: teacherMap.get(tid) || "",
+              customMessage: rawCustom
+            }),
+            isRepeatAnnouncement: Boolean(subRepeatChk.checked),
+            repeatCount: subRepeatChk.checked ? Number(subRepeatCount.value || 2) : 1,
+            outsideSchoolHours: !hoursInfo.isWithinHours,
+            createdBy: session.displayName || session.username || "Admin",
+            createdAtMs: nowMs,
+            updatedAt: nowMs,
+            isDismissed: false,
+            announcedAtMs: 0,
+            announceCount: 0,
+            acknowledgedAtMs: 0,
+            ackCount: 0
+          };
+          await rtdbPut(session.dataUrl, resolveSchoolPath(session, `period_substitutions/${id}`), orderObj, session.webApiKey);
+          await emitLiveSignal(session, "period_substitutions", `${session.sessionKey}/period_substitutions/${id}`);
+          logWebActivity(
+            session,
+            "PERIOD_SUBSTITUTION",
+            `कालांश ${pNo} प्रतिस्थापन आदेश जारी — ${orderObj.substituteTeacherName} (${orderObj.className})`,
+            `${orderObj.subjectName} • ${orderObj.outsideSchoolHours ? "Popup+Notification Only" : "Full Alert"}`
+          ).catch(() => {});
+          showToast(hoursInfo.isWithinHours ? "प्रतिस्थापन आदेश जारी हो गया ✓" : "आदेश जारी (विद्यालय समय बाहर: केवल पॉपअप व नोटिफिकेशन भेजा गया) ✓");
+          await loadTodaySubOrders();
+        } catch (err) {
+          subFormErr.textContent = `त्रुटि: ${err?.message || err}`;
+          subFormErr.style.display = "block";
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "📢 प्रतिस्थापन आदेश जारी करें";
+        }
+      });
+
       daySel.addEventListener("change", renderPeriods);
       clsSel.addEventListener("change", renderPeriods);
       tchSel.addEventListener("change", renderPeriods);
@@ -1912,6 +2340,7 @@
             fetchSchoolEntity(session, "School_Timing", force).catch(() => null)
           ]);
 
+          schoolTimingNode = schoolTiming;
           const resolvedTiming = resolvePeriodTimingsFromSchoolTiming(schoolTiming);
           activeTimingLabel = resolvedTiming.activeTimingLabel || "";
           timingByPeriodNo = resolvedTiming.periodMap || new Map();
@@ -1964,6 +2393,9 @@
 
           syncModeUI();
           renderPeriods();
+          if (isStandardUser) {
+            loadTodaySubOrders().catch(() => {});
+          }
         } catch (err) {
           document.getElementById("periodsMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
