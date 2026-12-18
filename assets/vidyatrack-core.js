@@ -28,6 +28,7 @@ import {
   ANDROID_APK_METADATA_URL,
   ANDROID_APK_DOWNLOAD_URL,
   FALLBACK_APK_VERSION,
+  FALLBACK_APK_CODE,
   RESULT_VERIFICATION_RTDB_URL,
   RESULT_VERIFICATION_ROOT,
   RAJASTHAN_2011_GEOJSON_BASE,
@@ -38,7 +39,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8";
+export const WEB_PORTAL_VERSION = "2.8.161";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -5129,15 +5130,71 @@ export async function maybeShowAndroidApkPopup() {
   const lastDismiss = Number(localStorage.getItem(APK_DISMISS_KEY) || 0);
   if (Date.now() - lastDismiss < 6 * 60 * 60 * 1000) return;
 
-  let versionLabel = FALLBACK_APK_VERSION;
+  const normalizeVerLabel = (rawName, code) => {
+    const clean = String(rawName || "").trim().replace(/^v+/i, "");
+    const base = clean ? `v${clean}` : (code > 0 ? `v${code}` : FALLBACK_APK_VERSION);
+    return code > 0 ? `${base} (Code ${code})` : base;
+  };
+  const normalizeDirectApkUrl = (rawUrl) => {
+    const trimmed = String(rawUrl || "").trim();
+    if (!trimmed) return ANDROID_APK_DOWNLOAD_URL;
+    let out = trimmed.replace("www.dropbox.com", "dl.dropboxusercontent.com");
+    if (out.includes("&dl=0")) out = out.replace("&dl=0", "&dl=1");
+    else if (out.includes("?dl=0")) out = out.replace("?dl=0", "?dl=1");
+    return out;
+  };
+
+  let bestCode = Number(FALLBACK_APK_CODE || 0);
+  let bestName = FALLBACK_APK_VERSION;
+  let bestApkUrl = ANDROID_APK_DOWNLOAD_URL;
+
   try {
-    const res = await fetch(ANDROID_APK_METADATA_URL, { mode: "cors" });
-    if (res.ok) {
-      const meta = await res.json();
-      const elem = meta?.elements?.[0];
-      if (elem?.versionName) versionLabel = `v${elem.versionName} (Code ${elem.versionCode || ""})`;
+    const [metaRes, rtdbRes] = await Promise.allSettled([
+      fetch(ANDROID_APK_METADATA_URL, { mode: "cors", cache: "no-store" }),
+      fetch(`${PRIMARY_RTDB_URL}/Admin_Settings/app_update.json`, { cache: "no-store" })
+    ]);
+
+    const candidates = [];
+    if (metaRes.status === "fulfilled" && metaRes.value.ok) {
+      try {
+        const meta = await metaRes.value.json();
+        const elem = meta?.elements?.[0] || meta || {};
+        const cCode = Number(elem?.versionCode || meta?.versionCode || 0);
+        const cName = elem?.versionName || meta?.versionName || "";
+        const cUrl = elem?.apkUrl || meta?.apkUrl || "";
+        if (cName || cCode > 0) {
+          candidates.push({ code: cCode, name: cName, url: cUrl });
+        }
+      } catch (_) {}
+    }
+
+    if (rtdbRes.status === "fulfilled" && rtdbRes.value.ok) {
+      try {
+        const fbMeta = await rtdbRes.value.json();
+        if (fbMeta && typeof fbMeta === "object") {
+          const cCode = Number(fbMeta.latestVersionCode || fbMeta.versionCode || 0);
+          const cName = fbMeta.latestVersionName || fbMeta.versionName || "";
+          const cUrl = fbMeta.apkDownloadUrl || fbMeta.apkUrl || "";
+          if (cName || cCode > 0) {
+            candidates.push({ code: cCode, name: cName, url: cUrl });
+          }
+        }
+      } catch (_) {}
+    }
+
+    for (const cand of candidates) {
+      if (cand.code > bestCode) {
+        bestCode = cand.code;
+        if (cand.name) bestName = cand.name;
+        if (cand.url) bestApkUrl = normalizeDirectApkUrl(cand.url);
+      } else if (cand.code === bestCode) {
+        if (cand.name && !bestName) bestName = cand.name;
+        if (cand.url) bestApkUrl = normalizeDirectApkUrl(cand.url);
+      }
     }
   } catch (_) {}
+
+  const versionLabel = normalizeVerLabel(bestName, bestCode);
 
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay open";
@@ -5160,7 +5217,7 @@ export async function maybeShowAndroidApkPopup() {
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline btn-sm" id="apkLaterBtn">वेब पर जारी रखें</button>
-        <a href="${ANDROID_APK_DOWNLOAD_URL}" class="btn btn-primary btn-sm" target="_blank" rel="noopener">
+        <a href="${escapeHtml(bestApkUrl)}" class="btn btn-primary btn-sm" target="_blank" rel="noopener">
           ⬇️ Latest APK डाउनलोड करें
         </a>
       </div>
