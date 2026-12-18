@@ -512,6 +512,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
 
       <div class="vt-map-stage" id="vtMapStage" style="height:clamp(390px, 60vh, 660px);touch-action:none;">
         <div class="vt-map-controls">
+          <button type="button" class="vt-map-ctrl-btn" id="vtIndiaMapBtn" title="पूरे भारत का नक्शा देखें" style="width:auto;padding:0 10px;font-size:11.5px;font-weight:800;white-space:nowrap;background:#0f766e;color:#ffffff;border-color:#0d9488;">🇮🇳 India</button>
           <button type="button" class="vt-map-ctrl-btn" id="vtSatelliteBtn" title="सेटेलाइट दृश्य चालू/बंद करें" aria-pressed="false" style="width:auto;padding:0 10px;font-size:11.5px;font-weight:800;white-space:nowrap;">🛰️ सेटेलाइट</button>
           <button type="button" class="vt-map-ctrl-btn" id="vtZoomInBtn" title="ज़ूम इन">+</button>
           <button type="button" class="vt-map-ctrl-btn" id="vtZoomOutBtn" title="ज़ूम आउट">−</button>
@@ -3415,6 +3416,183 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     mapTransform.scale = newScale;
     clampMapTransform();
     applySvgViewportTransform();
+  }
+
+  const indiaBtn = $("vtIndiaMapBtn");
+  let indiaFeaturesCache = null;
+  if (indiaBtn) {
+    indiaBtn.addEventListener("click", async () => {
+      const existing = document.getElementById("vtIndiaOverlayModal");
+      if (existing) existing.remove();
+      const modal = document.createElement("div");
+      modal.id = "vtIndiaOverlayModal";
+      modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:10px;";
+      modal.innerHTML = `
+        <div style="width:min(1080px,98vw);height:min(820px,94vh);background:#eff6ff;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,0.45);">
+          <div style="background:#0f766e;color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div style="font-weight:800;font-size:15px;">🇮🇳 भारत का मानचित्र (India Map)</div>
+              <div id="vtIndiaMeta" style="font-size:11.5px;opacity:0.9;">सभी राज्यों, केन्द्र शासित प्रदेशों और जिलों का नक्शा लोड हो रहा है...</div>
+            </div>
+            <button type="button" id="vtIndiaCloseBtn" style="background:#ffffff;color:#0f766e;border:none;border-radius:8px;padding:6px 12px;font-weight:800;cursor:pointer;min-height:36px;">✕ बंद करें</button>
+          </div>
+          <div id="vtIndiaStage" style="position:relative;flex:1;overflow:hidden;background:#dbeafe;touch-action:none;">
+            <svg id="vtIndiaSvg" width="100%" height="100%" viewBox="0 0 1000 900" style="display:block;cursor:grab;user-select:none;touch-action:none;">
+              <g id="vtIndiaVp"></g>
+            </svg>
+            <div id="vtIndiaPopup" style="display:none;position:absolute;left:12px;bottom:12px;background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;max-width:260px;box-shadow:0 8px 24px rgba(0,0,0,0.35);">
+              <div id="vtIndiaPopupDist" style="font-weight:800;font-size:14px;"></div>
+              <div id="vtIndiaPopupState" style="font-size:11.5px;color:#bae6fd;margin-top:2px;"></div>
+            </div>
+            <div style="position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;">
+              <button type="button" id="vtIndiaZIn" class="vt-map-ctrl-btn">+</button>
+              <button type="button" id="vtIndiaZOut" class="vt-map-ctrl-btn">−</button>
+              <button type="button" id="vtIndiaReset" class="vt-map-ctrl-btn">⟲</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      const closeModal = () => modal.remove();
+      modal.querySelector("#vtIndiaCloseBtn").addEventListener("click", closeModal);
+      const metaEl = modal.querySelector("#vtIndiaMeta");
+      const vp = modal.querySelector("#vtIndiaVp");
+      const svgEl = modal.querySelector("#vtIndiaSvg");
+      const popupEl = modal.querySelector("#vtIndiaPopup");
+      const popDist = modal.querySelector("#vtIndiaPopupDist");
+      const popState = modal.querySelector("#vtIndiaPopupState");
+
+      let tf = { s: 1, tx: 0, ty: 0 };
+      const applyTf = () => {
+        const maxX = 480 + (tf.s - 1) * 520;
+        const maxY = 440 + (tf.s - 1) * 480;
+        tf.tx = Math.max(-maxX, Math.min(maxX, tf.tx));
+        tf.ty = Math.max(-maxY, Math.min(maxY, tf.ty));
+        vp.setAttribute("transform", `translate(${500 + tf.tx},${450 + tf.ty}) scale(${tf.s}) translate(-500,-450)`);
+      };
+      modal.querySelector("#vtIndiaZIn").addEventListener("click", () => { tf.s = Math.min(12, tf.s * 1.45); applyTf(); });
+      modal.querySelector("#vtIndiaZOut").addEventListener("click", () => { tf.s = Math.max(0.85, tf.s / 1.45); applyTf(); });
+      modal.querySelector("#vtIndiaReset").addEventListener("click", () => { tf = { s: 1, tx: 0, ty: 0 }; applyTf(); });
+
+      let dragging = false, startX = 0, startY = 0, moved = false;
+      svgEl.addEventListener("pointerdown", (e) => { dragging = true; moved = false; startX = e.clientX; startY = e.clientY; svgEl.setPointerCapture(e.pointerId); });
+      svgEl.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (Math.hypot(dx, dy) > 3) moved = true;
+        tf.tx += dx * (1000 / Math.max(svgEl.clientWidth, 1));
+        tf.ty += dy * (900 / Math.max(svgEl.clientHeight, 1));
+        startX = e.clientX; startY = e.clientY;
+        applyTf();
+      });
+      svgEl.addEventListener("pointerup", () => { dragging = false; });
+
+      try {
+        if (!indiaFeaturesCache) {
+          const feats = [];
+          const rajCodeByKey = {};
+          Object.entries(RBSE_DISTRICTS).forEach(([code, name]) => { rajCodeByKey[normKey(name)] = code; });
+          INDIA_50_DISTRICT_SPECS.forEach((sp) => { rajCodeByKey[normKey(sp.name)] = sp.code; });
+          let files = [];
+          try {
+            const cRes = await fetch("https://api.github.com/repos/itsmeramtheboss/India/contents/");
+            if (cRes.ok) {
+              const items = await cRes.json();
+              for (const it of (items || [])) {
+                if (it.type === "file" && /\.geojson$/i.test(it.name) && it.download_url) {
+                  files.push({ url: it.download_url, name: it.name.replace(/\.geojson$/i, ""), st: "" });
+                } else if (it.type === "dir" && it.url) {
+                  try {
+                    const sr = await fetch(it.url);
+                    if (sr.ok) {
+                      const sitems = await sr.json();
+                      for (const si of (sitems || [])) {
+                        if (si.type === "file" && /\.geojson$/i.test(si.name) && si.download_url) {
+                          files.push({ url: si.download_url, name: si.name.replace(/\.geojson$/i, ""), st: it.name.replace(/_/g, " ") });
+                        }
+                      }
+                    }
+                  } catch (_) {}
+                }
+              }
+            }
+          } catch (_) {}
+          if (files.length === 0) {
+            files = INDIA_50_DISTRICT_SPECS.map((sp) => ({
+              url: `${INDIA_RAW_BASE}${encodeURIComponent(sp.file)}`,
+              name: sp.name,
+              st: "Rajasthan"
+            }));
+          }
+          const capped = files.slice(0, 820);
+          for (let i = 0; i < capped.length; i += 12) {
+            const slice = capped.slice(i, i + 12);
+            metaEl.textContent = `भारत नक्शा डाउनलोड: ${Math.min(i + 12, capped.length)} / ${capped.length}`;
+            const batch = await Promise.all(slice.map(async (f) => {
+              try {
+                const r = await fetch(f.url);
+                if (!r.ok) return [];
+                const j = await r.json();
+                const list = j.type === "FeatureCollection" ? (j.features || []) : (j.type === "Feature" ? [j] : []);
+                return list.map((ft) => {
+                  const p = ft.properties || {};
+                  const dName = String(p.dtname || p.DISTRICT || p.district || p.NAME_2 || p.name || f.name).replace(/_/g, " ").trim();
+                  const sName = String(p.stname || p.ST_NM || p.STATE || p.state || p.NAME_1 || f.st || (rajCodeByKey[normKey(dName)] ? "Rajasthan" : "India")).replace(/_/g, " ").trim();
+                  const rajCode = normKey(sName).includes("rajasthan") ? (rajCodeByKey[normKey(dName)] || "") : "";
+                  return { dName, sName, rajCode, isRaj: normKey(sName).includes("rajasthan"), geom: ft.geometry };
+                });
+              } catch (_) { return []; }
+            }));
+            batch.forEach((arr) => arr.forEach((x) => { if (x.geom) feats.push(x); }));
+          }
+          indiaFeaturesCache = feats;
+        }
+        // Project lon [67..98.5], lat [5.5..38.5] (~100km padding outside India borders)
+        const minLon = 67.0, maxLon = 98.5, minLat = 5.5, maxLat = 38.5;
+        const sc = Math.min(960 / (maxLon - minLon), 860 / (maxLat - minLat));
+        const ox = (1000 - (maxLon - minLon) * sc) / 2;
+        const oy = (900 - (maxLat - minLat) * sc) / 2;
+        const projPt = (lon, lat) => [ox + (lon - minLon) * sc, oy + (maxLat - lat) * sc];
+        const statePalette = ["#dbeafe", "#dcfce7", "#fef3c7", "#fce7f3", "#e0e7ff", "#ffedd5", "#ccfbf1", "#f3e8ff"];
+        const sorted = [...indiaFeaturesCache].sort((a, b) => (a.isRaj ? 1 : 0) - (b.isRaj ? 1 : 0));
+        const paths = [];
+        sorted.forEach((ft, idx) => {
+          const g = ft.geom;
+          const rings = [];
+          if (g.type === "Polygon" && g.coordinates?.[0]) rings.push(g.coordinates[0]);
+          else if (g.type === "MultiPolygon") (g.coordinates || []).forEach((p) => { if (p?.[0]) rings.push(p[0]); });
+          if (!rings.length) return;
+          const dStr = rings.map((r) => "M" + r.filter((_, k) => k % Math.max(1, Math.floor(r.length / 40)) === 0).map(([lo, la]) => {
+            const [px, py] = projPt(lo, la);
+            return `${px.toFixed(1)},${py.toFixed(1)}`;
+          }).join("L") + "Z").join(" ");
+          let h = 0; for (const ch of ft.sName) h = (h * 31 + ch.charCodeAt(0)) | 0;
+          const fill = ft.isRaj ? "#fcd34d" : statePalette[Math.abs(h) % statePalette.length];
+          const stroke = ft.isRaj ? "#b45309" : "#475569";
+          paths.push(`<path data-idx="${idx}" d="${dStr}" fill="${fill}" stroke="${stroke}" stroke-width="${ft.isRaj ? "1.3" : "0.65"}" style="cursor:pointer;" />`);
+        });
+        vp.innerHTML = paths.join("");
+        const statesCount = new Set(indiaFeaturesCache.map((x) => x.sName.toLowerCase())).size;
+        metaEl.textContent = `${statesCount} राज्य/UT • ${indiaFeaturesCache.length} जिले • राजस्थान जिला चुनें या अन्य जिले पर क्लिक करें`;
+        vp.querySelectorAll("path[data-idx]").forEach((el) => {
+          el.addEventListener("click", () => {
+            if (moved) return;
+            const ft = sorted[Number(el.getAttribute("data-idx"))];
+            if (!ft) return;
+            if (ft.isRaj && ft.rajCode) {
+              closeModal();
+              goToDistrictLevel(ft.rajCode);
+            } else {
+              popDist.textContent = ft.dName;
+              popState.textContent = `राज्य/UT: ${ft.sName}`;
+              popupEl.style.display = "block";
+            }
+          });
+        });
+      } catch (err) {
+        metaEl.textContent = "भारत नक्शा लोड नहीं हो सका। कृपया इंटरनेट जांचकर पुनः प्रयास करें।";
+      }
+    });
   }
 
   $("vtSatelliteBtn").addEventListener("click", () => {
