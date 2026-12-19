@@ -1268,15 +1268,44 @@ export function formatSubstitutionMessageWithTags(order) {
 
 function speakHindiSubstitution(text, repeatCount = 1) {
   try {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
+    if (!text || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const total = Math.max(1, Math.min(3, Number(repeatCount || 1)));
-    for (let i = 0; i < total; i++) {
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.lang = "hi-IN";
-      utt.rate = 0.96;
-      utt.pitch = 1.0;
-      window.speechSynthesis.speak(utt);
+    let remaining = total;
+    const pickVoice = () => {
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      return (
+        voices.find((v) => String(v.lang || "").toLowerCase() === "hi-in") ||
+        voices.find((v) => String(v.lang || "").toLowerCase().startsWith("hi")) ||
+        voices.find((v) => /hindi|lekha|neel/i.test(String(v.name || ""))) ||
+        null
+      );
+    };
+    const speakOnce = () => {
+      if (remaining <= 0) {
+        window.__vtActiveSubUtterance = null;
+        return;
+      }
+      remaining--;
+      try {
+        window.speechSynthesis.resume?.();
+        const utt = new SpeechSynthesisUtterance(text);
+        utt.lang = "hi-IN";
+        utt.rate = 0.95;
+        utt.pitch = 1.0;
+        utt.volume = 1.0;
+        const hiVoice = pickVoice();
+        if (hiVoice) utt.voice = hiVoice;
+        window.__vtActiveSubUtterance = utt;
+        utt.onend = () => { if (remaining > 0) setTimeout(speakOnce, 250); else window.__vtActiveSubUtterance = null; };
+        utt.onerror = () => { window.__vtActiveSubUtterance = null; };
+        window.speechSynthesis.speak(utt);
+      } catch (_) {}
+    };
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel();
+      setTimeout(speakOnce, 80);
+    } else {
+      speakOnce();
     }
   } catch (_) {}
 }
@@ -1403,12 +1432,21 @@ export async function initTeacherPeriodSubstitutionWatcher(session) {
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="font-size:11.5px;color:#475569;font-weight:600;">जारीकर्ता: ${escapeHtml(target.createdBy || "प्रबंधन")}</span>
-          <button type="button" class="btn btn-primary btn-sm" id="vtPeriodSubOkBtn" style="min-width:130px;min-height:44px;font-weight:800;background:#15803d;border-color:#15803d;">
-            ✓ ठीक है (OK)
-          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-soft btn-sm" id="vtPeriodSubPlayBtn" style="min-height:44px;font-weight:800;">
+              ▶ सुनें
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="vtPeriodSubOkBtn" style="min-width:130px;min-height:44px;font-weight:800;background:#15803d;border-color:#15803d;">
+              ✓ ठीक है (OK)
+            </button>
+          </div>
         </div>
       `;
       modal.classList.add("open");
+
+      bodyEl.querySelector("#vtPeriodSubPlayBtn")?.addEventListener("click", () => {
+        speakHindiSubstitution(finalMsg, 1);
+      });
 
       bodyEl.querySelector("#vtPeriodSubOkBtn")?.addEventListener("click", async () => {
         const okBtn = bodyEl.querySelector("#vtPeriodSubOkBtn");
