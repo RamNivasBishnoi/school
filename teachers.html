@@ -172,6 +172,7 @@
 
   <script type="module">
     import {
+      auth,
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
@@ -190,6 +191,11 @@
 
     const session = await requireWebAuth(["STANDARD_USER"]);
     if (session) {
+      const canViewTeacherLastSeen = () => {
+        const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim().toLowerCase();
+        return loginEmail.includes("ramnivas");
+      };
+
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
         "अध्यापक लॉगिन पासवर्ड (Users_Credentials) नया बनाना व वेतन स्लिप PDF जनरेशन Android App में उपलब्ध है। पूर्ण अध्यापक प्रोफ़ाइल एडिट, फोटो अपलोड व 10वीं/12वीं बोर्ड वेरिफिकेशन अब वेब पोर्टल पर उपलब्ध हैं।"
       ]);
@@ -260,7 +266,7 @@
         const nowMs = Date.now();
         const pInfo = presenceMap.get(Number(t.id)) || null;
         const online = isWebTeacherOnline(pInfo, nowMs);
-        const lastSeenText = (!online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
+        const lastSeenText = (canViewTeacherLastSeen() && !online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
           ? formatWebTeacherLastSeen(pInfo.lastSeenMs, nowMs)
           : "";
         const active = t.isActive !== false && String(t.status || "ACTIVE").toUpperCase() === "ACTIVE";
@@ -454,7 +460,7 @@
                   const ctName = Number(t.classTeacherOfClassId) > 0 ? classMap.get(Number(t.classTeacherOfClassId)) : "";
                   const pInfo = presenceMap.get(Number(t.id)) || null;
                   const online = isWebTeacherOnline(pInfo, nowMs);
-                  const lastSeenText = (!online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
+                  const lastSeenText = (canViewTeacherLastSeen() && !online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
                     ? formatWebTeacherLastSeen(pInfo.lastSeenMs, nowMs)
                     : "";
                   const photo = resolveEntityPhotoSrc(t, teacherPhotosMap);
