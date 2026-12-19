@@ -39,7 +39,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.162";
+export const WEB_PORTAL_VERSION = "2.8.163";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
