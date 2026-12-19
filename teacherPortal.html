@@ -1424,44 +1424,34 @@
           const defaultSessStart = sessYrMatch ? `${sessYrMatch[1]}-07-01` : `${todayIso.slice(0, 4)}-04-01`;
           const attScanStart = earliestAttDate && earliestAttDate < todayIso ? earliestAttDate : (defaultSessStart <= todayIso ? defaultSessStart : todayIso);
 
-          if (isTeacherPresentToday) {
+          if (isTeacherPresentToday && !isTodayHolidayOrSunday) {
             classTeacherClasses.forEach((clsObj) => {
               const cid = Number(clsObj.id);
               const clsStus = activeStudentsByClass.get(cid) || [];
               if (clsStus.length === 0) return;
-              const missingDays = [];
-              const cur = new Date(`${attScanStart}T00:00:00`);
-              const endD = new Date(`${todayIso}T00:00:00`);
-              for (let d = new Date(cur), guard = 0; d <= endD && guard < 365; d.setDate(d.getDate() + 1), guard++) {
-                if (d.getDay() === 0) continue; // Sunday
-                const iso = d.toISOString().slice(0, 10);
-                if (holidaySet.has(iso)) continue;
-                const markedCount = clsStus.filter((s) => stuAttByStuDate.has(`${Number(s.id)}|${iso}`)).length;
-                if (markedCount < clsStus.length) missingDays.push(iso);
-              }
-              if (missingDays.length > 0) {
-                const alertKey = `TASK:ATT:${todayIso}:${cid}`;
-                if (dismissedAlerts.has(alertKey)) return;
-                const cName = classMap.get(cid) || clsObj.className || `Class ${cid}`;
-                const latestMissing = missingDays[missingDays.length - 1];
-                const todayMissing = missingDays.includes(todayIso);
-                const href = `./attendance.html?classId=${cid}`;
-                alertItems.push({
-                  key: alertKey,
-                  href,
-                  html: `
-                  <div class="vt-pending-item att" data-alert-key="${escapeHtml(alertKey)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
-                    <div style="flex:1 1 240px;">
-                      <div style="font-weight:800;font-size:14px;color:#991b1b;">✅ कक्षा हाजिरी लंबित — ${escapeHtml(cName)}</div>
-                      <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
-                        सत्र में कुल <strong>${missingDays.length} कार्यदिवस</strong> की हाजिरी अपूर्ण${todayMissing ? " (आज की हाजिरी भी बाकी)" : ""}। नवीनतम: ${escapeHtml(latestMissing)}
-                      </div>
+              const markedTodayCount = clsStus.filter((s) => stuAttByStuDate.has(`${Number(s.id)}|${todayIso}`)).length;
+              const todayMissing = markedTodayCount < clsStus.length;
+              if (!todayMissing) return;
+              const alertKey = `TASK:ATT:${todayIso}:${cid}`;
+              if (dismissedAlerts.has(alertKey)) return;
+              const cName = classMap.get(cid) || clsObj.className || `Class ${cid}`;
+              const unmarkedToday = clsStus.length - markedTodayCount;
+              const href = `./attendance.html?classId=${cid}`;
+              alertItems.push({
+                key: alertKey,
+                href,
+                html: `
+                <div class="vt-pending-item att" data-alert-key="${escapeHtml(alertKey)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
+                  <div style="flex:1 1 240px;">
+                    <div style="font-weight:800;font-size:14px;color:#991b1b;">✅ आज की कक्षा हाजिरी लंबित — ${escapeHtml(cName)}</div>
+                    <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
+                      आज (${escapeHtml(todayIso)}) की कक्षा हाजिरी स्टेटस सेव नहीं है (${unmarkedToday}/${clsStus.length} विद्यार्थी शेष)।
                     </div>
-                    <a href="${href}" class="btn btn-danger btn-sm vt-alert-action-link" data-alert-key="${escapeHtml(alertKey)}">उपस्थिति भरें →</a>
                   </div>
-                `
-                });
-              }
+                  <a href="${href}" class="btn btn-danger btn-sm vt-alert-action-link" data-alert-key="${escapeHtml(alertKey)}">उपस्थिति भरें →</a>
+                </div>
+              `
+              });
             });
           }
 
@@ -1753,10 +1743,8 @@
             }
             return d.toISOString().slice(0, 10);
           };
-          const allowedHwDays = new Set([7, 10, 15, 30]);
-          const parsedHwTabDays = Number(homeworkDefaultsNode?.homeworkTabUncheckedWorkingDays || 15);
-          const effectiveHwAlertDays = allowedHwDays.has(parsedHwTabDays) ? parsedHwTabDays : 15;
-          const cutoffHwIso = findWorkingDaysAgoIso(effectiveHwAlertDays);
+          const notifHwDays = 15;
+          const cutoffHwIso = findWorkingDaysAgoIso(notifHwDays);
           const latestHwMap = new Map(); // classId|subId|studentId -> maxIsoDate
           homework.forEach((h) => {
             if (!h.isChecked) return;
@@ -1770,12 +1758,14 @@
           const hwPendingGroups = [];
           const hwCheckedPairs = new Set();
           const candidateHwPairs = [];
+          // Strictly include ONLY subjects assigned to the logged-in teacher (via timetable periods or subject assignments)
           myPeriods.forEach((p) => {
             if (p.classId && p.subjectId) candidateHwPairs.push({ cid: Number(p.classId), sid: Number(p.subjectId) });
           });
-          classTeacherClasses.forEach((c) => {
-            const cid = Number(c.id);
-            subjects.filter((s) => Number(s.classId) === cid).forEach((s) => candidateHwPairs.push({ cid, sid: Number(s.id) }));
+          (teacherAssignments || []).forEach((a) => {
+            if (Number(a.teacherId) === myTeacherId && Number(a.classId) > 0 && Number(a.subjectId) > 0) {
+              candidateHwPairs.push({ cid: Number(a.classId), sid: Number(a.subjectId) });
+            }
           });
           candidateHwPairs.forEach(({ cid, sid }) => {
             const pk = `${cid}|${sid}`;
@@ -1809,7 +1799,7 @@
                 html: `
                 <div class="vt-pending-item hw" data-alert-key="${escapeHtml(alertKey)}" data-href="${escapeHtml(href)}" style="cursor:pointer;">
                   <div style="flex:1 1 240px;">
-                    <div style="font-weight:800;font-size:14px;color:#1e3a8a;">📚 ${effectiveHwAlertDays} कार्यदिवस से लंबित गृहकार्य जांच (${hwPendingGroups.length} विषय)</div>
+                    <div style="font-weight:800;font-size:14px;color:#1e3a8a;">📚 ${notifHwDays} कार्यदिवस से लंबित गृहकार्य जांच (${hwPendingGroups.length} विषय)</div>
                     <div style="font-size:12.5px;color:var(--text);margin-top:2px;">
                       ${hwPendingGroups.slice(0, 3).map((g) => `${escapeHtml(g.className)} • ${escapeHtml(g.subjectName)}: ${g.overdueCnt}/${g.total} विद्यार्थी बाकी`).join("<br>")}
                     </div>
