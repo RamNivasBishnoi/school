@@ -78,7 +78,17 @@ function initNewSchoolRegistration() {
           <h3 style="margin:0;">🏫 नया विद्यालय रजिस्टर करें</h3>
           <div id="nsrStepLabel" style="font-size:12px;color:#475569;margin-top:2px;">चरण 1 / 3</div>
         </div>
-        <button type="button" class="btn btn-sm btn-soft" id="nsrCloseBtn" aria-label="बंद करें">✕</button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="btn btn-sm btn-soft" id="nsrHelpBtn" aria-label="रजिस्ट्रेशन सहायता" title="सहायता" style="min-width:36px;font-weight:800;">?</button>
+          <button type="button" class="btn btn-sm btn-soft" id="nsrCloseBtn" aria-label="बंद करें">✕</button>
+        </div>
+      </div>
+      <div id="nsrHelpBox" style="display:none;background:#eff6ff;border:1px solid #93c5fd;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#1e3a8a;line-height:1.55;">
+        <strong>नया विद्यालय रजिस्टर करने की गाइड:</strong><br>
+        1. जिला, उपखंड, गाँव और 7-अंकों का यूनिक विद्यालय कोड जांचें।<br>
+        2. विद्यालय का नाम, प्रधानाचार्य, फोन और पता भरें।<br>
+        3. 1 से 4 विद्यालय Admin खाते जोड़ें (1 मिनट का सुरक्षित लॉक)।<br>
+        4. पंजीकरण के 15 दिन बाद विद्यालय Admin को डेटा URL अपडेट विकल्प उपलब्ध होगा।
       </div>
       <div id="nsrErrorBox" class="alert-box alert-error" style="display:none;margin-bottom:10px;"></div>
       <div id="nsrSuccessBox" class="alert-box alert-success" style="display:none;margin-bottom:10px;"></div>
@@ -286,6 +296,10 @@ function initNewSchoolRegistration() {
   });
 
   document.getElementById("nsrCloseBtn").addEventListener("click", closeModal);
+  document.getElementById("nsrHelpBtn")?.addEventListener("click", () => {
+    const hb = document.getElementById("nsrHelpBox");
+    if (hb) hb.style.display = hb.style.display === "none" ? "block" : "none";
+  });
   backBtn.addEventListener("click", () => {
     if (busy) return;
     if (step > 1) { step--; renderStep(); } else closeModal();
@@ -428,6 +442,7 @@ function initNewSchoolRegistration() {
           nodeName: reservedNode,
           webApiKey: "",
           adminMobileNumbers: state.admins.map((a) => a.mobile).join(","),
+          registeredAtMs: now,
           updatedAt: now
         };
         await fbPut(`${reservedNode}/school_info`, schoolPayload);
