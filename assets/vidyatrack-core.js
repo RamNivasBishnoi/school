@@ -39,7 +39,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.163";
+export const WEB_PORTAL_VERSION = "2.8.164";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -6302,6 +6302,7 @@ export async function downloadAllSchoolBellSoundsOffline(forceRefresh = false) {
   return _bellState.downloadPromise;
 }
 
+let _bellSpeechUnlocked = false;
 function unlockBellAudioContext() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -6310,6 +6311,30 @@ function unlockBellAudioContext() {
       if (_bellState.audioCtx.state === "suspended") {
         _bellState.audioCtx.resume().catch(() => {});
       }
+      // iOS Safari: play a tiny silent buffer once to unlock hardware audio route
+      if (!_bellState.unlocked && _bellState.audioCtx) {
+        try {
+          const buf = _bellState.audioCtx.createBuffer(1, 1, 22050);
+          const src = _bellState.audioCtx.createBufferSource();
+          src.buffer = buf;
+          src.connect(_bellState.audioCtx.destination);
+          src.start(0);
+        } catch (_) {}
+      }
+    }
+    // iOS Safari: prime speechSynthesis inside a user gesture so scheduled period TTS is permitted
+    if (!_bellSpeechUnlocked && typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.getVoices?.();
+        const primer = new SpeechSynthesisUtterance(" ");
+        primer.volume = 0;
+        primer.rate = 1;
+        primer.lang = "hi-IN";
+        window.__vtSpeechPrimer = primer;
+        window.speechSynthesis.speak(primer);
+        window.speechSynthesis.resume?.();
+        _bellSpeechUnlocked = true;
+      } catch (_) {}
     }
     _bellState.unlocked = true;
   } catch (_) {}
@@ -6448,26 +6473,65 @@ async function playSingleBellAudioKey(key) {
   });
 }
 
+function pickBestHindiVoice() {
+  try {
+    const voices = window.speechSynthesis.getVoices?.() || [];
+    return (
+      voices.find((v) => String(v.lang || "").toLowerCase() === "hi-in") ||
+      voices.find((v) => String(v.lang || "").toLowerCase().startsWith("hi")) ||
+      voices.find((v) => /hindi|lekha|neel/i.test(String(v.name || ""))) ||
+      null
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 function speakBellHindiAnnouncement(text) {
   if (!text || typeof window === "undefined" || !("speechSynthesis" in window)) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "hi-IN";
-      utter.rate = 0.96;
-      utter.pitch = 1.0;
-      const voices = window.speechSynthesis.getVoices?.() || [];
-      const hiVoice = voices.find((v) => String(v.lang || "").toLowerCase().startsWith("hi"));
-      if (hiVoice) utter.voice = hiVoice;
-      const guard = setTimeout(resolve, 14000);
-      utter.onend = () => { clearTimeout(guard); resolve(); };
-      utter.onerror = () => { clearTimeout(guard); resolve(); };
-      window.speechSynthesis.speak(utter);
-    } catch (_) {
+    let settled = false;
+    let guard = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (guard) clearTimeout(guard);
+      window.__vtActiveUtterance = null;
       resolve();
+    };
+    const startSpeak = () => {
+      try {
+        window.speechSynthesis.resume?.();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = "hi-IN";
+        utter.rate = 0.95;
+        utter.pitch = 1.0;
+        utter.volume = 1.0;
+        const hiVoice = pickBestHindiVoice();
+        if (hiVoice) utter.voice = hiVoice;
+        // Retain reference globally so iOS Safari GC does not drop onend mid-speech
+        window.__vtActiveUtterance = utter;
+        guard = setTimeout(finish, 16000);
+        utter.onend = finish;
+        utter.onerror = finish;
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        finish();
+      }
+    };
+    try {
+      const needCancelDelay = Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
+      if (needCancelDelay) {
+        window.speechSynthesis.cancel();
+        // iOS Safari drops speak() called synchronously right after cancel()
+        setTimeout(startSpeak, 80);
+      } else {
+        startSpeak();
+      }
+    } catch (_) {
+      finish();
     }
   });
 }
@@ -8309,11 +8373,24 @@ export function initWebSchoolBellEngine(session) {
 
   const unlockOnce = () => {
     unlockBellAudioContext();
-    window.removeEventListener("pointerdown", unlockOnce);
-    window.removeEventListener("keydown", unlockOnce);
+    if (_bellState.unlocked && _bellSpeechUnlocked) {
+      window.removeEventListener("touchend", unlockOnce);
+      window.removeEventListener("click", unlockOnce);
+      window.removeEventListener("pointerdown", unlockOnce);
+      window.removeEventListener("keydown", unlockOnce);
+    }
   };
-  window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
-  window.addEventListener("keydown", unlockOnce, { once: true, passive: true });
+  window.addEventListener("touchend", unlockOnce, { passive: true });
+  window.addEventListener("click", unlockOnce, { passive: true });
+  window.addEventListener("pointerdown", unlockOnce, { passive: true });
+  window.addEventListener("keydown", unlockOnce, { passive: true });
+
+  if (!window.__vtBellVisBound) {
+    window.__vtBellVisBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) checkBellTicker();
+    });
+  }
 
   const isNonTeacher = session.role === "STANDARD_USER" || Boolean(session.isAdminModeOn);
   refreshVidyaTrackBellEngine({ triggerOfflineDownload: isNonTeacher }).catch(() => {});
