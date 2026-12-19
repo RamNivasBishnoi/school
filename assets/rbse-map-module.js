@@ -80,7 +80,7 @@ const DISTRICT_TO_REPO_SLOTS = {
 
 const TREE_CACHE_KEY = "vt_raj_2011_tree_v1";
 const PENDING_SCHOOL_OVERRIDES_KEY = "vt_pending_school_vt_overrides_v1";
-const INDIA_50_CACHE_KEY = "vt_india_50_raj_districts_v2";
+const INDIA_50_CACHE_KEY = "vt_india_50_raj_districts_v3";
 const INDIA_RAW_BASE = "https://raw.githubusercontent.com/itsmeramtheboss/India/main/";
 
 // Exact 50 Rajasthan District GeoJSON specs from India repo (41 Official + 9 Cancelled inheriting parent fill color)
@@ -820,47 +820,52 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       if (!g || !g.coordinates) continue;
       const rawPolys = g.type === "Polygon" ? [g.coordinates] : (g.type === "MultiPolygon" ? g.coordinates : []);
       for (const poly of rawPolys) {
-        const outer = poly?.[0];
-        if (!Array.isArray(outer) || outer.length < 3) continue;
-        const step = outer.length > 260 ? Math.ceil(outer.length / 260) : 1;
-        const pts = [];
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        let sumX = 0, sumY = 0;
-        for (let i = 0; i < outer.length; i += step) {
-          const lon = Number(outer[i][0]);
-          const lat = Number(outer[i][1]);
-          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
-          const [mx, my] = lonLatToRajMap(lon, lat);
-          const rx = Math.round(mx * 10) / 10;
-          const ry = Math.round(my * 10) / 10;
-          pts.push([rx, ry]);
-          sumX += rx; sumY += ry;
-          if (rx < minX) minX = rx;
-          if (rx > maxX) maxX = rx;
-          if (ry < minY) minY = ry;
-          if (ry > maxY) maxY = ry;
-        }
-        if (pts.length < 3) continue;
-        rings.push(pts);
-        // True shoelace area & centroid for accurate district boundary labels
-        let area2 = 0, cx2 = 0, cy2 = 0;
-        for (let i = 0; i < pts.length; i++) {
-          const [x0, y0] = pts[i];
-          const [x1, y1] = pts[(i + 1) % pts.length];
-          const cross = x0 * y1 - x1 * y0;
-          area2 += cross;
-          cx2 += (x0 + x1) * cross;
-          cy2 += (y0 + y1) * cross;
-        }
-        const polyArea = Math.abs(area2) * 0.5;
-        const approxArea = polyArea > 1 ? polyArea : Math.max(1, (maxX - minX) * (maxY - minY));
-        totalArea += approxArea;
-        if (approxArea > bestArea) {
-          bestArea = approxArea;
-          if (Math.abs(area2) > 1e-4) {
-            bestLbl = [Math.round((cx2 / (3 * area2)) * 10) / 10, Math.round((cy2 / (3 * area2)) * 10) / 10];
-          } else {
-            bestLbl = [Math.round((sumX / pts.length) * 10) / 10, Math.round((sumY / pts.length) * 10) / 10];
+        if (!Array.isArray(poly)) continue;
+        for (let rIdx = 0; rIdx < poly.length; rIdx++) {
+          const ringRaw = poly[rIdx];
+          if (!Array.isArray(ringRaw) || ringRaw.length < 3) continue;
+          const pts = [];
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          let sumX = 0, sumY = 0;
+          // Keep 100% of original GeoJSON vertices (ZERO simplification / point dropping)
+          for (let i = 0; i < ringRaw.length; i++) {
+            const lon = Number(ringRaw[i][0]);
+            const lat = Number(ringRaw[i][1]);
+            if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+            const [mx, my] = lonLatToRajMap(lon, lat);
+            const rx = Math.round(mx * 100) / 100;
+            const ry = Math.round(my * 100) / 100;
+            pts.push([rx, ry]);
+            sumX += rx; sumY += ry;
+            if (rx < minX) minX = rx;
+            if (rx > maxX) maxX = rx;
+            if (ry < minY) minY = ry;
+            if (ry > maxY) maxY = ry;
+          }
+          if (pts.length < 3) continue;
+          rings.push(pts);
+          // True shoelace area & centroid for outer rings
+          if (rIdx === 0) {
+            let area2 = 0, cx2 = 0, cy2 = 0;
+            for (let i = 0; i < pts.length; i++) {
+              const [x0, y0] = pts[i];
+              const [x1, y1] = pts[(i + 1) % pts.length];
+              const cross = x0 * y1 - x1 * y0;
+              area2 += cross;
+              cx2 += (x0 + x1) * cross;
+              cy2 += (y0 + y1) * cross;
+            }
+            const polyArea = Math.abs(area2) * 0.5;
+            const approxArea = polyArea > 1 ? polyArea : Math.max(1, (maxX - minX) * (maxY - minY));
+            totalArea += approxArea;
+            if (approxArea > bestArea) {
+              bestArea = approxArea;
+              if (Math.abs(area2) > 1e-4) {
+                bestLbl = [Math.round((cx2 / (3 * area2)) * 100) / 100, Math.round((cy2 / (3 * area2)) * 100) / 100];
+              } else {
+                bestLbl = [Math.round((sumX / pts.length) * 100) / 100, Math.round((sumY / pts.length) * 100) / 100];
+              }
+            }
           }
         }
       }
@@ -1095,23 +1100,28 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       let sumX = 0, sumY = 0, cnt = 0;
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const poly of rawPolys) {
-        const outer = poly?.[0];
-        if (!Array.isArray(outer) || outer.length < 3) continue;
-        const ringPts = [];
-        const step = outer.length > 90 ? Math.ceil(outer.length / 90) : 1;
-        for (let i = 0; i < outer.length; i += step) {
-          const pt = outer[i];
-          const x = Number(pt[0]);
-          const y = Number(pt[1]);
-          if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-          ringPts.push([x, y]);
-          sumX += x; sumY += y; cnt++;
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
+        if (!Array.isArray(poly)) continue;
+        for (let rIdx = 0; rIdx < poly.length; rIdx++) {
+          const ringRaw = poly[rIdx];
+          if (!Array.isArray(ringRaw) || ringRaw.length < 3) continue;
+          const ringPts = [];
+          // Keep 100% of original GeoJSON vertices (ZERO simplification / point dropping)
+          for (let i = 0; i < ringRaw.length; i++) {
+            const pt = ringRaw[i];
+            const x = Number(pt[0]);
+            const y = Number(pt[1]);
+            if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+            ringPts.push([x, y]);
+            if (rIdx === 0) {
+              sumX += x; sumY += y; cnt++;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+          if (ringPts.length >= 3) rings.push(ringPts);
         }
-        if (ringPts.length >= 3) rings.push(ringPts);
       }
       if (rings.length === 0 || cnt === 0) continue;
       out.push({
@@ -1503,7 +1513,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
           }).join("L") + "Z"
         ).join(" ");
         const fill = DIST_COLORS[(Number(d.col ?? idx)) % DIST_COLORS.length];
-        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.45" : "1.25"}" data-dist="${escapeHtml(d.c)}" d="${dStr}" fill="${fill}" fill-opacity="${polyOpacity}" stroke="${polyStroke}" stroke-width="${satelliteEnabled ? "1.45" : "1.25"}" style="cursor:pointer;" />`);
+        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "1.45" : "1.25"}" data-dist="${escapeHtml(d.c)}" d="${dStr}" fill="${fill}" fill-rule="evenodd" fill-opacity="${polyOpacity}" stroke="${polyStroke}" stroke-width="${satelliteEnabled ? "1.45" : "1.25"}" style="cursor:pointer;" />`);
         if (Array.isArray(d.lbl) && d.lbl.length >= 2) {
           const [lx, ly] = pxy(d.lbl[0], d.lbl[1]);
           const fSize = d.area > 14000 ? 15.2 : (d.area > 6000 ? 13.0 : 10.8);
@@ -1753,7 +1763,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
             return `${px.toFixed(1)},${py.toFixed(1)}`;
           }).join("L") + "Z"
         ).join(" ");
-        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "0.95" : "0.7"}" data-vil="${escapeHtml(nf.villageName)}" data-teh="${escapeHtml(nf.tehsilName)}" d="${dStr}" fill="${satelliteEnabled ? "#0f172a" : "#f1f5f9"}" fill-opacity="${satelliteEnabled ? "0.10" : "0.75"}" stroke="${satelliteEnabled ? "#cbd5e1" : "#94a3b8"}" stroke-width="${satelliteEnabled ? "0.95" : "0.7"}" style="cursor:pointer;" />`);
+        parts.push(`<path class="vt-geo-poly" data-base-sw="${satelliteEnabled ? "0.95" : "0.7"}" data-vil="${escapeHtml(nf.villageName)}" data-teh="${escapeHtml(nf.tehsilName)}" d="${dStr}" fill="${satelliteEnabled ? "#0f172a" : "#f1f5f9"}" fill-rule="evenodd" fill-opacity="${satelliteEnabled ? "0.10" : "0.75"}" stroke="${satelliteEnabled ? "#cbd5e1" : "#94a3b8"}" stroke-width="${satelliteEnabled ? "0.95" : "0.7"}" style="cursor:pointer;" />`);
         const [nlx, nly] = proj(nf.cx, nf.cy);
         labels.push(`<text class="vt-map-label" data-base-font="12.5" data-base-sw="2.8" x="${nlx.toFixed(1)}" y="${nly.toFixed(1)}" text-anchor="middle" font-size="12.5" font-weight="700" fill="${satelliteEnabled ? "#e2e8f0" : "#475569"}" style="pointer-events:none;paint-order:stroke;stroke:${satHalo};stroke-width:2.8px;">${escapeHtml(nf.villageName)}</text>`);
       }
@@ -1776,7 +1786,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
         : (isSingleVillage ? "#1d4ed8" : (hasSchool ? "#b91c1c" : "#334155"));
       const sw = isSingleVillage ? (satelliteEnabled ? "2.8" : "2.4") : (hasSchool ? "1.7" : (satelliteEnabled ? "0.95" : "0.75"));
       const fOpacity = satelliteEnabled ? (isSingleVillage ? "0.12" : "0.18") : "0.90";
-      parts.push(`<path class="vt-geo-poly" data-base-sw="${sw}" data-vil="${escapeHtml(f.villageName)}" data-teh="${escapeHtml(f.tehsilName)}" d="${dStr}" fill="${fill}" fill-opacity="${fOpacity}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer;" />`);
+      parts.push(`<path class="vt-geo-poly" data-base-sw="${sw}" data-vil="${escapeHtml(f.villageName)}" data-teh="${escapeHtml(f.tehsilName)}" d="${dStr}" fill="${fill}" fill-rule="evenodd" fill-opacity="${fOpacity}" stroke="${stroke}" stroke-width="${sw}" style="cursor:pointer;" />`);
 
       const [lx, ly] = proj(f.cx, f.cy);
       if (isSingleVillage) {
@@ -3472,16 +3482,22 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
       const g = ft.geom;
       if (!g) return;
       const rings = [];
-      if (g.type === "Polygon" && g.coordinates?.[0]) rings.push(g.coordinates[0]);
-      else if (g.type === "MultiPolygon") (g.coordinates || []).forEach((p) => { if (p?.[0]) rings.push(p[0]); });
+      if (g.type === "Polygon" && Array.isArray(g.coordinates)) {
+        g.coordinates.forEach((r) => { if (Array.isArray(r) && r.length >= 3) rings.push(r); });
+      } else if (g.type === "MultiPolygon" && Array.isArray(g.coordinates)) {
+        g.coordinates.forEach((p) => {
+          if (Array.isArray(p)) p.forEach((r) => { if (Array.isArray(r) && r.length >= 3) rings.push(r); });
+        });
+      }
       if (!rings.length) return;
-      const dStr = rings.map((r) => "M" + r.filter((_, k) => k % Math.max(1, Math.floor(r.length / 40)) === 0).map(([lo, la]) => {
+      // Keep 100% of original GeoJSON vertices (ZERO simplification / point dropping)
+      const dStr = rings.map((r) => "M" + r.map(([lo, la]) => {
         const [px, py] = currentGeoProjection.lonLatToSvg(lo, la);
-        return `${px.toFixed(1)},${py.toFixed(1)}`;
+        return `${px.toFixed(2)},${py.toFixed(2)}`;
       }).join("L") + "Z").join(" ");
       let h = 0; for (const ch of ft.sName) h = (h * 31 + ch.charCodeAt(0)) | 0;
       const fill = INDIA_STATE_PALETTE[Math.abs(h) % INDIA_STATE_PALETTE.length];
-      paths.push(`<path class="vt-india-inline-poly" data-iidx="${idx}" d="${dStr}" fill="${fill}" fill-opacity="0.22" stroke="#e2e8f0" stroke-width="0.95" style="cursor:pointer;" />`);
+      paths.push(`<path class="vt-india-inline-poly" data-iidx="${idx}" d="${dStr}" fill="${fill}" fill-rule="evenodd" fill-opacity="0.22" stroke="#e2e8f0" stroke-width="0.95" style="cursor:pointer;" />`);
     });
     layer.innerHTML = paths.join("");
     layer.querySelectorAll(".vt-india-inline-poly").forEach((el) => {
@@ -3533,7 +3549,7 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
 
       // Sort strictly from Rajasthan border outward
       files.sort((a, b) => computeIndiaBorderPriority(`${a.st} ${a.name}`) - computeIndiaBorderPriority(`${b.st} ${b.name}`));
-      const capped = files.slice(0, 820);
+      const capped = files;
       let done = 0;
       for (const f of capped) {
         if (!satelliteEnabled || !indiaInlineEnabled) break;
