@@ -20,7 +20,7 @@
       <div class="brand-crest">🏫</div>
       <h1 style="text-align:center;margin:0;font-size:21px;color:#123666;display:flex;align-items:baseline;justify-content:center;gap:6px;flex-wrap:wrap;">
         <span>VidyaTrack Web Portal</span>
-        <span id="webPortalVersionBadge" style="font-size:12px;font-weight:700;letter-spacing:0.2px;color:#475569;line-height:1.2;">v2.8.162</span>
+        <span id="webPortalVersionBadge" style="font-size:12px;font-weight:700;letter-spacing:0.2px;color:#475569;line-height:1.2;">v2.8.163</span>
       </h1>
       <p style="text-align:center;margin:4px 0 0 0;font-size:13px;color:#475569;">
         iPhone, iPad व ब्राउज़र के लिए ऑनलाइन स्कूल पोर्टल
@@ -166,28 +166,59 @@
         </form>
 
         <!-- Step C: Set New Password (Shown ONLY after identity is verified) -->
-        <form id="recSetPasswordForm" style="display:none;flex-direction:column;gap:10px;">
+        <form id="recSetPasswordForm" style="display:none;flex-direction:column;gap:12px;">
           <div id="recVerifiedBanner" class="alert-box alert-success" style="margin:0;font-size:12.5px;">
             ✅ <strong>पहचान सत्यापित हो गई!</strong> अब नीचे अपना नया पासवर्ड सेट करें।
           </div>
-          <div class="vt-policy-box" id="recPolicyHint" style="font-size:11.5px;"></div>
-          <div class="form-group">
-            <label for="recNewPass">नया पासवर्ड *</label>
+          <div class="vt-policy-box" id="recPolicyHint" style="font-size:11.5px;display:none;"></div>
+          <div class="form-group" style="margin:0;">
+            <label for="recNewPass" style="font-weight:600;color:#1e293b;">Password <span style="color:#dc2626;">*</span></label>
             <div class="vt-pw-wrap">
-              <input type="password" id="recNewPass" required autocomplete="new-password" placeholder="नया मजबूत पासवर्ड लिखें" />
-              <button type="button" class="vt-pw-eye" data-pw-target="recNewPass" aria-label="नया पासवर्ड दिखाएं/छुपाएं">👁️</button>
+              <input type="password" id="recNewPass" required autocomplete="new-password" placeholder="Enter new password" style="border:1.5px solid #64748b;border-radius:10px;padding:12px 44px 12px 12px;font-size:15px;" />
+              <button type="button" class="vt-pw-eye" data-pw-target="recNewPass" aria-label="Show or hide password">👁️</button>
             </div>
           </div>
-          <div class="form-group">
-            <label for="recConfirmPass">नया पासवर्ड पुनः दर्ज करें *</label>
-            <div class="vt-pw-wrap">
-              <input type="password" id="recConfirmPass" required autocomplete="new-password" placeholder="नया पासवर्ड दोबारा लिखें" />
-              <button type="button" class="vt-pw-eye" data-pw-target="recConfirmPass" aria-label="पुष्टि पासवर्ड दिखाएं/छुपाएं">👁️</button>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <div style="width:100%;height:5px;border-radius:3px;background:#e2e8f0;overflow:hidden;">
+              <div id="recPwStrengthBar" style="height:100%;width:0%;background:#dc2626;transition:width .2s ease,background .2s ease;"></div>
+            </div>
+            <div style="font-size:12.5px;color:#0f172a;font-weight:500;">
+              Password Strength: <strong id="recPwStrengthLabel" style="color:#dc2626;">Weak</strong>
             </div>
           </div>
-          <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px;">
-            <button type="button" class="btn btn-outline btn-sm" id="recBackToVerifyBtn" style="min-height:42px;">← सत्यापन पर वापस</button>
-            <button type="submit" class="btn btn-accent btn-sm" id="recResetSubmitBtn" style="min-height:42px;">🔑 नया पासवर्ड सेव करें</button>
+          <div class="form-group" style="margin:0;">
+            <label for="recConfirmPass" style="font-weight:600;color:#1e293b;">Confirm Password <span style="color:#dc2626;">*</span></label>
+            <div class="vt-pw-wrap">
+              <input type="password" id="recConfirmPass" required autocomplete="new-password" placeholder="Confirm new password" style="border:1.5px solid #64748b;border-radius:10px;padding:12px 44px 12px 12px;font-size:15px;" />
+              <button type="button" class="vt-pw-eye" data-pw-target="recConfirmPass" aria-label="Show or hide confirm password">👁️</button>
+            </div>
+          </div>
+          <div id="recPwChecklist" style="display:flex;flex-direction:column;gap:7px;padding-top:4px;">
+            <div style="font-size:13.5px;font-weight:600;color:#0f172a;">Your password must contain:</div>
+            <div class="rec-pw-rule" data-rule="len" style="display:flex;align-items:center;gap:9px;font-size:13px;color:#0f172a;">
+              <span class="rec-pw-box" style="width:20px;height:20px;border-radius:4px;background:#dc2626;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0;">✕</span>
+              <span>At least 8 characters</span>
+            </div>
+            <div class="rec-pw-rule" data-rule="num" style="display:flex;align-items:center;gap:9px;font-size:13px;color:#0f172a;">
+              <span class="rec-pw-box" style="width:20px;height:20px;border-radius:4px;background:#dc2626;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0;">✕</span>
+              <span>At least 1 number (1, 2, 3, 4...)</span>
+            </div>
+            <div class="rec-pw-rule" data-rule="lower" style="display:flex;align-items:center;gap:9px;font-size:13px;color:#0f172a;">
+              <span class="rec-pw-box" style="width:20px;height:20px;border-radius:4px;background:#dc2626;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0;">✕</span>
+              <span>At least one lowercase alphabet</span>
+            </div>
+            <div class="rec-pw-rule" data-rule="upper" style="display:flex;align-items:center;gap:9px;font-size:13px;color:#0f172a;">
+              <span class="rec-pw-box" style="width:20px;height:20px;border-radius:4px;background:#dc2626;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0;">✕</span>
+              <span>At least one uppercase alphabet</span>
+            </div>
+            <div class="rec-pw-rule" data-rule="special" style="display:flex;align-items:center;gap:9px;font-size:13px;color:#0f172a;">
+              <span class="rec-pw-box" style="width:20px;height:20px;border-radius:4px;background:#dc2626;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;flex-shrink:0;">✕</span>
+              <span>One of these special characters: @!*$~</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:6px;">
+            <button type="submit" class="btn" id="recResetSubmitBtn" style="width:100%;min-height:48px;background:#e65100;color:#ffffff;font-size:15.5px;font-weight:700;border:none;border-radius:10px;cursor:pointer;">Create Password</button>
+            <button type="button" class="btn btn-outline btn-sm" id="recBackToVerifyBtn" style="min-height:44px;">← सत्यापन पर वापस</button>
           </div>
         </form>
       </div>
@@ -484,6 +515,44 @@
     const recRoleFieldsMount = document.getElementById("recRoleFieldsMount");
     document.getElementById("recPolicyHint").textContent = PASSWORD_RULES_HINT_HI;
 
+    const recNewPassEl = document.getElementById("recNewPass");
+    const recPwStrengthBar = document.getElementById("recPwStrengthBar");
+    const recPwStrengthLabel = document.getElementById("recPwStrengthLabel");
+    function updateRecPasswordStrength() {
+      const pw = recNewPassEl ? recNewPassEl.value : "";
+      const checks = {
+        len: pw.length >= 8,
+        num: /[0-9]/.test(pw),
+        lower: /[a-z]/.test(pw),
+        upper: /[A-Z]/.test(pw),
+        special: /[@!*$~]/.test(pw)
+      };
+      let score = 0;
+      Object.keys(checks).forEach((key) => {
+        const met = checks[key];
+        if (met) score++;
+        const row = document.querySelector(`#recPwChecklist .rec-pw-rule[data-rule="${key}"] .rec-pw-box`);
+        if (row) {
+          row.style.background = met ? "#16a34a" : "#dc2626";
+          row.textContent = met ? "✓" : "✕";
+        }
+      });
+      const label = score >= 5 ? "Strong" : (score >= 3 ? "Medium" : "Weak");
+      const color = score >= 5 ? "#16a34a" : (score >= 3 ? "#f59e0b" : "#dc2626");
+      const pct = pw.length === 0 ? 0 : Math.max(10, Math.round((score / 5) * 100));
+      if (recPwStrengthBar) {
+        recPwStrengthBar.style.width = `${pct}%`;
+        recPwStrengthBar.style.background = color;
+      }
+      if (recPwStrengthLabel) {
+        recPwStrengthLabel.textContent = label;
+        recPwStrengthLabel.style.color = color;
+      }
+    }
+    if (recNewPassEl) {
+      recNewPassEl.addEventListener("input", updateRecPasswordStrength);
+    }
+
     let activeRecCandidate = null;
     let activeRecContext = null;
     let isRecIdentityVerified = false;
@@ -696,6 +765,7 @@
         isRecIdentityVerified = true;
         recVerifyForm.style.display = "none";
         recSetPasswordForm.reset();
+        updateRecPasswordStrength();
         document.getElementById("recVerifiedBanner").innerHTML = `
           ✅ <strong>${escapeHtml(activeRecCandidate.displayName)}</strong> की पहचान सफलतापूर्वक सत्यापित हो गई!<br>
           अब नीचे अपना नया पासवर्ड सेट करें।
@@ -722,7 +792,7 @@
       }
       const btn = document.getElementById("recResetSubmitBtn");
       btn.disabled = true;
-      btn.textContent = "⏳ पासवर्ड सेव हो रहा है...";
+      btn.textContent = "Saving...";
       try {
         const res = await completePasswordRecoveryReset(
           activeRecCandidate,
@@ -738,7 +808,7 @@
         showRecErr(err?.message || "पासवर्ड बदलने में त्रुटि आई।");
       } finally {
         btn.disabled = false;
-        btn.textContent = "🔑 नया पासवर्ड सेव करें";
+        btn.textContent = "Create Password";
       }
     });
   </script>
