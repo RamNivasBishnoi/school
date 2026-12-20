@@ -39,7 +39,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.167";
+export const WEB_PORTAL_VERSION = "2.8.169";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -1076,7 +1076,7 @@ export function getHomeUrlForRole(role) {
 
 // ==================== PASSWORD POLICY & SHOW/HIDE HELPERS (Exact Android PasswordPolicyUtils Parity) ====================
 export const PASSWORD_RULES_HINT_HI =
-  "नियम: कम से कम 4 अक्षर, 1 बड़ा अक्षर (A-Z), 1 छोटा अक्षर (a-z), 1 अंक (0-9), कोई 3 लगातार क्रमिक अक्षर/अंक (जैसे 123, 321, abc, cba) नहीं, तथा वर्तमान या पिछले पासवर्ड से अलग होना चाहिए।";
+  "नियम: कम से कम 8 अक्षर, 1 बड़ा अक्षर (A-Z), 1 छोटा अक्षर (a-z), 1 अंक (0-9), 1 विशेष चिह्न (@!*$~), तथा वर्तमान या पिछले पासवर्ड से अलग होना चाहिए।";
 
 export function computeRegularDefaultPassword(schoolCode) {
   const digits = String(schoolCode || "").trim().replace(/\D/g, "");
@@ -1143,12 +1143,12 @@ export function hasThreeSequentialChars(password) {
 
 export function validateNewPassword(newPassword, currentPassword = "", previousPassword = "") {
   const clean = String(newPassword || "").trim();
-  if (clean.length < 4) return "नया पासवर्ड कम से कम 4 अक्षरों का होना चाहिए!";
-  if (!/[A-Z]/.test(clean)) return "नए पासवर्ड में कम से कम 1 बड़ा अंग्रेज़ी अक्षर (A-Z) होना आवश्यक है!";
-  if (!/[a-z]/.test(clean)) return "नए पासवर्ड में कम से कम 1 छोटा अंग्रेज़ी अक्षर (a-z) होना आवश्यक है!";
+  if (clean.length < 8) return "नया पासवर्ड कम से कम 8 अक्षरों का होना चाहिए!";
   if (!/[0-9]/.test(clean)) return "नए पासवर्ड में कम से कम 1 अंक (0-9) होना आवश्यक है!";
-  if (hasThreeSequentialChars(clean)) {
-    return "पासवर्ड में 3 या अधिक लगातार क्रमिक अंक/अक्षर (जैसे 123, 321, abc, cba) अनुमत नहीं हैं!";
+  if (!/[a-z]/.test(clean)) return "नए पासवर्ड में कम से कम 1 छोटा अंग्रेज़ी अक्षर (a-z) होना आवश्यक है!";
+  if (!/[A-Z]/.test(clean)) return "नए पासवर्ड में कम से कम 1 बड़ा अंग्रेज़ी अक्षर (A-Z) होना आवश्यक है!";
+  if (!/[@!*$~]/.test(clean)) {
+    return "नए पासवर्ड में इनमें से कम से कम 1 विशेष चिह्न (@!*$~) होना आवश्यक है!";
   }
   const cleanCurr = String(currentPassword || "").trim();
   if (cleanCurr && clean === cleanCurr) {
@@ -1257,8 +1257,9 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
               const sKey = String(sMeta?.webApiKey || "").trim();
               const rawSess = await rtdbGet(sUrl, `${sNode}/sessions`, sKey).catch(() => null);
               const sessArr = normalizeFirebaseCollection(rawSess);
-              const curSess = sessArr.find((s) => s.isCurrent === true) || sessArr[sessArr.length - 1];
-              const sSessKey = String(curSess?.sessionName || "2025-26").trim().replace(/[.#$\[\]\/]/g, "_");
+              const curSess = sessArr.find((s) => s.isCurrent === true) ||
+                [...sessArr].sort((a, b) => String(b.sessionName || "").localeCompare(String(a.sessionName || "")))[0];
+              const sSessKey = String(curSess?.sessionName || "2026-27").trim().replace(/[.#$\[\]\/]/g, "_");
               const rawT = await rtdbGet(sUrl, `${sNode}/${sSessKey}/teachers`, sKey).catch(() => null);
               tList = normalizeFirebaseCollection(rawT);
             } catch (_) {}
@@ -1501,11 +1502,11 @@ export async function authenticateSchoolUser(usernameInput, passwordInput, prefe
   return { needsSchoolSelection: false, session: sessionObj };
 }
 
-export async function updateWebUserPassword(session, currentPasswordInput, newPasswordInput) {
+export async function updateWebUserPassword(session, currentPasswordInput, newPasswordInput, { skipCurrentCheck = false } = {}) {
   if (!session || !session.username) throw new Error("मान्य लॉगिन सत्र उपलब्ध नहीं है।");
   const curPass = String(currentPasswordInput || "").trim();
   const newPass = String(newPasswordInput || "").trim();
-  if (!curPass) throw new Error("कृपया वर्तमान पासवर्ड दर्ज करें।");
+  if (!skipCurrentCheck && !curPass) throw new Error("कृपया वर्तमान पासवर्ड दर्ज करें।");
 
   let credKey = String(session.credKey || session.username || "").trim().replace(/[.#$\[\]\/]/g, "_");
   let rawExisting = await rtdbGet(PRIMARY_RTDB_URL, `Users_Credentials/${credKey}`).catch(() => null);
@@ -1531,7 +1532,7 @@ export async function updateWebUserPassword(session, currentPasswordInput, newPa
     throw new Error("क्लाउड पर यूज़र खाता विवरण प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।");
   }
   const storedCurPass = String(decodedExisting.password || "").trim();
-  if (storedCurPass && curPass !== storedCurPass) {
+  if (!skipCurrentCheck && storedCurPass && curPass !== storedCurPass) {
     throw new Error("वर्तमान पासवर्ड सही नहीं है!");
   }
   const prevPass = String(decodedExisting.previousPassword || session.previousPassword || "").trim();
@@ -2029,40 +2030,46 @@ export function ensureMandatoryPasswordChangeModal(session) {
     overlay.innerHTML = `
       <div class="modal-box" style="max-width:460px;">
         <div class="modal-header">
-          <h3>🔒 पासवर्ड बदलना अनिवार्य है</h3>
+          <h3>🔒 अनिवार्य पासवर्ड परिवर्तन</h3>
         </div>
         <form id="vtMandatoryPwForm">
           <div class="modal-body" style="display:flex;flex-direction:column;gap:11px;">
             <div class="alert-box alert-warn" style="margin:0;font-size:12.5px;">
               <strong>सुरक्षा नियम:</strong> यह खाता डिफ़ॉल्ट या रीसेट पासवर्ड से खुला है। आगे बढ़ने के लिए नया पासवर्ड सेट करें।
             </div>
-            <div class="vt-policy-box">${escapeHtml(PASSWORD_RULES_HINT_HI)}</div>
             <div id="vtMpErrBox" class="alert-box alert-danger" style="display:none;margin:0;font-size:12.5px;"></div>
-            <div class="form-group">
-              <label for="vtMpCurrent">वर्तमान पासवर्ड</label>
-              <div class="vt-pw-wrap">
-                <input type="password" id="vtMpCurrent" required autocomplete="current-password" placeholder="वर्तमान पासवर्ड लिखें" />
-                <button type="button" class="vt-pw-eye" data-pw-target="vtMpCurrent" aria-label="वर्तमान पासवर्ड दिखाएं/छुपाएं">👁️</button>
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="vtMpNew">नया पासवर्ड</label>
+            <div class="form-group" style="margin:0;">
+              <label for="vtMpNew">Password *</label>
               <div class="vt-pw-wrap">
                 <input type="password" id="vtMpNew" required autocomplete="new-password" placeholder="नया पासवर्ड लिखें" />
                 <button type="button" class="vt-pw-eye" data-pw-target="vtMpNew" aria-label="नया पासवर्ड दिखाएं/छुपाएं">👁️</button>
               </div>
+              <div style="margin-top:6px;">
+                <div style="height:5px;width:100%;background:#e2e8f0;border-radius:3px;overflow:hidden;">
+                  <div id="vtMpStrengthBar" style="height:100%;width:0%;background:#dc2626;transition:width 0.2s,background 0.2s;"></div>
+                </div>
+                <div style="font-size:12px;margin-top:3px;color:#334155;">Password Strength: <strong id="vtMpStrengthLabel" style="color:#dc2626;">Weak</strong></div>
+              </div>
             </div>
-            <div class="form-group">
-              <label for="vtMpConfirm">नया पासवर्ड पुनः दर्ज करें</label>
+            <div class="form-group" style="margin:0;">
+              <label for="vtMpConfirm">Confirm Password *</label>
               <div class="vt-pw-wrap">
                 <input type="password" id="vtMpConfirm" required autocomplete="new-password" placeholder="नया पासवर्ड दोबारा लिखें" />
                 <button type="button" class="vt-pw-eye" data-pw-target="vtMpConfirm" aria-label="पुष्टि पासवर्ड दिखाएं/छुपाएं">👁️</button>
               </div>
             </div>
+            <div id="vtMpChecklist" style="font-size:12.5px;display:flex;flex-direction:column;gap:5px;padding-top:2px;">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:2px;">Your password must contain:</div>
+              <div class="vt-mp-rule" data-rule="len" style="display:flex;align-items:center;gap:8px;"><span class="vt-mp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least 8 characters</span></div>
+              <div class="vt-mp-rule" data-rule="num" style="display:flex;align-items:center;gap:8px;"><span class="vt-mp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least 1 number (1, 2, 3, 4...)</span></div>
+              <div class="vt-mp-rule" data-rule="lower" style="display:flex;align-items:center;gap:8px;"><span class="vt-mp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least one lowercase alphabet</span></div>
+              <div class="vt-mp-rule" data-rule="upper" style="display:flex;align-items:center;gap:8px;"><span class="vt-mp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least one uppercase alphabet</span></div>
+              <div class="vt-mp-rule" data-rule="special" style="display:flex;align-items:center;gap:8px;"><span class="vt-mp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>One of these special characters: @!*$~</span></div>
+            </div>
           </div>
           <div class="modal-footer" style="justify-content:space-between;">
-            <button type="button" class="btn btn-outline btn-sm" id="vtMpLogoutBtn">🚪 लॉगआउट</button>
-            <button type="submit" class="btn btn-primary btn-sm" id="vtMpSaveBtn">💾 नया पासवर्ड सेव करें</button>
+            <button type="button" class="btn btn-outline btn-sm" id="vtMpLogoutBtn" style="min-height:44px;">🚪 लॉगआउट</button>
+            <button type="submit" class="btn btn-sm" id="vtMpSaveBtn" disabled style="min-height:44px;background:#ea580c;color:#ffffff;font-weight:800;border:none;border-radius:10px;padding:0 18px;cursor:pointer;opacity:0.55;">Create Password</button>
           </div>
         </form>
       </div>
@@ -2072,10 +2079,45 @@ export function ensureMandatoryPasswordChangeModal(session) {
 
     const errBox = overlay.querySelector("#vtMpErrBox");
     const saveBtn = overlay.querySelector("#vtMpSaveBtn");
+    const newInp = overlay.querySelector("#vtMpNew");
+    const confInp = overlay.querySelector("#vtMpConfirm");
+    const strBar = overlay.querySelector("#vtMpStrengthBar");
+    const strLbl = overlay.querySelector("#vtMpStrengthLabel");
     const showErr = (m) => {
       errBox.textContent = m;
       errBox.style.display = "block";
     };
+
+    const updateStrength = () => {
+      const pw = newInp.value;
+      const checks = {
+        len: pw.length >= 8,
+        num: /[0-9]/.test(pw),
+        lower: /[a-z]/.test(pw),
+        upper: /[A-Z]/.test(pw),
+        special: /[@!*$~]/.test(pw)
+      };
+      let score = 0;
+      Object.keys(checks).forEach((key) => {
+        const met = checks[key];
+        if (met) score++;
+        const box = overlay.querySelector(`#vtMpChecklist .vt-mp-rule[data-rule="${key}"] .vt-mp-box`);
+        if (box) {
+          box.style.background = met ? "#16a34a" : "#dc2626";
+          box.textContent = met ? "✓" : "✕";
+        }
+      });
+      const label = score >= 5 ? "Strong" : (score >= 3 ? "Medium" : "Weak");
+      const color = score >= 5 ? "#16a34a" : (score >= 3 ? "#f59e0b" : "#dc2626");
+      const pct = pw.length === 0 ? 0 : Math.max(10, Math.round((score / 5) * 100));
+      if (strBar) { strBar.style.width = `${pct}%`; strBar.style.background = color; }
+      if (strLbl) { strLbl.textContent = label; strLbl.style.color = color; }
+      const ready = score === 5 && confInp.value === pw && pw.length > 0;
+      saveBtn.disabled = !ready;
+      saveBtn.style.opacity = ready ? "1" : "0.55";
+    };
+    newInp.addEventListener("input", () => { errBox.style.display = "none"; updateStrength(); });
+    confInp.addEventListener("input", () => { errBox.style.display = "none"; updateStrength(); });
 
     overlay.querySelector("#vtMpLogoutBtn")?.addEventListener("click", () => {
       logoutSchoolUserOnly();
@@ -2084,14 +2126,13 @@ export function ensureMandatoryPasswordChangeModal(session) {
     overlay.querySelector("#vtMandatoryPwForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       errBox.style.display = "none";
-      const curPw = overlay.querySelector("#vtMpCurrent").value.trim();
-      const newPw = overlay.querySelector("#vtMpNew").value.trim();
-      const confPw = overlay.querySelector("#vtMpConfirm").value.trim();
+      const newPw = newInp.value.trim();
+      const confPw = confInp.value.trim();
       if (newPw !== confPw) {
         showErr("नया पासवर्ड और पुष्टि पासवर्ड आपस में मेल नहीं खाते!");
         return;
       }
-      const localErr = validateNewPassword(newPw, curPw, session.previousPassword || "");
+      const localErr = validateNewPassword(newPw, "", session.previousPassword || "");
       if (localErr) {
         showErr(localErr);
         return;
@@ -2099,14 +2140,14 @@ export function ensureMandatoryPasswordChangeModal(session) {
       saveBtn.disabled = true;
       saveBtn.textContent = "सेव हो रहा है...";
       try {
-        await updateWebUserPassword(session, curPw, newPw);
+        await updateWebUserPassword(session, "", newPw, { skipCurrentCheck: true });
         overlay.remove();
         showToast("नया पासवर्ड सफलतापूर्वक सुरक्षित किया गया ✓");
         resolve(true);
       } catch (err) {
         showErr(err?.message || "पासवर्ड अपडेट करने में त्रुटि आई।");
-        saveBtn.disabled = false;
-        saveBtn.textContent = "💾 नया पासवर्ड सेव करें";
+        updateStrength();
+        saveBtn.textContent = "Create Password";
       }
     });
   });
