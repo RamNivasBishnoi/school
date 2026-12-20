@@ -143,6 +143,11 @@
           <span>बस रूट समय सेटअप</span>
           <span class="tile-sub">ग्रीष्मकालीन व शीतकालीन रूट समय</span>
         </button>
+        <button type="button" class="module-tile" id="tileUdiseUploadBtn" style="text-align:left;cursor:pointer;font-family:inherit;">
+          <span class="tile-ico">📄</span>
+          <span>UDISE+ डेटा अपलोड</span>
+          <span class="tile-sub">Excel (.xlsx) अपलोड व स्टेटस</span>
+        </button>
       </div>
     </section>
 
@@ -441,6 +446,7 @@
       escapeHtml,
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
+    import { openUdiseUploadModal } from "./assets/udise-upload-modal.js";
 
     const session = await requireWebAuth(["STANDARD_USER"]);
     if (session) {
@@ -1113,6 +1119,7 @@
       });
 
       document.getElementById("tileBusRouteTimingBtn")?.addEventListener("click", () => openBusRouteTimingModal(session, () => loadDashboard(true)));
+      document.getElementById("tileUdiseUploadBtn")?.addEventListener("click", () => openUdiseUploadModal(session));
       document.getElementById("dashOpenBellCatalogBtn")?.addEventListener("click", () => openBellStatusModal());
       document.getElementById("livePeriodActiveCard")?.addEventListener("click", openLivePeriodAllClassesModal);
       document.getElementById("closeLivePeriodModalX")?.addEventListener("click", () => document.getElementById("livePeriodClassesModal").classList.remove("open"));
