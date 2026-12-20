@@ -2,16 +2,35 @@
 // Strictly NO Admin features (no XLSX parsing, no column mapping, no UD- delete, no roll-number class reassignment).
 
 import { PRIMARY_RTDB_URL } from "./firebase-config.js";
-import { rtdbGet, rtdbPut, escapeHtml, showToast } from "./vidyatrack-core.js";
+import { rtdbGet, rtdbPut, rtdbPatch, escapeHtml, showToast } from "./vidyatrack-core.js";
 
 const MAX_FILES = 2;
 const MAX_FILE_BYTES = 250 * 1024; // 250 KB
 const PROCESS_MIN_HOURS = 18;
 const PROCESS_MAX_HOURS = 36;
+const REVERT_WINDOW_MS = 48 * 3600 * 1000;
 const SESSION_RE = /(\d{4}-\d{2,4})/;
 
 function sanitizeKey(raw) {
   return String(raw || "active_session").trim().replace(/[.#$\[\]\/]/g, "_");
+}
+
+function getStatusMeta(statusRaw, customLabel = "") {
+  const s = String(statusRaw || "UPLOADED").trim().toUpperCase();
+  const label = String(customLabel || "").trim();
+  if (s === "COMPLETED") {
+    return { text: label || "पूर्ण ✓", bg: "#e8f5e9", border: "#2e7d32", color: "#14532d", badgeBg: "#2e7d32", badgeColor: "#fff" };
+  }
+  if (s === "ALMOST_DONE") {
+    return { text: label || "Process Almost Done • डेटा सेव हो रहा है", bg: "#f0fdf4", border: "#15803d", color: "#14532d", badgeBg: "#15803d", badgeColor: "#fff" };
+  }
+  if (s === "IN_PROGRESS") {
+    return { text: label || "प्रोसेस चालू है • डेटा मिलान जारी", bg: "#eff6ff", border: "#1d4ed8", color: "#1e3a8a", badgeBg: "#1d4ed8", badgeColor: "#fff" };
+  }
+  if (s === "PROCESS_STARTED") {
+    return { text: label || "Process Started • फ़ाइल डाउनलोड व जाँच शुरू", bg: "#fefce8", border: "#ca8a04", color: "#713f12", badgeBg: "#ca8a04", badgeColor: "#fff" };
+  }
+  return { text: label || "अपलोड पूर्ण • Admin समीक्षा बाकी", bg: "#fff8e1", border: "#f59e0b", color: "#78350f", badgeBg: "#b45309", badgeColor: "#fff" };
 }
 
 function detectSessionFromText(text, fallback = "") {
@@ -85,6 +104,7 @@ export function openUdiseUploadModal(session) {
   const dataUrl = String(session.dataUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
   const nodeName = String(session.nodeName || "School_Data").trim() || "School_Data";
   const webApiKey = String(session.webApiKey || "").trim();
+  const isAdminViewer = String(session.role || "").toUpperCase() === "ADMIN" || Boolean(session.isAdminModeOn);
   let detectedSession = detectSessionFromText(session.activeSessionName || "", session.activeSessionName || "2026-27");
   let profileSchoolCode = String(session.schoolCode || "").trim();
   let selectedFiles = [];
@@ -92,7 +112,10 @@ export function openUdiseUploadModal(session) {
   let isBusy = false;
   let uploads = [];
   let summary = null;
+  let revertBatches = [];
+  let expandedBatchId = "";
   let timerId = null;
+  let refreshTimerId = null;
 
   const ensureProfileSchoolCode = async () => {
     try {
@@ -111,7 +134,7 @@ export function openUdiseUploadModal(session) {
   overlay.setAttribute("aria-modal", "true");
   overlay.style.zIndex = "9990";
   overlay.innerHTML = `
-    <div class="modal-box" style="max-width:600px;width:95%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;">
+    <div class="modal-box" style="max-width:620px;width:95%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;">
       <div class="modal-header" style="background:var(--primary,#1565c0);color:#ffffff;padding:12px 16px;">
         <div>
           <h3 style="margin:0;color:#ffffff;font-size:15.5px;">📄 UDISE+ विद्यार्थी डेटा अपलोड</h3>
@@ -127,6 +150,7 @@ export function openUdiseUploadModal(session) {
         <div id="vtUdiseOk" class="alert-box alert-success" style="display:none;margin:0;font-size:12.5px;"></div>
         <div id="vtUdiseProcessingMount"></div>
         <div id="vtUdiseSummaryMount"></div>
+        <div id="vtUdiseRevertMount"></div>
 
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
@@ -161,6 +185,7 @@ export function openUdiseUploadModal(session) {
   const subHdrEl = overlay.querySelector("#vtUdiseSubHdr");
   const procMount = overlay.querySelector("#vtUdiseProcessingMount");
   const sumMount = overlay.querySelector("#vtUdiseSummaryMount");
+  const revertMount = overlay.querySelector("#vtUdiseRevertMount");
   const selListEl = overlay.querySelector("#vtUdiseSelectedList");
   const uploadBtn = overlay.querySelector("#vtUdiseUploadBtn");
   const pickBtn = overlay.querySelector("#vtUdisePickBtn");
@@ -176,17 +201,168 @@ export function openUdiseUploadModal(session) {
     subHdrEl.textContent = `सत्र: ${detectedSession} • अधिकतम 2 फ़ाइलें (250KB प्रति फ़ाइल)`;
   };
 
+  const revertBatchOrStudent = async (batch, studentIdFilter = null) => {
+    if (!isAdminViewer || !batch || !Array.isArray(batch.entries)) return;
+    const sessKey = sanitizeKey(batch.sessionName || detectedSession);
+    const targets = batch.entries.filter((e) => !e.reverted && (studentIdFilter == null || Number(e.studentId) === Number(studentIdFilter)));
+    if (targets.length === 0) {
+      showErr("रिवर्ट करने के लिए कोई बाकी विद्यार्थी नहीं है।");
+      return;
+    }
+    if (!confirm(studentIdFilter == null
+      ? `क्या आप इस बैच के सभी ${targets.length} अपडेट किए गए विद्यार्थियों को पिछले डाटा पर वापस (Revert) करना चाहते हैं?`
+      : `क्या आप '${targets[0].studentName}' का डाटा पिछले मान पर वापस (Revert) करना चाहते हैं?`)) return;
+
+    isBusy = true;
+    clearAlerts();
+    try {
+      const revertedIds = new Set();
+      for (const entry of targets) {
+        let obj = {};
+        try { obj = JSON.parse(entry.beforeJson || "{}"); } catch (_) { continue; }
+        if (!obj || typeof obj !== "object" || !entry.studentId) continue;
+        await rtdbPut(dataUrl, `${nodeName}/${sessKey}/students/${entry.studentId}`, obj, webApiKey);
+        revertedIds.add(Number(entry.studentId));
+      }
+      const nextEntries = batch.entries.map((e) => (
+        revertedIds.has(Number(e.studentId)) ? { ...e, reverted: true } : e
+      ));
+      const allReverted = nextEntries.every((e) => e.reverted);
+      await rtdbPatch(dataUrl, `${nodeName}/${sessKey}/udise_revert_batches/${batch.batchId}`, {
+        reverted: allReverted,
+        revertedAtMs: Date.now(),
+        entries: nextEntries
+      }, webApiKey);
+      showOk(`${revertedIds.size} विद्यार्थी का डाटा सफलतापूर्वक रिवर्ट हो गया।`);
+      showToast("UDISE+ अपडेट रिवर्ट हो गया ✓");
+      await fetchStatus();
+    } catch (err) {
+      showErr(err?.message || "रिवर्ट करने में त्रुटि हुई।");
+    } finally {
+      isBusy = false;
+    }
+  };
+
+  const renderRevertPanel = () => {
+    if (!isAdminViewer || !revertBatches.length) {
+      revertMount.innerHTML = "";
+      return;
+    }
+    const now = Date.now();
+    const cardsHtml = revertBatches.map((b) => {
+      const remMs = Math.max(0, Number(b.expiresAtMs || 0) - now);
+      const pendingEntries = (b.entries || []).filter((e) => !e.reverted);
+      const isExp = expandedBatchId === b.batchId;
+      return `
+        <div style="background:#fff7ed;border:1px solid #ea580c;border-radius:10px;padding:10px;margin-top:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:12.5px;font-weight:800;color:#9a3412;">
+              बैच: ${escapeHtml((b.fileNames || []).join(", ") || b.batchId)}
+            </div>
+            <span style="font-size:11px;font-weight:700;background:${b.reverted ? "#64748b" : "#ea580c"};color:#fff;padding:3px 8px;border-radius:999px;">
+              ${b.reverted ? "रिवर्ट पूर्ण" : `शेष: ${formatCountdown(remMs)}`}
+            </span>
+          </div>
+          <div style="font-size:11.5px;color:#7c2d12;margin-top:4px;">
+            कुल अपडेट: ${(b.entries || []).length} • रिवर्ट योग्य: ${pendingEntries.length} • ${escapeHtml(formatDateTime(b.createdAtMs))}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn btn-outline btn-sm vt-rev-toggle" data-bid="${escapeHtml(b.batchId)}" style="min-height:40px;font-size:12px;">
+              ${isExp ? "बदलाव छुपाएं" : "बदलाव देखें"}
+            </button>
+            ${!b.reverted && pendingEntries.length > 0 ? `
+              <button type="button" class="btn btn-sm vt-rev-batch" data-bid="${escapeHtml(b.batchId)}" style="min-height:40px;font-size:12px;background:#c2410c;color:#fff;border:none;font-weight:700;">
+                ↩ पूरा बैच रिवर्ट करें
+              </button>
+            ` : ""}
+          </div>
+          ${isExp ? `
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;">
+              ${(b.entries || []).map((e) => `
+                <div style="background:#ffffff;border:1px solid #fed7aa;border-radius:8px;padding:8px;font-size:11.5px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong>${escapeHtml(e.studentName)} (SR: ${escapeHtml(e.admissionNo || "-")})</strong>
+                    ${e.reverted
+                      ? `<span style="color:#64748b;font-weight:700;">रिवर्ट किया गया</span>`
+                      : `<button type="button" class="btn btn-sm vt-rev-stu" data-bid="${escapeHtml(b.batchId)}" data-sid="${Number(e.studentId)}" style="min-height:34px;font-size:11px;background:#ea580c;color:#fff;border:none;">रिवर्ट</button>`}
+                  </div>
+                  <div style="color:#475569;margin-top:4px;line-height:1.45;">
+                    ${(e.diffs || []).map((d) => `• <strong>${escapeHtml(d.label || d.field)}</strong>: <span style="color:#b91c1c;">${escapeHtml(d.oldVal || "(खाली)")}</span> → <span style="color:#15803d;">${escapeHtml(d.newVal || "(खाली)")}</span>`).join("<br>")}
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }).join("");
+
+    revertMount.innerHTML = `
+      <div style="background:#fffbeb;border:1.5px solid #d97706;border-radius:12px;padding:12px;">
+        <div style="font-weight:800;font-size:13.5px;color:#92400e;">↩ 48 घंटे तक UDISE+ अपडेट रिवर्ट (Admin Only)</div>
+        <div style="font-size:11.5px;color:#78350f;margin-top:2px;">गलत अपडेट को 48 घंटे के भीतर पूरे बैच या एक-एक विद्यार्थी के अनुसार वापस करें।</div>
+        ${cardsHtml}
+      </div>
+    `;
+
+    revertMount.querySelectorAll(".vt-rev-toggle").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const bid = btn.getAttribute("data-bid");
+        expandedBatchId = expandedBatchId === bid ? "" : bid;
+        renderRevertPanel();
+      });
+    });
+    revertMount.querySelectorAll(".vt-rev-batch").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const bid = btn.getAttribute("data-bid");
+        const batch = revertBatches.find((x) => x.batchId === bid);
+        if (batch) revertBatchOrStudent(batch, null);
+      });
+    });
+    revertMount.querySelectorAll(".vt-rev-stu").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const bid = btn.getAttribute("data-bid");
+        const sid = Number(btn.getAttribute("data-sid"));
+        const batch = revertBatches.find((x) => x.batchId === bid);
+        if (batch && sid > 0) revertBatchOrStudent(batch, sid);
+      });
+    });
+  };
+
   const renderProcessingAndSummary = () => {
     const now = Date.now();
-    const activeProc = uploads.find((u) => String(u.status || "").toUpperCase() === "PROCESSING");
-    if (activeProc) {
-      const minMs = Math.max(0, Number(activeProc.uploadedAtMs || 0) + Number(activeProc.processMinHours || PROCESS_MIN_HOURS) * 3600000 - now);
-      const maxMs = Math.max(0, Number(activeProc.uploadedAtMs || 0) + Number(activeProc.processMaxHours || PROCESS_MAX_HOURS) * 3600000 - now);
+    if (uploads.length > 0) {
       procMount.innerHTML = `
-        <div style="background:#fff8e1;border:1px solid #f59e0b;border-radius:12px;padding:12px;color:#78350f;">
-          <div style="font-weight:800;font-size:13.5px;margin-bottom:4px;">⏳ डेटा अंडर प्रोसेस (Data Under Process)</div>
-          <div style="font-size:12px;line-height:1.5;">आपकी फ़ाइल '<strong>${escapeHtml(activeProc.fileName || "udise.xlsx")}</strong>' सफलतापूर्वक प्राप्त हो गई है। डेटा सत्यापन व इम्पोर्ट में आमतौर पर 18 से 36 घंटे लगते हैं।</div>
-          <div style="font-size:12.5px;font-weight:800;color:#92400e;margin-top:6px;">अनुमानित समय शेष: ${formatCountdown(minMs)} से ${formatCountdown(maxMs)}</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${uploads.slice(0, 4).map((u, idx) => {
+            const stMeta = getStatusMeta(u.status, u.statusLabel);
+            const isDone = String(u.status || "").toUpperCase() === "COMPLETED";
+            const minMs = Math.max(0, Number(u.uploadedAtMs || 0) + Number(u.processMinHours || PROCESS_MIN_HOURS) * 3600000 - now);
+            const maxMs = Math.max(0, Number(u.uploadedAtMs || 0) + Number(u.processMaxHours || PROCESS_MAX_HOURS) * 3600000 - now);
+            const total = Number(u.totalCount || 0);
+            const proc = Number(u.processedCount || 0);
+            const pct = isDone ? 100 : (total > 0 ? Math.min(99, Math.round((proc / total) * 100)) : 0);
+            return `
+              <div style="background:${stMeta.bg};border:1px solid ${stMeta.border};border-radius:12px;padding:11px;color:${stMeta.color};">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                  <div style="font-weight:800;font-size:12.5px;word-break:break-word;flex:1;">
+                    फ़ाइल ${idx + 1}: ${escapeHtml(u.fileName || "udise.xlsx")}
+                  </div>
+                  <span style="font-size:11px;font-weight:800;background:${stMeta.badgeBg};color:${stMeta.badgeColor};padding:3px 8px;border-radius:999px;white-space:nowrap;">
+                    ${escapeHtml(String(u.status || "UPLOADED").toUpperCase())}
+                  </span>
+                </div>
+                <div style="font-size:12px;font-weight:700;margin-top:4px;">${escapeHtml(stMeta.text)}</div>
+                ${total > 0 ? `
+                  <div style="margin-top:6px;background:rgba(0,0,0,0.08);height:6px;border-radius:999px;overflow:hidden;">
+                    <div style="height:100%;width:${pct}%;background:${stMeta.badgeBg};"></div>
+                  </div>
+                  <div style="font-size:11px;margin-top:3px;font-weight:600;">प्रगति: ${proc} / ${total} (${pct}%)</div>
+                ` : ""}
+                ${!isDone ? `<div style="font-size:11px;margin-top:5px;font-weight:700;">अनुमानित समय शेष: ${formatCountdown(minMs)} से ${formatCountdown(maxMs)}</div>` : `<div style="font-size:11px;margin-top:4px;">अपडेट: ${escapeHtml(formatDateTime(u.statusUpdatedAtMs || u.uploadedAtMs))}</div>`}
+              </div>
+            `;
+          }).join("")}
         </div>
       `;
     } else {
@@ -205,15 +381,22 @@ export function openUdiseUploadModal(session) {
     } else {
       sumMount.innerHTML = "";
     }
+
+    renderRevertPanel();
   };
 
   const fetchStatus = async () => {
     const sessKey = sanitizeKey(detectedSession);
+    const now = Date.now();
     try {
-      const [rawUploads, rawSummary] = await Promise.all([
+      const reqs = [
         rtdbGet(dataUrl, `${nodeName}/${sessKey}/udise_uploads`, webApiKey).catch(() => null),
         rtdbGet(dataUrl, `${nodeName}/${sessKey}/udise_import_summary`, webApiKey).catch(() => null)
-      ]);
+      ];
+      if (isAdminViewer) {
+        reqs.push(rtdbGet(dataUrl, `${nodeName}/${sessKey}/udise_revert_batches`, webApiKey).catch(() => null));
+      }
+      const [rawUploads, rawSummary, rawRevert] = await Promise.all(reqs);
       uploads = rawUploads && typeof rawUploads === "object"
         ? Object.entries(rawUploads)
             .map(([k, v]) => (v && typeof v === "object" ? { uploadKey: k, ...v } : null))
@@ -221,6 +404,12 @@ export function openUdiseUploadModal(session) {
             .sort((a, b) => Number(b.uploadedAtMs || 0) - Number(a.uploadedAtMs || 0))
         : [];
       summary = rawSummary && typeof rawSummary === "object" ? rawSummary : null;
+      revertBatches = (isAdminViewer && rawRevert && typeof rawRevert === "object")
+        ? Object.entries(rawRevert)
+            .map(([k, v]) => (v && typeof v === "object" ? { batchId: v.batchId || k, ...v } : null))
+            .filter((b) => b && Number(b.expiresAtMs || 0) > now)
+            .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
+        : [];
       renderProcessingAndSummary();
     } catch (_) {}
   };
@@ -228,6 +417,7 @@ export function openUdiseUploadModal(session) {
   const closeModal = () => {
     if (isBusy) return;
     if (timerId) { clearInterval(timerId); timerId = null; }
+    if (refreshTimerId) { clearInterval(refreshTimerId); refreshTimerId = null; }
     overlay.remove();
   };
 
@@ -320,7 +510,11 @@ export function openUdiseUploadModal(session) {
           uploadedAtMs: now,
           processMinHours: PROCESS_MIN_HOURS,
           processMaxHours: PROCESS_MAX_HOURS,
-          status: "PROCESSING",
+          status: "UPLOADED",
+          statusLabel: "अपलोड पूर्ण • Admin समीक्षा बाकी",
+          statusUpdatedAtMs: now,
+          processedCount: 0,
+          totalCount: 0,
           contentBase64: f.base64
         }, webApiKey);
       }
@@ -328,7 +522,7 @@ export function openUdiseUploadModal(session) {
       selectedFiles = [];
       selListEl.innerHTML = "";
       fileInp.value = "";
-      showOk(`${cnt} फ़ाइलें सफलतापूर्वक अपलोड हुईं! प्रोसेसिंग समय: 18–36 घंटे।`);
+      showOk(`${cnt} फ़ाइलें सफलतापूर्वक अपलोड हुईं! प्रत्येक फ़ाइल का लाइव स्टेटस ऊपर दिखेगा।`);
       showToast("UDISE+ फ़ाइल सफलतापूर्वक अपलोड हो गई ✓");
       await fetchStatus();
     } catch (err) {
@@ -348,8 +542,15 @@ export function openUdiseUploadModal(session) {
       clearInterval(timerId);
       return;
     }
-    if (uploads.some((u) => String(u.status || "").toUpperCase() === "PROCESSING")) {
+    if (uploads.some((u) => String(u.status || "").toUpperCase() !== "COMPLETED") || revertBatches.length > 0) {
       renderProcessingAndSummary();
     }
   }, 1000);
+  refreshTimerId = setInterval(() => {
+    if (!document.body.contains(overlay)) {
+      clearInterval(refreshTimerId);
+      return;
+    }
+    fetchStatus();
+  }, 20000);
 }
