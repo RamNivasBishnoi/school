@@ -140,16 +140,19 @@
 </head>
 <body>
   <main class="page-container">
-    <section class="card">
-      <div class="card-title">
-        <span id="teacherHeader">👩‍🏫 अध्यापक पोर्टल</span>
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <a href="./teacherEdit.html?self=1" class="btn btn-primary btn-sm" id="editOwnProfileBtn" style="display:none;">✏️ मेरी प्रोफाइल एडिट करें</a>
-          <a href="./userProfile.html" class="btn btn-soft btn-sm">🔐 पासवर्ड व खाता</a>
-          <span class="badge badge-primary">TEACHER</span>
+    <section class="card" id="teacherProfileCard" style="position:relative;overflow:hidden;">
+      <div id="teacherProfileBgPhoto" style="display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:0.21;transform:scale(1.08);background-size:cover;background-position:center top;-webkit-mask-image:radial-gradient(ellipse 82% 84% at 50% 42%, #000 44%, rgba(0,0,0,0.34) 76%, transparent 100%);mask-image:radial-gradient(ellipse 82% 84% at 50% 42%, #000 44%, rgba(0,0,0,0.34) 76%, transparent 100%);"></div>
+      <div style="position:relative;z-index:1;">
+        <div class="card-title">
+          <span id="teacherHeader">👩‍🏫 अध्यापक पोर्टल</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <a href="./teacherEdit.html?self=1" class="btn btn-primary btn-sm" id="editOwnProfileBtn" style="display:none;">✏️ मेरी प्रोफाइल एडिट करें</a>
+            <a href="./userProfile.html" class="btn btn-soft btn-sm">🔐 पासवर्ड व खाता</a>
+            <span class="badge badge-primary">TEACHER</span>
+          </div>
         </div>
+        <div id="teacherProfileBox" style="font-size:13.5px;color:var(--text-muted);">अध्यापक प्रोफाइल लोड हो रही है...</div>
       </div>
-      <div id="teacherProfileBox" style="font-size:13.5px;color:var(--text-muted);">अध्यापक प्रोफाइल लोड हो रही है...</div>
     </section>
 
     <section class="card" id="teacherSelfAttCard" style="display:none;">
@@ -973,18 +976,30 @@
           };
 
           if (myTeacher) {
-            document.getElementById("teacherHeader").textContent = `👩‍🏫 ${myTeacher.fullName || myTeacher.name || session.displayName}`;
+            const teacherDispName = String(myTeacher.fullName || myTeacher.name || session.displayName || "").trim();
+            document.getElementById("teacherHeader").textContent = `👩‍🏫 ${teacherDispName}`;
             const myPhotoSrc = resolveEntityPhotoSrc(myTeacher, teacherPhotosMap);
-            const myInit = String(myTeacher.fullName || myTeacher.name || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
+            const bgPhotoEl = document.getElementById("teacherProfileBgPhoto");
+            if (bgPhotoEl) {
+              if (myPhotoSrc) {
+                bgPhotoEl.style.backgroundImage = `url("${myPhotoSrc.replace(/"/g, "&quot;")}")`;
+                bgPhotoEl.style.display = "block";
+              } else {
+                bgPhotoEl.style.display = "none";
+                bgPhotoEl.style.backgroundImage = "";
+              }
+            }
+            const myInit = teacherDispName.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
             const myAvatarHtml = myPhotoSrc
-              ? `<img src="${escapeHtml(myPhotoSrc)}" alt="${escapeHtml(myTeacher.fullName || "")}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(myInit)}';" />`
+              ? `<img src="${escapeHtml(myPhotoSrc)}" alt="${escapeHtml(teacherDispName)}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(myInit)}';" />`
               : escapeHtml(myInit);
             document.getElementById("teacherProfileBox").innerHTML = `
-              <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;">
-                <div style="width:64px;height:64px;border-radius:14px;overflow:hidden;border:2px solid #93c5fd;background:linear-gradient(135deg,#dbeafe,#eff6ff);color:#1e3a8a;font-weight:800;font-size:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:6px 0 2px;">
+                <div style="font-size:17px;font-weight:800;color:#0f172a;">नमस्ते, ${escapeHtml(teacherDispName)}</div>
+                <div style="width:98px;height:98px;border-radius:50%;overflow:hidden;border:2.5px solid rgba(21,101,192,0.45);background:linear-gradient(135deg,#dbeafe,#eff6ff);color:#1e3a8a;font-weight:800;font-size:30px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 4px 12px rgba(15,23,42,0.12);">
                   ${myAvatarHtml}
                 </div>
-                <div style="flex:1 1 200px;min-width:0;">
+                <div style="width:100%;font-size:13px;color:#1e293b;">
                   <div><strong>कर्मचारी कोड:</strong> ${escapeHtml(myTeacher.employeeCode || "-")} &nbsp;|&nbsp;
                   <strong>विषय:</strong> ${escapeHtml(myTeacher.teachingSubjects || "-")}</div>
                   <div style="margin-top:6px;"><strong>मोबाइल:</strong> ${escapeHtml(myTeacher.mobileNumber || myTeacher.phone || "-")} &nbsp;|&nbsp;
@@ -995,6 +1010,8 @@
             `;
             bindSalaryMaskToggles(document.getElementById("teacherProfileBox"));
           } else {
+            const bgPhotoEl = document.getElementById("teacherProfileBgPhoto");
+            if (bgPhotoEl) { bgPhotoEl.style.display = "none"; bgPhotoEl.style.backgroundImage = ""; }
             document.getElementById("teacherHeader").textContent = `👩‍🏫 ${session.displayName}`;
             document.getElementById("teacherProfileBox").innerHTML = `
               यूज़रनेम: <strong>${escapeHtml(session.username)}</strong> • सत्र: ${escapeHtml(session.activeSessionName)}
