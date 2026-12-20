@@ -51,6 +51,7 @@
       </div>
     </section>
 
+    <div id="orphanedAlertsMount" style="display:none;"></div>
     <section class="card" id="workingDaysAndLivePeriodCard" style="display:none;">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
         <div style="font-size:13.5px;font-weight:800;color:var(--text);" id="workingDaysSummaryText">
@@ -447,6 +448,7 @@
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
     import { openUdiseUploadModal } from "./assets/udise-upload-modal.js";
+    import { mountOrphanedAlertsBanner } from "./assets/orphaned-class-data.js";
 
     const session = await requireWebAuth(["STANDARD_USER"]);
     if (session) {
@@ -1215,6 +1217,7 @@
             tchTodayMap
           };
           renderLivePeriodCardTick();
+          mountOrphanedAlertsBanner(document.getElementById("orphanedAlertsMount"), session, { allowResolve: true });
         } catch (err) {
           document.getElementById("schoolMetaText").innerHTML = `<span style="color:var(--danger);">डेटा लोड त्रुटि: ${escapeHtml(err.message)}</span>`;
         } finally {
