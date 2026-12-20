@@ -216,6 +216,13 @@
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
+    import { getHindiNameSubtitle } from "./assets/hindi-name-transliterator.js";
+    import {
+      parseReetQual,
+      renderTeacher10thTealMarksheet,
+      renderTeacher12thPinkMarksheet,
+      renderTeacherReetCertificate
+    } from "./assets/board-certificate-views.js";
 
     const session = await requireWebAuth(["STANDARD_USER"]);
     if (session) {
@@ -256,12 +263,16 @@
         salarySummary: null
       };
 
-      const kv = (lbl, val) => `
+      const kv = (lbl, val, showHindi = false) => {
+        const raw = (val === null || val === undefined || String(val).trim() === "") ? "" : String(val);
+        const hi = (showHindi && raw) ? getHindiNameSubtitle(raw) : "";
+        return `
         <div class="kv-box">
           <div class="kv-lbl">${escapeHtml(lbl)}</div>
-          <div class="kv-val">${escapeHtml(val === null || val === undefined || String(val).trim() === "" ? "-" : String(val))}</div>
+          <div class="kv-val">${escapeHtml(raw || "-")}${hi ? `<div style="font-size:11.5px;font-weight:700;color:#1565c0;margin-top:2px;">${escapeHtml(hi)}</div>` : ""}</div>
         </div>
       `;
+      };
 
       const parseDateMs = (raw) => {
         const s = String(raw || "").trim();
@@ -602,15 +613,20 @@
 
         const q10 = parseQualSummary(t.qual10th, false);
         const q12 = parseQualSummary(t.qual12th, true);
-        const otherParts = String(t.qualOther || "").split("|||").map((x) => x.replace(/\|/g, " • ").trim()).filter(Boolean);
+        const otherRawParts = String(t.qualOther || "").split("|||");
+        const tr1Str = String(otherRawParts[0] || "").trim();
+        const tr2Str = String(otherRawParts[1] || "").trim();
+        const reetObj = parseReetQual(otherRawParts[2] || "");
+        const hRowStyle = "display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;";
+        const hCardStyle = "min-width:255px;max-width:320px;flex:1 0 255px;margin-bottom:0;";
 
         tabPanelMount.innerHTML = `
           <div class="section-card">
             <h3 class="section-title"><span>👤 व्यक्तिगत एवं संपर्क विवरण</span></h3>
             <div class="info-grid">
-              ${kv("पूरा नाम", t.fullName)}
+              ${kv("पूरा नाम", t.fullName, true)}
               ${kv("कर्मचारी कोड", t.employeeCode || `#${t.id}`)}
-              ${kv("पिता / पति का नाम", t.fatherName || t.fatherOrSpouseName)}
+              ${kv("पिता / पति का नाम", t.fatherName || t.fatherOrSpouseName, true)}
               ${kv("जन्म दिनांक", t.dob)}
               ${kv("लिंग", t.gender)}
               ${kv("श्रेणी (Category)", t.category)}
@@ -645,33 +661,57 @@
           </div>
 
           <div class="section-card">
-            <h3 class="section-title"><span>🎓 शैक्षणिक योग्यता एवं बोर्ड वेरिफिकेशन</span></h3>
-            ${q10 ? `
-              <div class="board-card ${q10.verified ? "verified" : ""}">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong>10वीं बोर्ड (${escapeHtml(q10.board)} • ${escapeHtml(q10.year)})</strong>
-                  <span class="badge ${q10.verified ? "badge-success" : "badge-primary"}">${q10.verified ? "✓ बोर्ड वेरिफाइड" : "असत्यापित"}</span>
-                </div>
-                <div style="font-size:13px;color:#334155;margin-top:5px;">रोल नं.: <strong>${escapeHtml(q10.rollNo)}</strong> • अंक: <strong>${escapeHtml(q10.marks)}</strong> (${escapeHtml(q10.pct)})</div>
-                ${q10.rankText ? `<div style="font-size:12px;color:#166534;font-weight:700;margin-top:3px;">🏆 ${escapeHtml(q10.rankText)}</div>` : ""}
+            <h3 class="section-title"><span>🎓 शैक्षणिक योग्यता एवं प्रमाण-पत्र</span></h3>
+            ${(q10 || q12) ? `
+              <div style="${hRowStyle}">
+                ${q10 ? `
+                  <div class="board-card ${q10.verified ? "verified" : ""}" style="${hCardStyle}border-color:#0a6c89;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <strong style="color:#0a6c89;">10वीं बोर्ड (${escapeHtml(q10.board)} • ${escapeHtml(q10.year)})</strong>
+                      <span class="badge ${q10.verified ? "badge-success" : "badge-primary"}">${q10.verified ? "✓ वेरिफाइड" : "असत्यापित"}</span>
+                    </div>
+                    <div style="font-size:12.5px;color:#334155;margin-top:5px;">रोल: <strong>${escapeHtml(q10.rollNo)}</strong> • अंक: <strong>${escapeHtml(q10.marks)}</strong> (${escapeHtml(q10.pct)})</div>
+                    ${q10.rankText ? `<div style="font-size:11.5px;color:#166534;font-weight:700;margin-top:3px;">🏆 ${escapeHtml(q10.rankText)}</div>` : ""}
+                    ${q10.verified ? `<button type="button" class="btn btn-outline btn-sm" id="tpView10thBtn" style="margin-top:8px;width:100%;min-height:40px;border-color:#0a6c89;color:#0a6c89;font-weight:700;">10वीं मार्कशीट देखें (Teal)</button>` : ""}
+                  </div>
+                ` : ""}
+                ${q12 ? `
+                  <div class="board-card ${q12.verified ? "verified" : ""}" style="${hCardStyle}border-color:#af517a;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <strong style="color:#af517a;">12वीं बोर्ड (${escapeHtml(q12.board)} • ${escapeHtml(q12.year)})</strong>
+                      <span class="badge ${q12.verified ? "badge-success" : "badge-primary"}">${q12.verified ? "✓ वेरिफाइड" : "असत्यापित"}</span>
+                    </div>
+                    <div style="font-size:12.5px;color:#334155;margin-top:5px;">${escapeHtml(q12.stream)} • रोल: <strong>${escapeHtml(q12.rollNo)}</strong> • अंक: <strong>${escapeHtml(q12.marks)}</strong> (${escapeHtml(q12.pct)})</div>
+                    ${q12.rankText ? `<div style="font-size:11.5px;color:#166534;font-weight:700;margin-top:3px;">🏆 ${escapeHtml(q12.rankText)}</div>` : ""}
+                    ${q12.verified ? `<button type="button" class="btn btn-outline btn-sm" id="tpView12thBtn" style="margin-top:8px;width:100%;min-height:40px;border-color:#af517a;color:#af517a;font-weight:700;">12वीं मार्कशीट देखें (Pink)</button>` : ""}
+                  </div>
+                ` : ""}
               </div>
             ` : ""}
-            ${q12 ? `
-              <div class="board-card ${q12.verified ? "verified" : ""}">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong>12वीं बोर्ड (${escapeHtml(q12.board)} • ${escapeHtml(q12.stream)} • ${escapeHtml(q12.year)})</strong>
-                  <span class="badge ${q12.verified ? "badge-success" : "badge-primary"}">${q12.verified ? "✓ बोर्ड वेरिफाइड" : "असत्यापित"}</span>
-                </div>
-                <div style="font-size:13px;color:#334155;margin-top:5px;">रोल नं.: <strong>${escapeHtml(q12.rollNo)}</strong> • अंक: <strong>${escapeHtml(q12.marks)}</strong> (${escapeHtml(q12.pct)})</div>
-                ${q12.rankText ? `<div style="font-size:12px;color:#166534;font-weight:700;margin-top:3px;">🏆 ${escapeHtml(q12.rankText)}</div>` : ""}
+            ${(t.qualGraduation || t.qualPostGraduation) ? `
+              <div style="${hRowStyle}">
+                ${t.qualGraduation ? `<div class="board-card" style="${hCardStyle}"><strong style="color:#00695c;">स्नातक (Graduation)</strong><div style="font-size:12.5px;margin-top:4px;">${escapeHtml(String(t.qualGraduation).replace(/\|/g, " • "))}</div></div>` : ""}
+                ${t.qualPostGraduation ? `<div class="board-card" style="${hCardStyle}"><strong style="color:#1565c0;">स्नातकोत्तर (Post Graduation)</strong><div style="font-size:12.5px;margin-top:4px;">${escapeHtml(String(t.qualPostGraduation).replace(/\|/g, " • "))}</div></div>` : ""}
               </div>
             ` : ""}
-            <div class="info-grid">
-              ${kv("स्नातक (Graduation)", t.qualGraduation)}
-              ${kv("स्नातकोत्तर (Post Graduation)", t.qualPostGraduation)}
-              ${kv("प्रशिक्षण (B.Ed / BSTC / D.El.Ed)", t.qualProfessional || t.qualBedBstc)}
-              ${kv("अन्य योग्यताएं", otherParts.join(" | ") || t.qualOther)}
-            </div>
+            ${(tr1Str || tr2Str) ? `
+              <div style="${hRowStyle}">
+                ${tr1Str ? `<div class="board-card" style="${hCardStyle}"><strong style="color:#e65100;">प्रशिक्षण 1</strong><div style="font-size:12.5px;margin-top:4px;">${escapeHtml(tr1Str.replace(/\|/g, " • "))}</div></div>` : ""}
+                ${tr2Str ? `<div class="board-card" style="${hCardStyle}"><strong style="color:#4527a0;">प्रशिक्षण 2</strong><div style="font-size:12.5px;margin-top:4px;">${escapeHtml(tr2Str.replace(/\|/g, " • "))}</div></div>` : ""}
+              </div>
+            ` : ""}
+            ${reetObj ? `
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <strong style="color:#7b1e26;font-size:13.5px;">REET Qualification</strong>
+                  <button type="button" class="btn btn-outline btn-sm" id="tpViewReetBtn" style="min-height:40px;border-color:#7b1e26;color:#7b1e26;font-weight:700;">REET प्रमाण-पत्र देखें</button>
+                </div>
+                <div style="${hRowStyle}">
+                  ${reetObj.hasL1 ? `<div class="board-card" style="${hCardStyle}background:#faf2df;border-color:#7b1e26;"><strong style="color:#7b1e26;">REET Level 1 (I से V)</strong><div style="font-size:12px;margin-top:4px;">वर्ष: ${escapeHtml(reetObj.level1Year || "-")} • रोल: ${escapeHtml(reetObj.level1Roll || "-")}<br>अंक: <strong>${escapeHtml(reetObj.level1Obtained || "-")}/${escapeHtml(reetObj.level1Total || "-")} (${escapeHtml(reetObj.level1Percent || "-")}%)</strong></div></div>` : ""}
+                  ${reetObj.hasL2 ? `<div class="board-card" style="${hCardStyle}background:#faf2df;border-color:#7b1e26;"><strong style="color:#7b1e26;">REET Level 2 (VI से VIII)</strong><div style="font-size:12px;margin-top:4px;">वर्ष: ${escapeHtml(reetObj.level2Year || "-")} • रोल: ${escapeHtml(reetObj.level2Roll || "-")}<br>अंक: <strong>${escapeHtml(reetObj.level2Obtained || "-")}/${escapeHtml(reetObj.level2Total || "-")} (${escapeHtml(reetObj.level2Percent || "-")}%)</strong>${reetObj.areaSpecialization ? `<br>विषय: ${escapeHtml(reetObj.areaSpecialization)}` : ""}</div></div>` : ""}
+                </div>
+              </div>
+            ` : ""}
           </div>
 
           <div class="section-card">
@@ -686,6 +726,20 @@
             </div>
           </div>
         `;
+
+        const openCertModal = (title, bodyHtml) => {
+          document.getElementById("tpCertModal")?.remove();
+          const m = document.createElement("div");
+          m.id = "tpCertModal";
+          m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:9995;display:flex;align-items:center;justify-content:center;padding:12px;";
+          m.innerHTML = `<div style="background:#fff;border-radius:14px;width:96%;max-width:780px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;"><div style="display:flex;justify-content:space-between;align-items:center;background:#123666;color:#fff;padding:10px 14px;"><strong>${escapeHtml(title)}</strong><button type="button" id="tpCertCloseBtn" style="background:rgba(255,255,255,0.2);color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:800;">✕</button></div><div style="overflow:auto;padding:12px;">${bodyHtml}</div></div>`;
+          document.body.appendChild(m);
+          m.querySelector("#tpCertCloseBtn")?.addEventListener("click", () => m.remove());
+          m.addEventListener("click", (ev) => { if (ev.target === m) m.remove(); });
+        };
+        document.getElementById("tpView10thBtn")?.addEventListener("click", () => openCertModal("10वीं बोर्ड अंक-तालिका", renderTeacher10thTealMarksheet(t, q10)));
+        document.getElementById("tpView12thBtn")?.addEventListener("click", () => openCertModal("12वीं बोर्ड अंक-तालिका", renderTeacher12thPinkMarksheet(t, q12)));
+        document.getElementById("tpViewReetBtn")?.addEventListener("click", () => openCertModal("REET पात्रता प्रमाण-पत्र", renderTeacherReetCertificate(t, reetObj, resolveEntityPhotoSrc(t, state.photosMap))));
       };
 
       const renderAttendanceTab = () => {
