@@ -3470,43 +3470,54 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
     badge.querySelector("#vtIndiaInlinePopClose")?.addEventListener("click", () => { badge.style.display = "none"; });
   }
 
+  function buildIndiaFeaturePathHtml(ft, idx) {
+    if (!currentGeoProjection || !ft || ft.isRaj) return "";
+    const g = ft.geom;
+    if (!g) return "";
+    const rings = [];
+    if (g.type === "Polygon" && Array.isArray(g.coordinates)) {
+      g.coordinates.forEach((r) => { if (Array.isArray(r) && r.length >= 3) rings.push(r); });
+    } else if (g.type === "MultiPolygon" && Array.isArray(g.coordinates)) {
+      g.coordinates.forEach((p) => {
+        if (Array.isArray(p)) p.forEach((r) => { if (Array.isArray(r) && r.length >= 3) rings.push(r); });
+      });
+    }
+    if (!rings.length) return "";
+    // Keep 100% of original GeoJSON vertices (ZERO simplification / point dropping)
+    const dStr = rings.map((r) => "M" + r.map(([lo, la]) => {
+      const [px, py] = currentGeoProjection.lonLatToSvg(lo, la);
+      return `${px.toFixed(2)},${py.toFixed(2)}`;
+    }).join("L") + "Z").join(" ");
+    let h = 0; for (const ch of ft.sName) h = (h * 31 + ch.charCodeAt(0)) | 0;
+    const fill = INDIA_STATE_PALETTE[Math.abs(h) % INDIA_STATE_PALETTE.length];
+    return `<path class="vt-india-inline-poly" data-iidx="${idx}" d="${dStr}" fill="${fill}" fill-rule="evenodd" fill-opacity="0.22" stroke="#e2e8f0" stroke-width="0.95" style="cursor:pointer;" />`;
+  }
+
+  function attachIndiaInlineClickHandler(layer) {
+    if (!layer || layer.dataset.clickBound === "1") return;
+    layer.dataset.clickBound = "1";
+    layer.addEventListener("click", (e) => {
+      const el = e.target?.closest?.(".vt-india-inline-poly");
+      if (!el) return;
+      const ft = indiaStreamFeatures[Number(el.getAttribute("data-iidx"))];
+      if (!ft) return;
+      showInlineIndiaPopup(ft.dName, ft.sName);
+    });
+  }
+
   function renderIndiaInlineLayer() {
     const layer = $("vtIndiaInlineLayer");
     if (!layer || !satelliteEnabled || !indiaInlineEnabled || !currentGeoProjection) {
       if (layer) layer.innerHTML = "";
       return;
     }
+    attachIndiaInlineClickHandler(layer);
     const paths = [];
     indiaStreamFeatures.forEach((ft, idx) => {
-      if (ft.isRaj) return;
-      const g = ft.geom;
-      if (!g) return;
-      const rings = [];
-      if (g.type === "Polygon" && Array.isArray(g.coordinates)) {
-        g.coordinates.forEach((r) => { if (Array.isArray(r) && r.length >= 3) rings.push(r); });
-      } else if (g.type === "MultiPolygon" && Array.isArray(g.coordinates)) {
-        g.coordinates.forEach((p) => {
-          if (Array.isArray(p)) p.forEach((r) => { if (Array.isArray(r) && r.length >= 3) rings.push(r); });
-        });
-      }
-      if (!rings.length) return;
-      // Keep 100% of original GeoJSON vertices (ZERO simplification / point dropping)
-      const dStr = rings.map((r) => "M" + r.map(([lo, la]) => {
-        const [px, py] = currentGeoProjection.lonLatToSvg(lo, la);
-        return `${px.toFixed(2)},${py.toFixed(2)}`;
-      }).join("L") + "Z").join(" ");
-      let h = 0; for (const ch of ft.sName) h = (h * 31 + ch.charCodeAt(0)) | 0;
-      const fill = INDIA_STATE_PALETTE[Math.abs(h) % INDIA_STATE_PALETTE.length];
-      paths.push(`<path class="vt-india-inline-poly" data-iidx="${idx}" d="${dStr}" fill="${fill}" fill-rule="evenodd" fill-opacity="0.22" stroke="#e2e8f0" stroke-width="0.95" style="cursor:pointer;" />`);
+      const html = buildIndiaFeaturePathHtml(ft, idx);
+      if (html) paths.push(html);
     });
     layer.innerHTML = paths.join("");
-    layer.querySelectorAll(".vt-india-inline-poly").forEach((el) => {
-      el.addEventListener("click", () => {
-        const ft = indiaStreamFeatures[Number(el.getAttribute("data-iidx"))];
-        if (!ft) return;
-        showInlineIndiaPopup(ft.dName, ft.sName);
-      });
-    });
   }
 
   async function startSequentialIndiaStream() {
@@ -3561,18 +3572,27 @@ export async function mountInteractiveBoardMap(containerEl, session, options = {
             if (r.ok) {
               const j = await r.json();
               const list = j.type === "FeatureCollection" ? (j.features || []) : (j.type === "Feature" ? [j] : []);
-              let added = false;
+              const newPaths = [];
               list.forEach((ft) => {
                 const p = ft.properties || {};
                 const dName = String(p.dtname || p.DISTRICT || p.district || p.NAME_2 || p.name || f.name).replace(/_/g, " ").trim();
                 const sName = String(p.stname || p.ST_NM || p.STATE || p.state || p.NAME_1 || f.st || (rajCodeByKey[normKey(dName)] ? "Rajasthan" : "India")).replace(/_/g, " ").trim();
                 const isRaj = normKey(sName).includes("rajasthan");
                 if (ft.geometry && !isRaj) {
-                  indiaStreamFeatures.push({ dName, sName, isRaj, geom: ft.geometry });
-                  added = true;
+                  const newIdx = indiaStreamFeatures.length;
+                  const entry = { dName, sName, isRaj, geom: ft.geometry };
+                  indiaStreamFeatures.push(entry);
+                  const pathHtml = buildIndiaFeaturePathHtml(entry, newIdx);
+                  if (pathHtml) newPaths.push(pathHtml);
                 }
               });
-              if (added) renderIndiaInlineLayer();
+              if (newPaths.length > 0 && satelliteEnabled && indiaInlineEnabled) {
+                const layer = $("vtIndiaInlineLayer");
+                if (layer) {
+                  attachIndiaInlineClickHandler(layer);
+                  layer.insertAdjacentHTML("beforeend", newPaths.join(""));
+                }
+              }
             }
           } catch (_) {}
         }
