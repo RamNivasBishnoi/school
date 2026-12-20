@@ -201,6 +201,7 @@
       <div class="fellow-track" id="fellowTeachersTrack"></div>
     </section>
 
+    <div id="teacherOrphanedAlertsMount" style="display:none;"></div>
     <section class="card" id="teacherAlertsCard">
       <div class="card-title">
         <span>🔔 शिक्षक अलर्ट व लंबित कार्य</span>
@@ -470,6 +471,7 @@
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
     import { mountAuthorizedTeacherGitHubSyncCard } from "./assets/web-repo-sync.js";
+    import { mountOrphanedAlertsBanner } from "./assets/orphaned-class-data.js";
 
     const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const DAYS_HI = ["रविवार", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"];
@@ -2248,6 +2250,16 @@
               `);
             }
             dutyGraphBodyEl.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">${blocks.join("")}</div>`;
+          }
+          const ctIds = teacherScope?.classTeacherClassIds ? Array.from(teacherScope.classTeacherClassIds) : [];
+          if (ctIds.length > 0) {
+            mountOrphanedAlertsBanner(document.getElementById("teacherOrphanedAlertsMount"), session, {
+              allowResolve: false,
+              restrictClassIds: ctIds
+            });
+          } else {
+            const mEl = document.getElementById("teacherOrphanedAlertsMount");
+            if (mEl) { mEl.innerHTML = ""; mEl.style.display = "none"; }
           }
         } catch (err) {
           document.getElementById("teacherProfileBox").innerHTML = `<span style="color:var(--danger);">त्रुटि: ${escapeHtml(err.message)}</span>`;
