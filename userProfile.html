@@ -140,24 +140,38 @@
             </div>
           </div>
           <div class="form-group">
-            <label for="cpNew">नया पासवर्ड *</label>
+            <label for="cpNew">Password *</label>
             <div class="vt-pw-wrap">
               <input type="password" id="cpNew" required autocomplete="new-password" placeholder="नया पासवर्ड दर्ज करें" />
               <button type="button" class="vt-pw-eye" data-pw-target="cpNew" aria-label="नया पासवर्ड दिखाएं/छुपाएं">👁️</button>
             </div>
+            <div style="margin-top:6px;">
+              <div style="height:5px;width:100%;background:#e2e8f0;border-radius:3px;overflow:hidden;">
+                <div id="cpStrengthBar" style="height:100%;width:0%;background:#dc2626;transition:width 0.2s,background 0.2s;"></div>
+              </div>
+              <div style="font-size:12px;margin-top:3px;color:#334155;">Password Strength: <strong id="cpStrengthLabel" style="color:#dc2626;">Weak</strong></div>
+            </div>
           </div>
           <div class="form-group">
-            <label for="cpConfirm">नया पासवर्ड पुनः दर्ज करें *</label>
+            <label for="cpConfirm">Confirm Password *</label>
             <div class="vt-pw-wrap">
               <input type="password" id="cpConfirm" required autocomplete="new-password" placeholder="नया पासवर्ड दोबारा लिखें" />
               <button type="button" class="vt-pw-eye" data-pw-target="cpConfirm" aria-label="पुष्टि पासवर्ड दिखाएं/छुपाएं">👁️</button>
             </div>
           </div>
         </div>
+        <div id="cpChecklist" style="font-size:12.5px;display:flex;flex-direction:column;gap:5px;margin-top:10px;">
+          <div style="font-weight:700;color:#0f172a;margin-bottom:2px;">Your password must contain:</div>
+          <div class="cp-rule" data-rule="len" style="display:flex;align-items:center;gap:8px;"><span class="cp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least 8 characters</span></div>
+          <div class="cp-rule" data-rule="num" style="display:flex;align-items:center;gap:8px;"><span class="cp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least 1 number (1, 2, 3, 4...)</span></div>
+          <div class="cp-rule" data-rule="lower" style="display:flex;align-items:center;gap:8px;"><span class="cp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least one lowercase alphabet</span></div>
+          <div class="cp-rule" data-rule="upper" style="display:flex;align-items:center;gap:8px;"><span class="cp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>At least one uppercase alphabet</span></div>
+          <div class="cp-rule" data-rule="special" style="display:flex;align-items:center;gap:8px;"><span class="cp-box" style="width:18px;height:18px;border-radius:4px;background:#dc2626;color:#fff;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">✕</span><span>One of these special characters: @!*$~</span></div>
+        </div>
         <div id="cpErrBox" class="alert-box alert-danger" style="display:none;margin-top:10px;"></div>
         <div id="cpOkBox" class="alert-box alert-success" style="display:none;margin-top:10px;"></div>
         <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-          <button type="submit" class="btn btn-accent btn-sm" id="savePwBtn" style="min-height:44px;min-width:170px;">🔑 नया पासवर्ड अपडेट करें</button>
+          <button type="submit" class="btn btn-sm" id="savePwBtn" style="min-height:44px;min-width:170px;background:#ea580c;color:#ffffff;font-weight:800;border:none;border-radius:10px;cursor:pointer;">Create Password</button>
         </div>
       </form>
     </section>
@@ -407,6 +421,36 @@
         }
       });
 
+      const cpNewEl = document.getElementById("cpNew");
+      const cpStrengthBar = document.getElementById("cpStrengthBar");
+      const cpStrengthLabel = document.getElementById("cpStrengthLabel");
+      const updateCpStrength = () => {
+        const pw = cpNewEl ? cpNewEl.value : "";
+        const checks = {
+          len: pw.length >= 8,
+          num: /[0-9]/.test(pw),
+          lower: /[a-z]/.test(pw),
+          upper: /[A-Z]/.test(pw),
+          special: /[@!*$~]/.test(pw)
+        };
+        let score = 0;
+        Object.keys(checks).forEach((key) => {
+          const met = checks[key];
+          if (met) score++;
+          const box = document.querySelector(`#cpChecklist .cp-rule[data-rule="${key}"] .cp-box`);
+          if (box) {
+            box.style.background = met ? "#16a34a" : "#dc2626";
+            box.textContent = met ? "✓" : "✕";
+          }
+        });
+        const label = score >= 5 ? "Strong" : (score >= 3 ? "Medium" : "Weak");
+        const color = score >= 5 ? "#16a34a" : (score >= 3 ? "#f59e0b" : "#dc2626");
+        const pct = pw.length === 0 ? 0 : Math.max(10, Math.round((score / 5) * 100));
+        if (cpStrengthBar) { cpStrengthBar.style.width = `${pct}%`; cpStrengthBar.style.background = color; }
+        if (cpStrengthLabel) { cpStrengthLabel.textContent = label; cpStrengthLabel.style.color = color; }
+      };
+      if (cpNewEl) cpNewEl.addEventListener("input", updateCpStrength);
+
       // Change Password
       document.getElementById("changePasswordForm").addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -437,6 +481,7 @@
         try {
           await updateWebUserPassword(session, curPw, newPw);
           document.getElementById("changePasswordForm").reset();
+          updateCpStrength();
           okEl.textContent = "आपका नया पासवर्ड सफलतापूर्वक अपडेट हो गया है ✓ (Android App व Web दोनों में तुरंत लागू)";
           okEl.style.display = "block";
           showToast("पासवर्ड सफलतापूर्वक बदल गया ✓");
@@ -445,7 +490,7 @@
           errEl.style.display = "block";
         } finally {
           btn.disabled = false;
-          btn.textContent = "🔑 नया पासवर्ड अपडेट करें";
+          btn.textContent = "Create Password";
         }
       });
 
