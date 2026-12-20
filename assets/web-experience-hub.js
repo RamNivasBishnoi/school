@@ -14,6 +14,7 @@ import {
   fetchSchoolEntity,
   allocateNextEntityId,
   saveTeacherAttendanceItem,
+  computeAttendanceTimeWindow,
   evaluateWebTeacherDayStatus,
   isTeacherRecordLockedByManagement,
   isWithinSchoolPeriodHoursWeb,
@@ -606,29 +607,41 @@ export async function initTeacherSelfAttendanceAssistant(session, onRefresh = nu
 
     const bodyEl = modal.querySelector("#vtSelfAttBody");
     const renderBody = () => {
+      const liveWin = computeAttendanceTimeWindow(state.timingNode, getWebTrustedDate(state.timingNode));
+      const isAllowedNow = Boolean(liveWin.isAllowedNow);
+      const customSuffix = liveWin.isCustomCutoff ? " (कस्टम समय)" : "";
+      const windowBannerHtml = isAllowedNow
+        ? `<div style="background:#f0fdf4;border:1px solid #16a34a;border-radius:10px;padding:8px 11px;margin-bottom:10px;font-size:12px;color:#14532d;font-weight:700;line-height:1.45;">
+            🕒 हाजिरी समय चालू (${escapeHtml(liveWin.profileHindiName)}): ${escapeHtml(liveWin.startFormatted)} – ${escapeHtml(liveWin.effectiveEndFormatted)}${customSuffix}
+          </div>`
+        : `<div style="background:#fef2f2;border:1px solid #dc2626;border-radius:10px;padding:9px 11px;margin-bottom:10px;font-size:12px;color:#991b1b;font-weight:700;line-height:1.45;">
+            🔒 ${escapeHtml(liveWin.blockedHindiMessage)}
+          </div>`;
+
       bodyEl.innerHTML = `
         <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;color:#1e3a8a;font-weight:700;">
           👤 ${escapeHtml(session.displayName || session.username)} • दिनांक: <strong>${escapeHtml(state.todayIso)}</strong>
           ${isUpdateMode && state.evalRes?.statusLabel ? `<br>वर्तमान स्थिति: <span style="color:#b45309;">${escapeHtml(state.evalRes.statusLabel)}</span>` : ""}
         </div>
+        ${windowBannerHtml}
         <div style="font-size:12.5px;color:#334155;font-weight:700;margin-bottom:6px;">
           अपनी आज की उपस्थिति स्थिति चुनें:
         </div>
         <div class="vt-att-choice-grid">
-          <button type="button" class="vt-att-choice-btn ${selectedStatus === "PRESENT" ? "sel-p" : ""}" data-st="PRESENT">
+          <button type="button" class="vt-att-choice-btn ${selectedStatus === "PRESENT" ? "sel-p" : ""}" data-st="PRESENT" ${!isAllowedNow ? "disabled style=\"opacity:0.55;cursor:not-allowed;\"" : ""}>
             <span style="font-size:20px;">✅</span><span>उपस्थित (P)</span>
           </button>
-          <button type="button" class="vt-att-choice-btn ${selectedStatus === "LEAVE" ? "sel-l" : ""}" data-st="LEAVE">
+          <button type="button" class="vt-att-choice-btn ${selectedStatus === "LEAVE" ? "sel-l" : ""}" data-st="LEAVE" ${!isAllowedNow ? "disabled style=\"opacity:0.55;cursor:not-allowed;\"" : ""}>
             <span style="font-size:20px;">🟡</span><span>अवकाश (CL)</span>
           </button>
-          <button type="button" class="vt-att-choice-btn ${selectedStatus === "ABSENT" ? "sel-a" : ""}" data-st="ABSENT">
+          <button type="button" class="vt-att-choice-btn ${selectedStatus === "ABSENT" ? "sel-a" : ""}" data-st="ABSENT" ${!isAllowedNow ? "disabled style=\"opacity:0.55;cursor:not-allowed;\"" : ""}>
             <span style="font-size:20px;">❌</span><span>अनुपस्थित (A)</span>
           </button>
         </div>
         ${selectedStatus === "PRESENT" ? `
           <div style="margin:8px 0 12px;">
             <label for="vtSelfHalfMode" style="display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px;">अवधि (Meeting 1 व 2):</label>
-            <select id="vtSelfHalfMode" class="form-control" style="width:100%;">
+            <select id="vtSelfHalfMode" class="form-control" style="width:100%;" ${!isAllowedNow ? "disabled" : ""}>
               <option value="FULL" ${halfDayMode === "FULL" ? "selected" : ""}>पूर्ण दिवस (दोनों मीटिंग उपस्थित)</option>
               <option value="M1_ONLY" ${halfDayMode === "M1_ONLY" ? "selected" : ""}>प्रथम अर्ध-दिवस (M1: उपस्थित, M2: अवकाश)</option>
               <option value="M2_ONLY" ${halfDayMode === "M2_ONLY" ? "selected" : ""}>द्वितीय अर्ध-दिवस (M1: अवकाश, M2: उपस्थित)</option>
@@ -636,19 +649,20 @@ export async function initTeacherSelfAttendanceAssistant(session, onRefresh = nu
           </div>
         ` : `
           <div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:9px 11px;font-size:12px;color:#78350f;margin-bottom:12px;line-height:1.45;">
-            ℹ️ यदि आप स्वयं <strong>${selectedStatus === "LEAVE" ? "अवकाश" : "अनुपस्थित"}</strong> सेव करते हैं, तो स्क्रीन के किनारे एक त्वरित बटन दिखेगा जिससे आप कभी भी उपस्थिति बदल सकेंगे (जब तक प्रबंधन इसे लॉक न करे)।
+            ℹ️ यदि आप स्वयं <strong>${selectedStatus === "LEAVE" ? "अवकाश" : "अनुपस्थित"}</strong> सेव करते हैं, तो स्क्रीन के किनारे एक त्वरित बटन दिखेगा जिससे आप निर्धारित हाजिरी समय के भीतर उपस्थिति बदल सकेंगे (जब तक प्रबंधन इसे लॉक न करे)।
           </div>
         `}
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
           <button type="button" class="btn btn-outline btn-sm" id="vtSelfAttCancelBtn">बाद में</button>
-          <button type="button" class="btn btn-primary btn-sm" id="vtSelfAttSaveBtn" style="min-width:130px;font-weight:800;">
-            💾 उपस्थिति सेव करें
+          <button type="button" class="btn btn-primary btn-sm" id="vtSelfAttSaveBtn" ${!isAllowedNow ? "disabled" : ""} style="min-width:130px;font-weight:800;${!isAllowedNow ? "opacity:0.6;cursor:not-allowed;" : ""}">
+            ${isAllowedNow ? "💾 उपस्थिति सेव करें" : "🔒 समय सीमा बंद"}
           </button>
         </div>
       `;
 
       bodyEl.querySelectorAll(".vt-att-choice-btn").forEach((b) => {
         b.addEventListener("click", () => {
+          if (!isAllowedNow) return;
           selectedStatus = b.getAttribute("data-st") || "PRESENT";
           renderBody();
         });
@@ -663,8 +677,26 @@ export async function initTeacherSelfAttendanceAssistant(session, onRefresh = nu
       bodyEl.querySelector("#vtSelfAttSaveBtn")?.addEventListener("click", async () => {
         const saveBtn = bodyEl.querySelector("#vtSelfAttSaveBtn");
         saveBtn.disabled = true;
-        saveBtn.textContent = "सेव हो रहा है...";
+        saveBtn.textContent = "जाँच हो रही है...";
         try {
+          // Re-verify live School_Timing & attendance time window before writing!
+          const latestTiming = await fetchSchoolEntity(session, "School_Timing", true).catch(() => state.timingNode);
+          if (latestTiming && typeof latestTiming === "object") {
+            state.timingNode = latestTiming;
+          }
+          const liveSaveWin = computeAttendanceTimeWindow(state.timingNode, getWebTrustedDate(state.timingNode));
+          if (state.isHoliday) {
+            showToast("आज अवकाश है — उपस्थिति दर्ज करने की आवश्यकता नहीं है।", true);
+            modal.classList.remove("open");
+            return;
+          }
+          if (!liveSaveWin.isAllowedNow) {
+            showToast(liveSaveWin.blockedHindiMessage, true);
+            renderBody();
+            return;
+          }
+
+          saveBtn.textContent = "सेव हो रहा है...";
           // Re-verify latest server record before overwriting so Admin lock is strictly honored!
           const latestDirect = await rtdbGet(
             session.dataUrl,
@@ -750,8 +782,9 @@ export async function initTeacherSelfAttendanceAssistant(session, onRefresh = nu
 
   try {
     await refreshState(false);
-    // On login / working day when self-attendance is not yet marked: show popup automatically
-    if (!state.isHoliday && state.evalRes && !state.evalRes.isMarked) {
+    // On login / working day when self-attendance is not yet marked: show popup automatically ONLY within attendance time window
+    const loginTimeWin = computeAttendanceTimeWindow(state.timingNode, getWebTrustedDate(state.timingNode));
+    if (!state.isHoliday && state.evalRes && !state.evalRes.isMarked && loginTimeWin.isAllowedNow) {
       const dismissed = sessionStorage.getItem(`${TEACHER_POPUP_DISMISSED_KEY}_${userScope}_${state.todayIso}`);
       if (!dismissed) {
         setTimeout(() => openSelfAttendanceModal(false), 650);
