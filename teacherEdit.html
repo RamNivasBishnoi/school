@@ -616,23 +616,120 @@
             </div>
             <div class="form-group">
               <label for="qReetL1Year">REET Level-1 वर्ष</label>
-              <input type="text" id="qReetL1Year" placeholder="उदा. 2022" />
+              <input type="text" id="qReetL1Year" placeholder="उदा. 2024" />
             </div>
             <div class="form-group">
-              <label for="qReetL1Score">REET Level-1 अंक</label>
-              <input type="text" id="qReetL1Score" placeholder="उदा. 118/150" />
+              <label for="qReetL1Roll">REET Level-1 रोल नं.</label>
+              <input type="text" id="qReetL1Roll" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL1Total">Level-1 पूर्णांक</label>
+              <input type="text" id="qReetL1Total" placeholder="150" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL1Obt">Level-1 प्राप्तांक</label>
+              <input type="text" id="qReetL1Obt" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL1Pct">Level-1 प्रतिशत (%)</label>
+              <input type="text" id="qReetL1Pct" />
             </div>
             <div class="form-group">
               <label for="qReetL2Year">REET Level-2 वर्ष</label>
-              <input type="text" id="qReetL2Year" placeholder="उदा. 2022" />
+              <input type="text" id="qReetL2Year" placeholder="उदा. 2024" />
             </div>
             <div class="form-group">
-              <label for="qReetL2Subject">REET Level-2 विषय</label>
-              <input type="text" id="qReetL2Subject" placeholder="उदा. Maths & Science" />
+              <label for="qReetL2Roll">REET Level-2 रोल नं.</label>
+              <input type="text" id="qReetL2Roll" />
             </div>
             <div class="form-group">
-              <label for="qReetL2Score">REET Level-2 अंक</label>
-              <input type="text" id="qReetL2Score" placeholder="उदा. 122/150" />
+              <label for="qReetL2Total">Level-2 पूर्णांक</label>
+              <input type="text" id="qReetL2Total" placeholder="150" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL2Obt">Level-2 प्राप्तांक</label>
+              <input type="text" id="qReetL2Obt" />
+            </div>
+            <div class="form-group">
+              <label for="qReetL2Pct">Level-2 प्रतिशत (%)</label>
+              <input type="text" id="qReetL2Pct" />
+            </div>
+            <div class="form-group">
+              <label for="qReetSerialNo">REET क्रमांक / Serial No.</label>
+              <input type="text" id="qReetSerialNo" />
+            </div>
+            <div class="form-group">
+              <label for="qReetRegNo">पंजीयन संख्या / Reg. No.</label>
+              <input type="text" id="qReetRegNo" />
+            </div>
+            <div class="form-group">
+              <label for="qReetRefNo">संदर्भ संख्या / Ref. No.</label>
+              <input type="text" id="qReetRefNo" />
+            </div>
+            <div class="form-group">
+              <label for="qReetLevelLabel">स्तर (LEVEL-I / LEVEL-II / BOTH)</label>
+              <select id="qReetLevelLabel">
+                <option value="">स्वतः (Auto)</option>
+                <option value="LEVEL-I">LEVEL-I</option>
+                <option value="LEVEL-II">LEVEL-II</option>
+                <option value="BOTH">BOTH</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="qReetCategory">श्रेणी / Category</label>
+              <input type="text" id="qReetCategory" />
+            </div>
+            <div class="form-group">
+              <label for="qReetSubCategory">उप-श्रेणी / Sub-Category</label>
+              <input type="text" id="qReetSubCategory" />
+            </div>
+            <div class="form-group">
+              <label for="qReetMotherName">माता का नाम (REET प्रमाण-पत्र)</label>
+              <input type="text" id="qReetMotherName" />
+            </div>
+            <div class="form-group">
+              <label for="qReetHusbandName">पति का नाम (वैकल्पिक)</label>
+              <input type="text" id="qReetHusbandName" />
+            </div>
+            <div class="form-group" style="grid-column:1 / -1;">
+              <label for="qReetAddress">पता (REET प्रमाण-पत्र)</label>
+              <input type="text" id="qReetAddress" />
+            </div>
+            <div class="form-group">
+              <label for="qReetDistrict">जिला / District</label>
+              <input type="text" id="qReetDistrict" />
+            </div>
+            <div class="form-group">
+              <label for="qReetState">राज्य / State</label>
+              <input type="text" id="qReetState" />
+            </div>
+            <div class="form-group">
+              <label for="qReetExamDate">परीक्षा दिनांक (DD-MM-YYYY)</label>
+              <input type="text" id="qReetExamDate" />
+            </div>
+            <div class="form-group">
+              <label for="qReetIssueDate">जारी दिनांक / Issue Date</label>
+              <input type="text" id="qReetIssueDate" />
+            </div>
+            <div class="form-group">
+              <label for="qReetLang1">LANG-I</label>
+              <input type="text" id="qReetLang1" />
+            </div>
+            <div class="form-group">
+              <label for="qReetLang2">LANG-II</label>
+              <input type="text" id="qReetLang2" />
+            </div>
+            <div class="form-group">
+              <label for="qReetSpec">क्षेत्र विशेषज्ञता / Specialization</label>
+              <input type="text" id="qReetSpec" />
+            </div>
+            <div class="form-group">
+              <label for="qReetMedium">अनुदेशन का माध्यम / Medium</label>
+              <input type="text" id="qReetMedium" />
+            </div>
+            <div class="form-group">
+              <label for="qReetPlace">स्थान / Place</label>
+              <input type="text" id="qReetPlace" />
             </div>
           </div>
         </div>
@@ -1527,12 +1624,37 @@
           document.getElementById("qTr2Year").value = t2y;
           document.getElementById("qTr2Percent").value = t2p;
 
-          const [rl1y, rl1s, rl2y, rl2sub, rl2s] = parsePipeFields(otherParts[2] || "", 5);
-          document.getElementById("qReetL1Year").value = rl1y;
-          document.getElementById("qReetL1Score").value = rl1s;
-          document.getElementById("qReetL2Year").value = rl2y;
-          document.getElementById("qReetL2Subject").value = rl2sub;
-          document.getElementById("qReetL2Score").value = rl2s;
+          const reetRaw = String(otherParts[2] || "").split("|").map((x) => x.trim());
+          const isLegacyReet = reetRaw.length > 0 && reetRaw.length <= 6;
+          const rGet = (idx) => reetRaw[idx] || "";
+          document.getElementById("qReetL1Year").value = rGet(0);
+          document.getElementById("qReetL1Roll").value = isLegacyReet ? "" : rGet(1);
+          document.getElementById("qReetL1Total").value = isLegacyReet ? "" : rGet(2);
+          document.getElementById("qReetL1Obt").value = isLegacyReet ? rGet(1) : rGet(3);
+          document.getElementById("qReetL1Pct").value = isLegacyReet ? "" : rGet(4);
+          document.getElementById("qReetL2Year").value = isLegacyReet ? rGet(2) : rGet(5);
+          document.getElementById("qReetL2Roll").value = isLegacyReet ? "" : rGet(6);
+          document.getElementById("qReetL2Total").value = isLegacyReet ? "" : rGet(7);
+          document.getElementById("qReetL2Obt").value = isLegacyReet ? rGet(4) : rGet(8);
+          document.getElementById("qReetL2Pct").value = isLegacyReet ? "" : rGet(9);
+          document.getElementById("qReetSerialNo").value = isLegacyReet ? "" : rGet(10);
+          document.getElementById("qReetRegNo").value = isLegacyReet ? "" : rGet(11);
+          document.getElementById("qReetLevelLabel").value = isLegacyReet ? "" : rGet(12);
+          document.getElementById("qReetCategory").value = isLegacyReet ? "" : rGet(13);
+          document.getElementById("qReetSubCategory").value = isLegacyReet ? "" : rGet(14);
+          document.getElementById("qReetRefNo").value = isLegacyReet ? "" : rGet(15);
+          document.getElementById("qReetMotherName").value = isLegacyReet ? "" : rGet(16);
+          document.getElementById("qReetAddress").value = isLegacyReet ? "" : rGet(17);
+          document.getElementById("qReetDistrict").value = isLegacyReet ? "" : rGet(18);
+          document.getElementById("qReetState").value = isLegacyReet ? "" : rGet(19);
+          document.getElementById("qReetExamDate").value = isLegacyReet ? "" : rGet(20);
+          document.getElementById("qReetLang1").value = isLegacyReet ? "" : rGet(21);
+          document.getElementById("qReetLang2").value = isLegacyReet ? "" : rGet(22);
+          document.getElementById("qReetSpec").value = isLegacyReet ? rGet(3) : rGet(23);
+          document.getElementById("qReetMedium").value = isLegacyReet ? "" : rGet(24);
+          document.getElementById("qReetIssueDate").value = isLegacyReet ? "" : rGet(25);
+          document.getElementById("qReetPlace").value = isLegacyReet ? "" : rGet(26);
+          document.getElementById("qReetHusbandName").value = isLegacyReet ? "" : rGet(27);
         } else {
           const d = new Date();
           const todayStr = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
@@ -1719,13 +1841,14 @@
             document.getElementById("qTr2Year").value,
             document.getElementById("qTr2Percent").value
           ]);
-          const reet = serializePipeFields([
-            document.getElementById("qReetL1Year").value,
-            document.getElementById("qReetL1Score").value,
-            document.getElementById("qReetL2Year").value,
-            document.getElementById("qReetL2Subject").value,
-            document.getElementById("qReetL2Score").value
-          ]);
+          const reetFields = [
+            "qReetL1Year", "qReetL1Roll", "qReetL1Total", "qReetL1Obt", "qReetL1Pct",
+            "qReetL2Year", "qReetL2Roll", "qReetL2Total", "qReetL2Obt", "qReetL2Pct",
+            "qReetSerialNo", "qReetRegNo", "qReetLevelLabel", "qReetCategory", "qReetSubCategory", "qReetRefNo",
+            "qReetMotherName", "qReetAddress", "qReetDistrict", "qReetState", "qReetExamDate",
+            "qReetLang1", "qReetLang2", "qReetSpec", "qReetMedium", "qReetIssueDate", "qReetPlace", "qReetHusbandName"
+          ].map((id) => String(document.getElementById(id)?.value || "").trim().replace(/\|/g, "/"));
+          const reet = reetFields.some(Boolean) ? reetFields.join("|") : "";
           const qualOther = (tr1 || tr2 || reet) ? `${tr1}|||${tr2}|||${reet}` : "";
 
           const statusVal = isSelfTeacherOnly
