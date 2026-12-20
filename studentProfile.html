@@ -210,8 +210,11 @@
       getWebTrustedTodayIso,
       logWebActivity,
       showToast,
-      escapeHtml
+      escapeHtml,
+      rtdbGet
     } from "./assets/vidyatrack-core.js";
+    import { getHindiNameSubtitle } from "./assets/hindi-name-transliterator.js";
+    import { renderStudentClass10MaroonCertificate } from "./assets/board-certificate-views.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
@@ -240,6 +243,7 @@
         weeklyTests: [],
         weeklyTestMarks: [],
         certificates: [],
+        class10BoardResults: [],
         photosMap: new Map(),
         holidays: [],
         timingNode: null,
@@ -255,12 +259,16 @@
       const isVisible = (key) => fieldAccess(key) !== "HIDDEN";
       const canEditStudent = () => isStandardUser || canClassTeacherOpenStudentEditWeb(state.studentProfilePerms, state.student?.classId);
 
-      const kv = (lbl, val) => `
+      const kv = (lbl, val, showHindi = false) => {
+        const raw = (val === null || val === undefined || String(val).trim() === "") ? "" : String(val);
+        const hi = (showHindi && raw) ? getHindiNameSubtitle(raw) : "";
+        return `
         <div class="kv-box">
           <div class="kv-lbl">${escapeHtml(lbl)}</div>
-          <div class="kv-val">${escapeHtml(val === null || val === undefined || String(val).trim() === "" ? "-" : String(val))}</div>
+          <div class="kv-val">${escapeHtml(raw || "-")}${hi ? `<div style="font-size:11.5px;font-weight:700;color:#1565c0;margin-top:2px;">${escapeHtml(hi)}</div>` : ""}</div>
         </div>
       `;
+      };
 
       const parseDateMs = (raw) => {
         const s = String(raw || "").trim();
@@ -568,7 +576,7 @@
         const genderHi = String(s.gender || "").toLowerCase() === "girl" || String(s.gender || "").toLowerCase() === "female" ? "बालिका (Girl)" : "बालक (Boy)";
 
         const personalKvs = [];
-        if (isVisible("fullName")) personalKvs.push(kv("पूरा नाम", s.fullName));
+        if (isVisible("fullName")) personalKvs.push(kv("पूरा नाम", s.fullName, true));
         if (isVisible("classId")) personalKvs.push(kv("कक्षा / वर्ग", cls ? `${cls.className || ""}${cls.section ? ` (${cls.section})` : ""}` : `Class ${s.classId}`));
         if (isVisible("admissionNo")) personalKvs.push(kv("प्रवेश क्रमांक (SR No.)", s.admissionNo));
         if (isVisible("rollNo")) personalKvs.push(kv("रोल नंबर", s.rollNo));
@@ -594,15 +602,15 @@
         if (isVisible("classId") || isVisible("admissionNo")) personalKvs.push(kv("वर्तमान स्थिति", s.isActive === false ? "निष्क्रिय / TC" : "सक्रिय"));
 
         const guardianKvs = [];
-        if (isVisible("fatherName")) guardianKvs.push(kv("पिता का नाम", s.fatherName));
+        if (isVisible("fatherName")) guardianKvs.push(kv("पिता का नाम", s.fatherName, true));
         if (isVisible("parentsMobile")) guardianKvs.push(kv("पिता का मोबाइल", s.fatherMobile));
         if (isVisible("parentsBusiness")) guardianKvs.push(kv("पिता का व्यवसाय", s.fatherBusiness || s.fatherOccupation));
         if (isVisible("aadhaarJanAadhaar")) guardianKvs.push(kv("पिता का आधार", s.fatherAadhaar));
-        if (isVisible("motherName")) guardianKvs.push(kv("माता का नाम", s.motherName));
+        if (isVisible("motherName")) guardianKvs.push(kv("माता का नाम", s.motherName, true));
         if (isVisible("parentsMobile")) guardianKvs.push(kv("माता का मोबाइल", s.motherMobile));
         if (isVisible("parentsBusiness")) guardianKvs.push(kv("माता का व्यवसाय", s.motherBusiness || s.motherOccupation));
         if (isVisible("guardianDetails")) {
-          guardianKvs.push(kv("अभिभावक (यदि अन्य)", s.guardianName));
+          guardianKvs.push(kv("अभिभावक (यदि अन्य)", s.guardianName, true));
           guardianKvs.push(kv("वैकल्पिक मोबाइल", s.alternateMobile || s.guardianMobile));
         }
         if (isVisible("siblings")) guardianKvs.push(kv("भाई-बहन संख्या", s.siblingCount));
@@ -834,7 +842,16 @@
           marksByExam.get(eid).push(m);
         });
 
-        if (marksByExam.size === 0) {
+        const board10List = state.class10BoardResults || [];
+        const board10Photo = isVisible("photo") ? resolveEntityPhotoSrc(state.student, state.photosMap) : "";
+        const board10Html = board10List.length > 0
+          ? `<div class="section-card">
+              <h3 class="section-title"><span>🎓 10वीं बोर्ड प्रमाण-पत्र अंकतालिका सहित (${board10List.length})</span></h3>
+              ${board10List.map((rec) => renderStudentClass10MaroonCertificate(state.student, rec, board10Photo)).join("")}
+            </div>`
+          : "";
+
+        if (marksByExam.size === 0 && !board10Html) {
           tabPanelMount.innerHTML = `<div class="section-card"><div class="empty-state">इस विद्यार्थी के अभी तक कोई परीक्षा अंक दर्ज नहीं हैं।</div></div>`;
           return;
         }
@@ -892,7 +909,7 @@
           `;
         }).join("");
 
-        tabPanelMount.innerHTML = cardsHtml;
+        tabPanelMount.innerHTML = cardsHtml + board10Html;
       };
 
       const renderHomeworkTab = () => {
@@ -1168,6 +1185,45 @@
           state.weeklyTests = weeklyTests || [];
           state.weeklyTestMarks = (weeklyTestMarks || []).filter((w) => Number(w.studentId) === studentId);
           state.certificates = (certificates || []).filter((c) => Number(c.studentId) === studentId);
+          state.class10BoardResults = [];
+          try {
+            const nodeName = String(session.nodeName || "School_Data").trim();
+            const rawSess = String(session.activeSessionName || "").trim();
+            const normSess = rawSess.replace(/\//g, "-").replace(/[^\w\-]/g, "");
+            const sessCandidates = new Set([normSess]);
+            const mFull = normSess.match(/^(\d{4})-(\d{4})$/);
+            if (mFull) sessCandidates.add(`${mFull[1]}-${mFull[2].slice(-2)}`);
+            const mShort = normSess.match(/^(\d{4})-(\d{2})$/);
+            if (mShort) sessCandidates.add(`${mShort[1]}-${mShort[1].slice(0, 2)}${mShort[2]}`);
+            const stuRoll = String(target.rollNo || "").trim().toUpperCase();
+            const stuName = String(target.fullName || "").trim().toUpperCase().replace(/\s+/g, " ");
+            const stuFather = String(target.fatherName || "").trim().toUpperCase().replace(/\s+/g, " ");
+            const seen = new Set();
+            for (const sKey of sessCandidates) {
+              if (!sKey) continue;
+              const rawB = await rtdbGet(session.dataUrl, `${nodeName}/${sKey}/boardResult/Class%2010`, session.webApiKey).catch(() => null);
+              if (!rawB) continue;
+              const items = Array.isArray(rawB)
+                ? rawB
+                : (rawB.students ? (Array.isArray(rawB.students) ? rawB.students : Object.values(rawB.students)) : Object.values(rawB));
+              for (const it of items) {
+                if (!it || typeof it !== "object") continue;
+                const rRoll = String(it.rollNo || "").trim().toUpperCase();
+                const rName = String(it.studentName || "").trim().toUpperCase().replace(/\s+/g, " ");
+                const rFather = String(it.fatherName || "").trim().toUpperCase().replace(/\s+/g, " ");
+                const idMatch = Number(it.studentId || 0) > 0 && Number(it.studentId) === studentId;
+                const rollMatch = Boolean(stuRoll && rRoll && stuRoll === rRoll);
+                const nameMatch = Boolean(stuName && rName && stuName === rName && (!stuFather || !rFather || stuFather === rFather));
+                if (idMatch || rollMatch || nameMatch) {
+                  const key = `${it.sessionName || sKey}|${rRoll}|${rName}`;
+                  if (!seen.has(key)) {
+                    seen.add(key);
+                    state.class10BoardResults.push(it);
+                  }
+                }
+              }
+            }
+          } catch (_e) { /* non-fatal */ }
           state.holidays = holidays || [];
           state.timingNode = timingNode || null;
           state.photosMap = photosMap || new Map();
