@@ -39,7 +39,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.170";
+export const WEB_PORTAL_VERSION = "2.8.171";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -7538,7 +7538,14 @@ export function renderUpiQrSvg(text, sizePx = 220) {
 
 // ==================== WEB SUBSCRIPTION PLANS, PAYMENT & EXPIRY CHECK ====================
 function vtSanitizeSubKey(raw) {
-  return String(raw || "").trim().replace(/[.#$\[\]\/]/g, "_");
+  return String(raw || "").trim().toLowerCase().replace(/[.#$\[\]\/]/g, "_");
+}
+
+function vtParseSubRolesList(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map((x) => String(x || "").trim().toUpperCase()).filter(Boolean);
+  if (typeof raw === "object") return Object.values(raw).map((x) => String(x || "").trim().toUpperCase()).filter(Boolean);
+  return String(raw).split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
 }
 
 function vtDefaultSubPlans() {
@@ -7607,9 +7614,12 @@ export async function fetchSubscriptionPlansAndUpi() {
     description: String(p.description || ""),
     amount: Number(p.amount || 0),
     validityDays: Number(p.validityDays || 30),
-    includedRoles: Array.isArray(p.includedRoles) ? p.includedRoles : String(p.includedRoles || "ALL").split(",").map((x) => x.trim()).filter(Boolean),
-    visibleToRoles: Array.isArray(p.visibleToRoles) ? p.visibleToRoles : [],
-    purchasableByRoles: Array.isArray(p.purchasableByRoles) ? p.purchasableByRoles : [],
+    includedRoles: (() => {
+      const parsed = vtParseSubRolesList(p.includedRoles);
+      return parsed.length > 0 ? parsed : ["ALL"];
+    })(),
+    visibleToRoles: vtParseSubRolesList(p.visibleToRoles),
+    purchasableByRoles: vtParseSubRolesList(p.purchasableByRoles),
     isActive: p.isActive !== false,
     sortOrder: Number(p.sortOrder || 99),
     offerName: String(p.offerName || ""),
@@ -7682,7 +7692,10 @@ export async function checkWebSubscriptionStatus(session) {
     const indivPlans = subNode?.userIndividualPlans && typeof subNode.userIndividualPlans === "object"
       ? subNode.userIndividualPlans
       : {};
-    const myIndiv = indivPlans[safeUserKey] || indivPlans[rawUser] || null;
+    const myIndivEntry = Object.entries(indivPlans).find(
+      ([k]) => vtSanitizeSubKey(k) === safeUserKey || String(k).trim().toLowerCase() === rawUser.toLowerCase()
+    );
+    const myIndiv = indivPlans[safeUserKey] || indivPlans[rawUser] || (myIndivEntry ? myIndivEntry[1] : null);
 
     if (myIndiv && typeof myIndiv === "object") {
       const indivExp = Number(myIndiv.expiryMs || myIndiv.planExpiryMs || 0);
@@ -7703,14 +7716,28 @@ export async function checkWebSubscriptionStatus(session) {
       }
     }
 
-    const includedRaw = String(subNode?.includedRoles || "ALL").trim().toUpperCase();
+    const includedList = vtParseSubRolesList(subNode?.includedRoles);
     const roleMatches =
-      !includedRaw ||
-      includedRaw === "ALL" ||
-      includedRaw.split(",").map((x) => x.trim()).some((r) => r === role || r === baseRole || (r === "STANDARD" && role === "STANDARD_USER"));
+      includedList.length === 0 ||
+      includedList.includes("ALL") ||
+      includedList.some((r) => r === role || r === baseRole || (r === "STANDARD" && role === "STANDARD_USER") || (r === "BUS_DRIVER" && role === "BUS"));
 
     const planExp = Math.max(Number(subNode?.planExpiryMs || 0), verifiedUserExpMs);
-    if (roleMatches && planExp > 0 && nowMs > planExp && !hasActiveTempAccess) {
+    if (!roleMatches && !hasActiveTempAccess && verifiedUserExpMs <= nowMs) {
+      return {
+        expired: true,
+        reason: "ROLE_NOT_COVERED",
+        expiryMs: planExp,
+        planTitle: String(subNode?.activePlanTitle || "विद्यालय सब्सक्रिप्शन प्लान"),
+        isTrial: Boolean(subNode?.isInitialTrialPeriod),
+        temporaryAccessUntilMs: tempAccessMs,
+        hasActiveTempAccess,
+        verificationStatus,
+        schoolSub: subNode,
+        userPayment
+      };
+    }
+    if (planExp > 0 && nowMs > planExp && !hasActiveTempAccess) {
       return {
         expired: true,
         expiryMs: planExp,
@@ -7753,26 +7780,46 @@ export async function submitWebSubscriptionPayment(session, { plan, upiAccount, 
   const rawText = String(submittedText || "").trim();
   if (!rawText) throw new Error("कृपया 12-अंकीय UTR / Transaction Ref नंबर या बैंक SMS दर्ज करें।");
 
-  const txnMatch = rawText.match(/(?:Transaction\s*Id|Txn\s*Id|UTR|Ref\s*No|Ref|UPI)\s*[:\-No.]*\s*([A-Za-z0-9]{8,22})/i);
+  const txnMatch = rawText.match(/(?:Transaction\s*Id|Txn\s*Id|UTR|Ref\s*No|Ref|UPI)\s*[:\-No.]*\s*([A-Za-z0-9]{10,22})/i);
   const d12Match = rawText.match(/\b(\d{12})\b/);
   const extractedTxn =
     (txnMatch && txnMatch[1] ? txnMatch[1].trim() : "") ||
     (d12Match && d12Match[1] ? d12Match[1].trim() : "") ||
-    (/^[A-Za-z0-9]{8,22}$/.test(rawText) ? rawText : `WEB_${String(nowMs).slice(-8)}`);
+    (/^[A-Za-z0-9]{10,22}$/.test(rawText) ? rawText : "");
 
-  // Prevent duplicate UTR submissions across transactions
-  const existingTxns = await rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/Transactions").catch(() => null);
+  if (!extractedTxn) {
+    throw new Error("कृपया मान्य 12-अंकीय UTR / Transaction Reference नंबर या पूरा बैंक डेबिट SMS दर्ज करें।");
+  }
+
+  // Prevent duplicate UTR submissions across ALL transactions (PENDING + VERIFIED)
+  const [existingTxns, prevPay] = await Promise.all([
+    rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/Transactions").catch(() => null),
+    rtdbGet(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/All_Payments/${encodeURIComponent(payUserKey)}`).catch(() => null)
+  ]);
+
   if (existingTxns && typeof existingTxns === "object") {
     const dup = Object.values(existingTxns).some(
-      (t) => t && String(t.utrNumber || "").trim().toUpperCase() === extractedTxn.toUpperCase()
+      (t) =>
+        t &&
+        String(t.utrNumber || "").trim().toUpperCase() === extractedTxn.toUpperCase() &&
+        !["REJECTED", "FAILED"].includes(String(t.status || "").trim().toUpperCase())
     );
     if (dup) {
-      throw new Error(`यह UTR / Ref नंबर (${extractedTxn}) पहले ही उपयोग किया जा चुका है!`);
+      throw new Error(`यह UTR / Ref नंबर (${extractedTxn}) पहले ही उपयोग या सत्यापन हेतु भेजा जा चुका है!`);
     }
   }
 
+  // Enforce 1x 24-hour temporary access per pending payment cycle
+  const prevStatus = String(prevPay?.verificationStatus || "").trim().toUpperCase();
+  const prevTempMs = Number(prevPay?.temporaryAccessUntilMs || 0);
+  if (prevStatus === "PENDING_VERIFICATION" && prevTempMs > 0 && nowMs - prevTempMs < 7 * 24 * 60 * 60 * 1000) {
+    if (prevTempMs > nowMs) {
+      throw new Error(`आपकी पिछली भुगतान सूचना (${prevPay?.transactionId || ""}) सत्यापन प्रतीक्षारत है और 24 घंटे का अस्थायी एक्सेस पहले से सक्रिय है।`);
+    }
+    throw new Error("एक भुगतान चक्र में केवल 1 बार 24 घंटे का अस्थायी एक्सेस मिल सकता है। कृपया पिछले भुगतान के सत्यापन की प्रतीक्षा करें।");
+  }
+
   const nowDisplay = formatNotifDateTime(nowMs);
-  const prevPay = await rtdbGet(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/All_Payments/${encodeURIComponent(payUserKey)}`).catch(() => null);
   const upiLabel = upiAccount?.upiId ? `Web UPI (${upiAccount.upiId})` : "Web UPI QR";
 
   const newAllPay = {
@@ -7826,9 +7873,26 @@ export async function submitWebSubscriptionPayment(session, { plan, upiAccount, 
     adminRemark: "वेब पोर्टल भुगतान — 24 घंटे अस्थायी एक्सेस सक्रिय • एडमिन सत्यापन प्रतीक्षारत"
   };
 
+  const alertId = `ALT_${nowMs}_${cleanSchool}`;
+  const adminAlertRecord = {
+    id: alertId,
+    type: "SUBSCRIPTION_PAYMENT_WEB",
+    schoolCode: cleanSchool,
+    schoolName: String(session.schoolName || "").trim(),
+    username: cleanUser,
+    userRole: cleanRole,
+    planTitle: txnRecord.planTitle,
+    amount: pricing.effectiveAmount,
+    utrNumber: extractedTxn,
+    createdAtMs: nowMs,
+    createdAtFormatted: nowDisplay,
+    read: false
+  };
+
   await Promise.all([
     rtdbPut(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/All_Payments/${encodeURIComponent(payUserKey)}`, newAllPay),
     rtdbPut(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/Transactions/${encodeURIComponent(txnId)}`, txnRecord),
+    rtdbPut(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/Admin_Alerts/${encodeURIComponent(alertId)}`, adminAlertRecord).catch(() => null),
     rtdbPut(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/meta_version", nowMs).catch(() => null)
   ]);
 
@@ -7895,6 +7959,54 @@ export async function openWebSubscriptionModal(session, { onSubmitted = null } =
     );
     let selectedPlan = purchasablePlans[0] || visiblePlans[0] || null;
     let selectedUpi = upiAccounts[0] || null;
+    let activeTab = "PLANS"; // User-only tabs: PLANS | HISTORY | SUPPORT (No Admin verify/approval/offer UI on Web)
+    let myTxns = [];
+    let myComplaints = [];
+    let lastMetaVer = 0;
+
+    const loadUserHistoryAndSupport = async () => {
+      const schCode = String(s.schoolCodeNumber || "").trim();
+      const uLower = String(s.username || "").trim().toLowerCase();
+      const [rawTxns, rawComps, metaVer] = await Promise.all([
+        rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/Transactions").catch(() => null),
+        rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/Complaints").catch(() => null),
+        rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/meta_version").catch(() => 0)
+      ]);
+      lastMetaVer = Number(metaVer || 0);
+      myTxns = rawTxns && typeof rawTxns === "object"
+        ? Object.values(rawTxns)
+            .filter((t) => t && String(t.schoolCode || "").trim() === schCode && (roleNorm === "STANDARD_USER" || String(t.username || "").trim().toLowerCase() === uLower))
+            .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
+        : [];
+      myComplaints = rawComps && typeof rawComps === "object"
+        ? Object.values(rawComps)
+            .filter((c) => c && String(c.schoolCode || "").trim() === schCode && (roleNorm === "STANDARD_USER" || String(c.username || "").trim().toLowerCase() === uLower))
+            .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
+        : [];
+    };
+
+    const printWebReceipt = (txn) => {
+      const w = window.open("", "_blank", "width=680,height=720");
+      if (!w) { showToast("पॉप-अप ब्लॉक है — कृपया ब्राउज़र में अनुमति दें।"); return; }
+      w.document.write(`<!doctype html><html lang="hi"><head><meta charset="utf-8"><title>रसीद ${escapeHtml(txn.id || "")}</title>
+        <style>body{font-family:system-ui,sans-serif;padding:24px;color:#0f172a;} .box{border:2px solid #123666;border-radius:12px;padding:20px;max-width:600px;margin:auto;} h2{color:#123666;margin:0 0 4px;} table{width:100%;border-collapse:collapse;margin-top:14px;} td{padding:8px;border-bottom:1px solid #cbd5e1;font-size:14px;} .amt{font-size:20px;font-weight:900;color:#15803d;} @media print{button{display:none;}}</style>
+        </head><body><div class="box">
+        <h2>VidyaTrack भुगतान रसीद</h2>
+        <div style="font-size:13px;color:#475569;">${escapeHtml(txn.schoolName || "")} (कोड: ${escapeHtml(txn.schoolCode || "")})</div>
+        <table>
+          <tr><td><strong>रसीद / Txn ID</strong></td><td>${escapeHtml(txn.id || "-")}</td></tr>
+          <tr><td><strong>UTR / Ref नं.</strong></td><td>${escapeHtml(txn.utrNumber || "-")}</td></tr>
+          <tr><td><strong>उपयोगकर्ता</strong></td><td>${escapeHtml(txn.username || "-")} (${escapeHtml(txn.userRole || "")})</td></tr>
+          <tr><td><strong>प्लान</strong></td><td>${escapeHtml(txn.planTitle || "-")} (${Number(txn.validityDays || 30)} दिन)</td></tr>
+          <tr><td><strong>भुगतान राशि</strong></td><td class="amt">₹${Number(txn.paidAmount || 0).toLocaleString("en-IN")}</td></tr>
+          <tr><td><strong>स्थिति</strong></td><td><strong>${escapeHtml(txn.status || "PENDING")}</strong></td></tr>
+          <tr><td><strong>तिथि</strong></td><td>${escapeHtml(txn.createdAtFormatted || "-")}</td></tr>
+          <tr><td><strong>टिप्पणी</strong></td><td>${escapeHtml(txn.adminRemark || "-")}</td></tr>
+        </table>
+        <div style="margin-top:16px;text-align:right;"><button onclick="window.print()" style="padding:10px 18px;background:#123666;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;">🖨️ प्रिंट / PDF सेव करें</button></div>
+        </div></body></html>`);
+      w.document.close();
+    };
 
     const renderBody = () => {
       const nowMs = Date.now();
@@ -7914,88 +8026,193 @@ export async function openWebSubscriptionModal(session, { onSubmitted = null } =
         : "";
 
       bodyEl.innerHTML = `
-        <div style="border:1.5px solid ${subStatus?.expired ? "#ef4444" : "#16a34a"};background:${subStatus?.expired ? "#fef2f2" : "#f0fdf4"};border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+        <div style="border:1.5px solid ${subStatus?.expired ? "#ef4444" : "#16a34a"};background:${subStatus?.expired ? "#fef2f2" : "#f0fdf4"};border-radius:12px;padding:12px 14px;margin-bottom:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <div>
               <div style="font-weight:800;font-size:14.5px;color:${subStatus?.expired ? "#991b1b" : "#14532d"};">
-                ${subStatus?.expired ? "⚠️ सब्सक्रिप्शन समाप्त" : (tempActive ? "🕒 24 घंटे अस्थायी एक्सेस सक्रिय" : "✅ सब्सक्रिप्शन सक्रिय")}
+                ${subStatus?.expired ? (subStatus?.reason === "ROLE_NOT_COVERED" ? "🔒 आपकी भूमिका सक्रिय प्लान में शामिल नहीं है" : "⚠️ सब्सक्रिप्शन समाप्त") : (tempActive ? "🕒 24 घंटे अस्थायी एक्सेस सक्रिय" : "✅ सब्सक्रिप्शन सक्रिय")}
               </div>
               <div style="font-size:12.5px;color:#334155;margin-top:3px;">
                 वर्तमान प्लान: <strong>${escapeHtml(subStatus?.planTitle || "Trial / Active")}</strong> • समाप्ति: <strong>${escapeHtml(expStr)}</strong>
               </div>
               ${tempActive ? `<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:3px;">⏳ अस्थायी एक्सेस वैधता: ${escapeHtml(tempStr)} तक (एडमिन सत्यापन प्रतीक्षारत)</div>` : ""}
             </div>
-            <span class="badge ${subStatus?.expired ? "badge-danger" : "badge-success"}">${subStatus?.expired ? "Expired" : "Active"}</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm" id="vtSubLiveRefreshBtn" style="min-height:36px;" title="लाइव स्थिति रीफ्रेश">🔄</button>
+              <span class="badge ${subStatus?.expired ? "badge-danger" : "badge-success"}">${subStatus?.expired ? "Expired" : "Active"}</span>
+            </div>
           </div>
         </div>
 
-        <h4 style="margin:0 0 8px 0;font-size:14px;color:#123666;">1️⃣ प्लान चुनें (Select Plan)</h4>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px;">
-          ${visiblePlans.map((p) => {
-            const pr = computeSubscriptionPlanPricing(p, nowMs);
-            const isSel = selectedPlan && selectedPlan.id === p.id;
-            const canBuy = isAdmin || (p.purchasableByRoles || []).length === 0 || (p.purchasableByRoles || []).some((r) => r.toUpperCase() === roleNorm);
-            return `
-              <button type="button" class="vt-sub-plan-card" data-pid="${escapeHtml(p.id)}" ${canBuy ? "" : "disabled"} style="text-align:left;padding:11px 12px;border-radius:12px;border:${isSel ? "2.5px solid #1d4ed8" : "1.5px solid #cbd5e1"};background:${isSel ? "#eff6ff" : "#ffffff"};color:#0f172a;cursor:${canBuy ? "pointer" : "not-allowed"};opacity:${canBuy ? "1" : "0.65"};display:flex;flex-direction:column;gap:5px;min-height:92px;">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
-                  <strong style="font-size:13.5px;color:#123666;">${escapeHtml(p.titleHi || p.titleEn)}</strong>
-                  ${pr.offerActive ? `<span style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:999px;">-${Math.round(pr.offerDiscountPercent)}% OFF</span>` : ""}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          <button type="button" class="btn btn-sm ${activeTab === "PLANS" ? "btn-primary" : "btn-outline"}" data-sub-tab="PLANS" style="min-height:42px;flex:1 1 110px;">💳 प्लान व भुगतान</button>
+          <button type="button" class="btn btn-sm ${activeTab === "HISTORY" ? "btn-primary" : "btn-outline"}" data-sub-tab="HISTORY" style="min-height:42px;flex:1 1 110px;">🧾 इतिहास व रसीद</button>
+          <button type="button" class="btn btn-sm ${activeTab === "SUPPORT" ? "btn-primary" : "btn-outline"}" data-sub-tab="SUPPORT" style="min-height:42px;flex:1 1 110px;">💬 शिकायत / सहायता</button>
+        </div>
+
+        ${activeTab === "PLANS" ? `
+          <h4 style="margin:0 0 8px 0;font-size:14px;color:#123666;">1️⃣ प्लान चुनें (Select Plan)</h4>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-bottom:14px;">
+            ${visiblePlans.map((p) => {
+              const pr = computeSubscriptionPlanPricing(p, nowMs);
+              const isSel = selectedPlan && selectedPlan.id === p.id;
+              const canBuy = isAdmin || (p.purchasableByRoles || []).length === 0 || (p.purchasableByRoles || []).some((r) => r.toUpperCase() === roleNorm);
+              return `
+                <button type="button" class="vt-sub-plan-card" data-pid="${escapeHtml(p.id)}" ${canBuy ? "" : "disabled"} style="text-align:left;padding:11px 12px;border-radius:12px;border:${isSel ? "2.5px solid #1d4ed8" : "1.5px solid #cbd5e1"};background:${isSel ? "#eff6ff" : "#ffffff"};color:#0f172a;cursor:${canBuy ? "pointer" : "not-allowed"};opacity:${canBuy ? "1" : "0.65"};display:flex;flex-direction:column;gap:5px;min-height:92px;">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+                    <strong style="font-size:13.5px;color:#123666;">${escapeHtml(p.titleHi || p.titleEn)}</strong>
+                    ${pr.offerActive ? `<span style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:999px;">-${Math.round(pr.offerDiscountPercent)}% OFF</span>` : ""}
+                  </div>
+                  <div style="font-size:18px;font-weight:900;color:#15803d;">
+                    ₹${pr.effectiveAmount.toLocaleString("en-IN")}
+                    ${pr.discountAmount > 0 ? `<span style="font-size:12px;color:#64748b;text-decoration:line-through;margin-left:4px;">₹${pr.originalAmount.toLocaleString("en-IN")}</span>` : ""}
+                    <span style="font-size:11.5px;font-weight:700;color:#475569;"> / ${p.validityDays} दिन</span>
+                  </div>
+                  <div style="font-size:11.5px;color:#475569;line-height:1.35;">${escapeHtml(p.description || "")}</div>
+                  ${!canBuy ? `<div style="font-size:11px;color:#b45309;font-weight:700;">🔒 केवल स्कूल कार्यालय द्वारा क्रय योग्य</div>` : ""}
+                </button>
+              `;
+            }).join("")}
+          </div>
+
+          ${selectedPlan && pricing ? `
+            <div style="border:1.5px solid #93c5fd;background:#f8fafc;border-radius:14px;padding:14px;">
+              <h4 style="margin:0 0 10px 0;font-size:14px;color:#123666;">2️⃣ UPI से भुगतान करें — ₹${pricing.effectiveAmount.toLocaleString("en-IN")} (${escapeHtml(selectedPlan.titleHi)})</h4>
+              ${upiAccounts.length > 1 ? `
+                <div style="margin-bottom:10px;">
+                  <label for="vtSubUpiSelect" style="font-size:12px;font-weight:800;color:#334155;display:block;margin-bottom:4px;">UPI खाता चुनें</label>
+                  <select id="vtSubUpiSelect" class="form-control">
+                    ${upiAccounts.map((u) => `<option value="${escapeHtml(u.id)}" ${selectedUpi?.id === u.id ? "selected" : ""}>${escapeHtml(u.upiId)} (${escapeHtml(u.payeeName)})</option>`).join("")}
+                  </select>
                 </div>
-                <div style="font-size:18px;font-weight:900;color:#15803d;">
-                  ₹${pr.effectiveAmount.toLocaleString("en-IN")}
-                  ${pr.discountAmount > 0 ? `<span style="font-size:12px;color:#64748b;text-decoration:line-through;margin-left:4px;">₹${pr.originalAmount.toLocaleString("en-IN")}</span>` : ""}
-                  <span style="font-size:11.5px;font-weight:700;color:#475569;"> / ${p.validityDays} दिन</span>
+              ` : ""}
+              <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin-bottom:12px;">
+                <div style="text-align:center;">
+                  ${renderUpiQrSvg(upiDeepLink, 196)}
+                  <div style="font-size:11px;color:#475569;font-weight:700;margin-top:6px;">किसी भी UPI ऐप (PhonePe, GPay, Paytm) से स्कैन करें</div>
                 </div>
-                <div style="font-size:11.5px;color:#475569;line-height:1.35;">${escapeHtml(p.description || "")}</div>
-                ${!canBuy ? `<div style="font-size:11px;color:#b45309;font-weight:700;">🔒 केवल स्कूल कार्यालय द्वारा क्रय योग्य</div>` : ""}
+                <div style="flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:8px;">
+                  <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:9px 11px;">
+                    <div style="font-size:11px;color:#1e3a8a;font-weight:700;">आधिकारिक UPI ID (${escapeHtml(payeeName)})</div>
+                    <div style="font-size:15px;font-weight:900;color:#0f172a;word-break:break-all;margin-top:2px;">${escapeHtml(upiId)}</div>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm" id="vtSubCopyUpiBtn" style="min-height:42px;flex:1 1 120px;">📋 UPI ID कॉपी करें</button>
+                    <a href="${escapeHtml(upiDeepLink)}" class="btn btn-primary btn-sm" id="vtSubPayAppLink" style="min-height:42px;flex:1 1 150px;display:inline-flex;align-items:center;justify-content:center;">📱 UPI ऐप खोलें</a>
+                  </div>
+                  <div style="font-size:11.5px;color:#475569;line-height:1.4;">
+                    भुगतान के बाद नीचे 12-अंकीय <strong>UTR / Transaction Reference नं.</strong> या बैंक SMS पेस्ट करें — आपको तुरंत <strong>24 घंटे की अस्थायी पहुँच</strong> (प्रति चक्र 1 बार) मिल जाएगी।
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-group" style="margin-bottom:8px;">
+                <label for="vtSubUtrInput" style="font-size:12.5px;font-weight:800;color:#0f172a;">3️⃣ UTR / Transaction ID या बैंक डेबिट SMS दर्ज करें *</label>
+                <textarea id="vtSubUtrInput" rows="2" class="form-control" placeholder="उदा. 412345678901 या पूरा बैंक भुगतान SMS यहाँ पेस्ट करें..."></textarea>
+              </div>
+              <div id="vtSubPayErr" class="alert-box alert-danger" style="display:none;margin-bottom:8px;font-size:12.5px;"></div>
+              <button type="button" class="btn btn-accent btn-sm btn-block" id="vtSubSubmitPayBtn" style="min-height:46px;font-weight:800;font-size:14px;">
+                ✅ पेमेंट विवरण भेजें (24 घंटे तुरंत एक्सेस पाएं)
               </button>
-            `;
-          }).join("")}
-        </div>
-
-        ${selectedPlan && pricing ? `
-          <div style="border:1.5px solid #93c5fd;background:#f8fafc;border-radius:14px;padding:14px;">
-            <h4 style="margin:0 0 10px 0;font-size:14px;color:#123666;">2️⃣ UPI से भुगतान करें — ₹${pricing.effectiveAmount.toLocaleString("en-IN")} (${escapeHtml(selectedPlan.titleHi)})</h4>
-            ${upiAccounts.length > 1 ? `
-              <div style="margin-bottom:10px;">
-                <label for="vtSubUpiSelect" style="font-size:12px;font-weight:800;color:#334155;display:block;margin-bottom:4px;">UPI खाता चुनें</label>
-                <select id="vtSubUpiSelect" class="form-control">
-                  ${upiAccounts.map((u) => `<option value="${escapeHtml(u.id)}" ${selectedUpi?.id === u.id ? "selected" : ""}>${escapeHtml(u.upiId)} (${escapeHtml(u.payeeName)})</option>`).join("")}
-                </select>
-              </div>
-            ` : ""}
-            <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin-bottom:12px;">
-              <div style="text-align:center;">
-                ${renderUpiQrSvg(upiDeepLink, 196)}
-                <div style="font-size:11px;color:#475569;font-weight:700;margin-top:6px;">किसी भी UPI ऐप (PhonePe, GPay, Paytm) से स्कैन करें</div>
-              </div>
-              <div style="flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:8px;">
-                <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:9px 11px;">
-                  <div style="font-size:11px;color:#1e3a8a;font-weight:700;">आधिकारिक UPI ID (${escapeHtml(payeeName)})</div>
-                  <div style="font-size:15px;font-weight:900;color:#0f172a;word-break:break-all;margin-top:2px;">${escapeHtml(upiId)}</div>
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-outline btn-sm" id="vtSubCopyUpiBtn" style="min-height:42px;flex:1 1 120px;">📋 UPI ID कॉपी करें</button>
-                  <a href="${escapeHtml(upiDeepLink)}" class="btn btn-primary btn-sm" id="vtSubPayAppLink" style="min-height:42px;flex:1 1 150px;display:inline-flex;align-items:center;justify-content:center;">📱 UPI ऐप खोलें</a>
-                </div>
-                <div style="font-size:11.5px;color:#475569;line-height:1.4;">
-                  भुगतान के बाद नीचे 12-अंकीय <strong>UTR / Transaction Reference नं.</strong> या बैंक SMS पेस्ट करें — आपको तुरंत <strong>24 घंटे की अस्थायी पहुँच</strong> मिल जाएगी।
-                </div>
-              </div>
             </div>
-
-            <div class="form-group" style="margin-bottom:8px;">
-              <label for="vtSubUtrInput" style="font-size:12.5px;font-weight:800;color:#0f172a;">3️⃣ UTR / Transaction ID या बैंक डेबिट SMS दर्ज करें *</label>
-              <textarea id="vtSubUtrInput" rows="2" class="form-control" placeholder="उदा. 412345678901 या पूरा बैंक भुगतान SMS यहाँ पेस्ट करें..."></textarea>
-            </div>
-            <div id="vtSubPayErr" class="alert-box alert-danger" style="display:none;margin-bottom:8px;font-size:12.5px;"></div>
-            <button type="button" class="btn btn-accent btn-sm btn-block" id="vtSubSubmitPayBtn" style="min-height:46px;font-weight:800;font-size:14px;">
-              ✅ पेमेंट विवरण भेजें (24 घंटे तुरंत एक्सेस पाएं)
-            </button>
+          ` : `<div class="alert-box alert-warn">आपकी भूमिका के लिए कोई ऑनलाइन प्लान उपलब्ध नहीं है।</div>`}
+        ` : activeTab === "HISTORY" ? `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${myTxns.length === 0
+              ? `<div class="alert-box alert-info">अभी कोई लेन-देन रिकॉर्ड उपलब्ध नहीं है।</div>`
+              : myTxns.map((t, idx) => {
+                  const st = String(t.status || "PENDING").toUpperCase();
+                  const bg = st === "VERIFIED" ? "#f0fdf4" : (st === "REJECTED" ? "#fef2f2" : "#fffbeb");
+                  const bd = st === "VERIFIED" ? "#86efac" : (st === "REJECTED" ? "#fca5a5" : "#fcd34d");
+                  return `<div style="border:1px solid ${bd};background:${bg};border-radius:10px;padding:10px 12px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <strong style="color:#0f172a;font-size:13.5px;">${escapeHtml(t.planTitle || "Plan")} — ₹${Number(t.paidAmount || 0).toLocaleString("en-IN")}</strong>
+                      <span class="badge ${st === "VERIFIED" ? "badge-success" : (st === "REJECTED" ? "badge-danger" : "badge-warn")}">${escapeHtml(st)}</span>
+                    </div>
+                    <div style="font-size:12px;color:#334155;margin-top:4px;">UTR: <strong>${escapeHtml(t.utrNumber || "-")}</strong> • ${escapeHtml(t.createdAtFormatted || "")}</div>
+                    ${t.adminRemark ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">${escapeHtml(t.adminRemark)}</div>` : ""}
+                    <div style="margin-top:8px;">
+                      <button type="button" class="btn btn-outline btn-sm vt-sub-receipt-btn" data-tidx="${idx}" style="min-height:40px;">🧾 रसीद देखें / प्रिंट करें</button>
+                    </div>
+                  </div>`;
+                }).join("")}
           </div>
-        ` : `<div class="alert-box alert-warn">आपकी भूमिका के लिए कोई ऑनलाइन प्लान उपलब्ध नहीं है।</div>`}
+        ` : `
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#f8fafc;">
+              <label for="vtSubCompMsg" style="font-size:12.5px;font-weight:800;color:#0f172a;display:block;margin-bottom:4px;">नई शिकायत / भुगतान सहायता संदेश भेजें</label>
+              <textarea id="vtSubCompMsg" rows="2" class="form-control" placeholder="भुगतान या प्लान से संबंधित समस्या लिखें (UTR नंबर सहित)..."></textarea>
+              <button type="button" class="btn btn-primary btn-sm" id="vtSubCompSendBtn" style="margin-top:8px;min-height:42px;">📨 संदेश भेजें</button>
+            </div>
+            ${myComplaints.length === 0
+              ? `<div class="alert-box alert-info">अभी कोई शिकायत / चैट संदेश नहीं है।</div>`
+              : myComplaints.map((c) => `
+                  <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#ffffff;">
+                    <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;">
+                      <strong>${escapeHtml(c.username || "")} • ${escapeHtml(c.createdAtFormatted || "")}</strong>
+                      <span class="badge ${String(c.status || "").toUpperCase() === "RESOLVED" ? "badge-success" : "badge-warn"}">${escapeHtml(c.status || "OPEN")}</span>
+                    </div>
+                    <div style="font-size:13px;color:#0f172a;margin-top:4px;">${escapeHtml(c.message || c.description || "")}</div>
+                    ${c.adminReply ? `<div style="margin-top:6px;padding:7px 9px;background:#eff6ff;border-left:3px solid #1d4ed8;font-size:12.5px;color:#1e3a8a;"><strong>सहायता उत्तर:</strong> ${escapeHtml(c.adminReply)}</div>` : ""}
+                  </div>
+                `).join("")}
+          </div>
+        `}
       `;
 
+      bodyEl.querySelectorAll("[data-sub-tab]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          activeTab = btn.getAttribute("data-sub-tab") || "PLANS";
+          if (activeTab === "HISTORY" || activeTab === "SUPPORT") {
+            await loadUserHistoryAndSupport();
+          }
+          renderBody();
+        });
+      });
+      bodyEl.querySelector("#vtSubLiveRefreshBtn")?.addEventListener("click", async () => {
+        const freshMeta = Number(await rtdbGet(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/meta_version").catch(() => 0));
+        if (freshMeta > lastMetaVer || true) {
+          await loadUserHistoryAndSupport();
+          const stFresh = await checkWebSubscriptionStatus(s);
+          Object.assign(subStatus, stFresh);
+          renderBody();
+          showToast("लाइव सब्सक्रिप्शन स्थिति अपडेट हुई ✓");
+        }
+      });
+      bodyEl.querySelectorAll(".vt-sub-receipt-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const t = myTxns[Number(btn.getAttribute("data-tidx"))];
+          if (t) printWebReceipt(t);
+        });
+      });
+      bodyEl.querySelector("#vtSubCompSendBtn")?.addEventListener("click", async () => {
+        const msg = bodyEl.querySelector("#vtSubCompMsg")?.value?.trim() || "";
+        if (msg.length < 5) { showToast("कृपया कम से कम 5 अक्षरों का संदेश लिखें।"); return; }
+        const now = Date.now();
+        const cid = `CMP_${now}_${String(s.schoolCodeNumber || "").trim()}`;
+        const rec = {
+          id: cid,
+          schoolCode: String(s.schoolCodeNumber || "").trim(),
+          schoolName: String(s.schoolName || "").trim(),
+          username: String(s.username || "").trim(),
+          userRole: roleNorm,
+          message: msg,
+          description: msg,
+          status: "OPEN",
+          createdAtMs: now,
+          createdAtFormatted: formatNotifDateTime(now),
+          adminReply: ""
+        };
+        try {
+          await rtdbPut(PRIMARY_RTDB_URL, `Admin_Settings/Aa_Subs/Complaints/${encodeURIComponent(cid)}`, rec);
+          await rtdbPut(PRIMARY_RTDB_URL, "Admin_Settings/Aa_Subs/meta_version", now).catch(() => null);
+          showToast("आपकी शिकायत / संदेश सफलतापूर्वक भेज दिया गया ✓");
+          await loadUserHistoryAndSupport();
+          renderBody();
+        } catch (err) {
+          showToast(err?.message || "संदेश भेजने में त्रुटि");
+        }
+      });
       bodyEl.querySelectorAll(".vt-sub-plan-card").forEach((card) => {
         card.addEventListener("click", () => {
           const pid = card.getAttribute("data-pid");
@@ -8089,44 +8306,67 @@ function renderWebSubscriptionExpiredUi(subStatus) {
     const modal = document.createElement("div");
     modal.id = "vtSubExpiredModal";
     modal.className = "modal-overlay open";
+    modal.style.cssText = "z-index:99990;background:rgba(15,23,42,0.86);backdrop-filter:blur(4px);";
     modal.innerHTML = `
-      <div class="modal-box" style="max-width:480px;">
+      <div class="modal-box" style="max-width:480px;" role="alertdialog" aria-modal="true">
         <div class="modal-header" style="background:#fef2f2;border-bottom:1px solid #fecaca;">
-          <h3 style="color:#991b1b;">⚠️ सब्सक्रिप्शन अवधि समाप्त</h3>
-          <button type="button" class="btn btn-sm btn-soft" id="vtSubModalCloseX" style="min-height:40px;">✕</button>
+          <h3 style="color:#991b1b;">${subStatus.reason === "ROLE_NOT_COVERED" ? "🔒 प्लान में भूमिका शामिल नहीं" : "⚠️ सब्सक्रिप्शन अवधि समाप्त"}</h3>
         </div>
         <div class="modal-body" style="color:var(--text);">
           <p style="margin:0 0 10px 0;font-size:14px;line-height:1.55;">
-            आपके विद्यालय का <strong>${planName}</strong>${expDateStr ? ` (दिनांक <strong>${escapeHtml(expDateStr)}</strong> को)` : ""} समाप्त हो चुका है।
+            ${subStatus.reason === "ROLE_NOT_COVERED"
+              ? `आपके विद्यालय का वर्तमान प्लान (<strong>${planName}</strong>) आपकी भूमिका के लिए सक्रिय नहीं है।`
+              : `आपके विद्यालय का <strong>${planName}</strong>${expDateStr ? ` (दिनांक <strong>${escapeHtml(expDateStr)}</strong> को)` : ""} समाप्त हो चुका है।`}
           </p>
           <div class="alert-box alert-warn" style="font-size:13px;margin:0 0 12px 0;">
-            निरंतर सेवाएं जारी रखने के लिए नीचे <strong>प्लान चुनें / रिन्यू करें</strong> बटन से UPI QR द्वारा तुरंत भुगतान करें या Android App से रिन्यू करें।
+            सेवाएं पुनः शुरू करने के लिए नीचे <strong>प्लान चुनें / रिन्यू करें</strong> बटन से UPI QR द्वारा भुगतान करें या लॉगआउट करें।
           </div>
         </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-sm" id="vtSubModalLogoutBtn" style="min-height:44px;">🚪 लॉगआउट</button>
-          <button type="button" class="btn btn-outline btn-sm" id="vtSubModalOkBtn" style="min-height:44px;">बाद में</button>
           <button type="button" class="btn btn-primary btn-sm" id="vtSubModalRenewBtn" style="min-height:44px;font-weight:800;">💳 प्लान चुनें / रिन्यू करें</button>
         </div>
       </div>
     `;
-    modal.querySelector("#vtSubModalCloseX")?.addEventListener("click", () => modal.remove());
-    modal.querySelector("#vtSubModalOkBtn")?.addEventListener("click", () => modal.remove());
     modal.querySelector("#vtSubModalRenewBtn")?.addEventListener("click", () => {
       modal.remove();
       openWebSubscriptionModal(getWebSession());
+      const checkReopen = setInterval(() => {
+        if (!document.getElementById("vtWebSubPurchaseModal")) {
+          clearInterval(checkReopen);
+          if (document.getElementById("vtSubExpiredBanner")) {
+            showSubExpiredModal();
+          }
+        }
+      }, 400);
     });
     modal.querySelector("#vtSubModalLogoutBtn")?.addEventListener("click", () => logoutSchoolUserOnly());
     document.body.appendChild(modal);
   };
 
-  try {
-    const shownKey = `vt_sub_exp_modal_${subStatus.expiryMs || 1}`;
-    if (!sessionStorage.getItem(shownKey)) {
-      sessionStorage.setItem(shownKey, "1");
-      showSubExpiredModal();
-    }
-  } catch (_) {}
+  // Non-dismissible full-screen lockout on expired subscription
+  showSubExpiredModal();
+}
+
+function renderWebPreExpiryReminderBanner(subStatus) {
+  if (!subStatus || subStatus.expired || !subStatus.expiryMs) return;
+  const remMs = Number(subStatus.expiryMs) - Date.now();
+  if (remMs <= 0 || remMs > 48 * 60 * 60 * 1000) return;
+  if (document.getElementById("vtSubPreExpiryBanner")) return;
+  const hrsLeft = Math.max(1, Math.ceil(remMs / (60 * 60 * 1000)));
+  const mainEl = document.querySelector("main.page-container") || document.body;
+  const banner = document.createElement("div");
+  banner.id = "vtSubPreExpiryBanner";
+  banner.className = "alert-box alert-warn";
+  banner.style.cssText = "margin-bottom:12px;border:1.5px solid #d97706;background:#fffbeb;color:#78350f;font-weight:700;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;";
+  banner.innerHTML = `
+    <div style="flex:1 1 240px;">
+      ⏰ <strong>रिमाइंडर:</strong> आपका सब्सक्रिप्शन प्लान (<strong>${escapeHtml(subStatus.planTitle || "Subscription")}</strong>) लगभग <strong>${hrsLeft} घंटे</strong> में समाप्त होने वाला है।
+    </div>
+    <button type="button" class="btn btn-primary btn-sm" id="vtSubPreExpRenewBtn" style="min-height:42px;">💳 अभी रिन्यू करें</button>
+  `;
+  mainEl.insertBefore(banner, mainEl.firstChild);
+  banner.querySelector("#vtSubPreExpRenewBtn")?.addEventListener("click", () => openWebSubscriptionModal(getWebSession()));
 }
 
 // ==================== CLASS TEACHER STUDENT PROFILE PERMISSIONS (WEB + ANDROID SYNC) ====================
@@ -9143,8 +9383,11 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   }
   startWebUserPresence(session);
   checkWebSubscriptionStatus(session).then((subStatus) => {
-    if (subStatus && subStatus.expired && !isMandatoryPasswordChangeActive(session)) {
+    if (!subStatus || isMandatoryPasswordChangeActive(session)) return;
+    if (subStatus.expired) {
       renderWebSubscriptionExpiredUi(subStatus);
+    } else {
+      renderWebPreExpiryReminderBanner(subStatus);
     }
   }).catch(() => {});
   if (!isMandatoryPasswordChangeActive(session)) {
