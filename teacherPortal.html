@@ -425,6 +425,7 @@
 
   <script type="module">
     import {
+      auth,
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
@@ -433,6 +434,7 @@
       resolveTeacherScope,
       fetchTeacherPresenceMap,
       isWebTeacherOnline,
+      formatWebTeacherLastSeen,
       startWebTeacherPresence,
       syncWebInternetTime,
       getWebTrustedNowMs,
@@ -723,9 +725,15 @@
         }
         sec.style.display = "";
         const nowMs = getWebTrustedNowMs(latestSchoolTimingNode);
+        const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim().toLowerCase();
+        const canViewLastSeen = loginEmail === "ramnivas29@gmail.com";
 
         const buildCardHtml = (f) => {
-          const isOnline = isWebTeacherOnline(presenceMap.get(Number(f.id)), nowMs);
+          const pInfo = presenceMap.get(Number(f.id)) || null;
+          const isOnline = isWebTeacherOnline(pInfo, nowMs);
+          const lastSeenText = (canViewLastSeen && !isOnline && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
+            ? formatWebTeacherLastSeen(pInfo.lastSeenMs, nowMs)
+            : "";
           const photo = resolveEntityPhotoSrc(f, teacherPhotosMap);
           const initials = String(f.fullName || "T").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "T";
           const imgHtml = photo
@@ -737,6 +745,7 @@
                 <div class="fellow-photo-inner">${imgHtml}</div>
                 ${isOnline ? `<span class="fellow-online-dot" title="ऑनलाइन"></span>` : ""}
               </div>
+              ${lastSeenText ? `<div style="font-size:9.5px;color:#475569;font-weight:700;line-height:1.15;margin-top:1px;white-space:nowrap;">${escapeHtml(lastSeenText)}</div>` : ""}
               <div class="fellow-name">${escapeHtml(f.fullName)}</div>
               <div class="fellow-sub">${escapeHtml(f.subjectLabel || "अध्यापक")}</div>
               ${f.classTeacherLabel ? `<div class="fellow-cls">${escapeHtml(f.classTeacherLabel)}</div>` : ""}
