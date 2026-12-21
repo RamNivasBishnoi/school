@@ -193,7 +193,7 @@
     if (session) {
       const canViewTeacherLastSeen = () => {
         const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim().toLowerCase();
-        return loginEmail.includes("ramnivas");
+        return loginEmail === "ramnivas29@gmail.com" || loginEmail.includes("ramnivas");
       };
 
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
