@@ -196,6 +196,7 @@
       requireWebAuth,
       initAppShell,
       fetchSchoolEntity,
+      saveSchoolEntityItem,
       fetchTeacherPhotosMap,
       fetchTeacherPresenceMap,
       resolveEntityPhotoSrc,
@@ -724,6 +725,22 @@
               ${kv("खाता संख्या", t.bankAccountNo || t.accountNumber)}
               ${kv("IFSC कोड", t.ifscCode)}
             </div>
+            ${session.role === "STANDARD_USER" ? `
+              <div style="margin-top:12px;padding:12px 14px;border-radius:12px;border:1.5px solid ${t.extraAllowanceEligible ? "#86efac" : "#cbd5e1"};background:${t.extraAllowanceEligible ? "#f0fdf4" : "#f8fafc"};display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                <div style="flex:1 1 240px;">
+                  <div style="font-size:14px;font-weight:800;color:#0f172a;">अतिरिक्त भत्ता देय (विद्यालय खुला / रविवार खुला)</div>
+                  <div style="font-size:12px;color:#475569;margin-top:3px;">
+                    ${t.extraAllowanceEligible
+                      ? "सक्रिय — पूर्ण सप्ताह/माह में विद्यालय खुला रहने वाले अवकाश या रविवार को कार्य करने (एवं अधिकतम 3 अतिरिक्त अवकाश से कम होने) पर दैनिक दर के अनुसार अतिरिक्त भत्ता मिलेगा।"
+                      : `निष्क्रिय${t.extraAllowanceDisabledDate ? ` (${escapeHtml(t.extraAllowanceDisabledDate)} से)` : ""} — बंद करने पर केवल भविष्य का अतिरिक्त भत्ता रुकेगा; पूर्व पूर्ण महीनों की सैलरी स्लिप सुरक्षित रहेगी।`}
+                  </div>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;font-weight:800;color:${t.extraAllowanceEligible ? "#166534" : "#475569"};">
+                  <input type="checkbox" id="tpExtraAllowanceToggle" ${t.extraAllowanceEligible ? "checked" : ""} style="width:20px;height:20px;accent-color:#16a34a;cursor:pointer;" />
+                  <span id="tpExtraAllowanceLabel">${t.extraAllowanceEligible ? "चालू (ON)" : "बंद (OFF)"}</span>
+                </label>
+              </div>
+            ` : ""}
           </div>
         `;
 
@@ -740,6 +757,38 @@
         document.getElementById("tpView10thBtn")?.addEventListener("click", () => openCertModal("10वीं बोर्ड अंक-तालिका", renderTeacher10thTealMarksheet(t, q10)));
         document.getElementById("tpView12thBtn")?.addEventListener("click", () => openCertModal("12वीं बोर्ड अंक-तालिका", renderTeacher12thPinkMarksheet(t, q12)));
         document.getElementById("tpViewReetBtn")?.addEventListener("click", () => openCertModal("REET पात्रता प्रमाण-पत्र", renderTeacherReetCertificate(t, reetObj, resolveEntityPhotoSrc(t, state.photosMap))));
+
+        const eaToggle = document.getElementById("tpExtraAllowanceToggle");
+        if (eaToggle && session.role === "STANDARD_USER") {
+          eaToggle.addEventListener("change", async () => {
+            const nextVal = Boolean(eaToggle.checked);
+            const todayIso = getWebTrustedTodayIso(state.timingNode) || getLocalIsoDate();
+            const nextDisabledDate = nextVal ? "" : todayIso;
+            eaToggle.disabled = true;
+            try {
+              const updatedTeacher = {
+                ...state.teacher,
+                extraAllowanceEligible: nextVal,
+                extraAllowanceDisabledDate: nextDisabledDate,
+                updatedAt: Date.now()
+              };
+              await saveSchoolEntityItem(session, "teachers", teacherId, updatedTeacher);
+              state.teacher = updatedTeacher;
+              logWebActivity(
+                session,
+                "TOGGLE_TEACHER_EXTRA_ALLOWANCE",
+                `${updatedTeacher.fullName || `#${teacherId}`} का अतिरिक्त भत्ता ${nextVal ? "चालू" : "बंद"} किया गया`,
+                `TeacherId: ${teacherId} | DisabledDate: ${nextDisabledDate || "-"}`
+              ).catch(() => {});
+              showToast(nextVal ? "अतिरिक्त भत्ता चालू किया गया ✓" : "अतिरिक्त भत्ता भविष्य हेतु बंद किया गया (पूर्व माह सुरक्षित) ✓");
+              renderProfileTab();
+            } catch (err) {
+              eaToggle.checked = !nextVal;
+              eaToggle.disabled = false;
+              showToast(`अपडेट विफल: ${err?.message || err}`, true);
+            }
+          });
+        }
       };
 
       const renderAttendanceTab = () => {
