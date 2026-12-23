@@ -39,7 +39,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.175";
+export const WEB_PORTAL_VERSION = "2.8.182";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -5719,13 +5719,83 @@ export function normalizeTeacherMeetingCode(raw) {
   return s;
 }
 
-export function evaluateWebTeacherDayStatus(todayRec, timingNode, isTodayHoliday = false, now = new Date()) {
+export function formatWebSchoolOpenHolidayMessage(holidayTitle, isSunday, isBeforeSchoolStart) {
+  const raw = String(holidayTitle || "").trim() || (isSunday ? "रविवार" : "अवकाश");
+  const cleanTitle = raw.replace(/का अवकाश/g, "").replace(/\(विद्यालय खुला\)/g, "").trim() || (isSunday ? "रविवार" : "अवकाश");
+  return `आज ${cleanTitle} का अवकाश है लेकिन ${isBeforeSchoolStart ? "विद्यालय लगेगा" : "विद्यालय खुला है"}`;
+}
+
+export function getWebDayHolidayDetails(isoDate, holidaysList = [], sessionId = null) {
+  const cleanIso = String(isoDate || "").trim().slice(0, 10);
+  const dt = new Date(`${cleanIso}T00:00:00`);
+  const isSunday = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
+  let matchedHoliday = null;
+  for (const h of holidaysList || []) {
+    if (sessionId && h.sessionId && Number(h.sessionId) > 0 && Number(h.sessionId) !== Number(sessionId)) continue;
+    const s = String(h.startDate || h.date || "").trim().slice(0, 10);
+    const e = String(h.endDate || s).trim().slice(0, 10) || s;
+    if (s && cleanIso >= s && cleanIso <= e) {
+      matchedHoliday = h;
+      break;
+    }
+  }
+  const isHoliday = Boolean(matchedHoliday);
+  const isRolledOver = Boolean(matchedHoliday?.holidayRolledOver);
+  const isSundayOpen = isSunday && Boolean(matchedHoliday) && (Boolean(matchedHoliday.isSundayOpen) || Boolean(matchedHoliday.isSchoolOpen));
+  const isSchoolOpenHoliday = !isSunday && Boolean(matchedHoliday) && Boolean(matchedHoliday.isSchoolOpen) && !isRolledOver;
+  const isClosedHolidayOrSunday = (isSunday && !isSundayOpen) || (isHoliday && !isSchoolOpenHoliday && !isSundayOpen);
+  const isOpenHolidayOrSunday = isSchoolOpenHoliday || isSundayOpen;
+  const displayTitle = String(matchedHoliday?.title || matchedHoliday?.name || "").trim() || (isSunday ? "रविवार" : "अवकाश");
+  return {
+    cleanIso,
+    isSunday,
+    isHoliday,
+    matchedHoliday,
+    isSchoolOpenHoliday,
+    isSundayOpen,
+    isRolledOver,
+    isClosedHolidayOrSunday,
+    isOpenHolidayOrSunday,
+    displayTitle
+  };
+}
+
+export function pruneWebUserPresenceSessions(list = [], nowMs = Date.now()) {
+  const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+  const MAX_PINNED = 4;
+  const sorted = [...(list || [])].sort((a, b) => {
+    const ao = Boolean(a?.isOnline) ? 1 : 0;
+    const bo = Boolean(b?.isOnline) ? 1 : 0;
+    if (ao !== bo) return bo - ao;
+    return Number(b?.lastSeenMs || 0) - Number(a?.lastSeenMs || 0);
+  });
+  return sorted.filter((item, idx) => {
+    if (idx < MAX_PINNED || Boolean(item?.isOnline)) return true;
+    const seen = Number(item?.lastSeenMs || 0);
+    return !(seen > 0 && (nowMs - seen) > RETENTION_MS);
+  });
+}
+
+export function evaluateWebTeacherDayStatus(
+  todayRec,
+  timingNode,
+  isTodayHoliday = false,
+  now = new Date(),
+  options = {}
+) {
   const halfDayBoundaryMinutes = getHalfDayBoundaryMinutes(timingNode);
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
   const isSecondHalf = currentMinutes >= halfDayBoundaryMinutes;
-  const boundaryFormatted = formatMinutesTo12Hour(halfDayBoundaryMinutes);
+  const isSchoolOpenHoliday = Boolean(options?.isSchoolOpenHoliday);
+  const isSundaySchoolOpen = Boolean(options?.isSundaySchoolOpen);
+  const isOpenSpecialDay = isSchoolOpenHoliday || isSundaySchoolOpen;
+  const timeWin = computeAttendanceTimeWindow(timingNode, now);
+  const isBeforeSchoolStart = currentMinutes < Number(timeWin?.schoolStartMinutes || 450);
+  const openDayMsg = isOpenSpecialDay
+    ? formatWebSchoolOpenHolidayMessage(options?.holidayTitle || "", isSundaySchoolOpen, isBeforeSchoolStart)
+    : "";
 
-  if (isTodayHoliday) {
+  if (isTodayHoliday && !isOpenSpecialDay) {
     return {
       isMarked: false,
       isEffectivePresentNow: false,
@@ -5739,6 +5809,27 @@ export function evaluateWebTeacherDayStatus(todayRec, timingNode, isTodayHoliday
       studentAttendanceBlockMessage: "आज अवकाश होने के कारण विद्यार्थी उपस्थिति दर्ज नहीं की जा सकती।",
       homeworkBlockMessage: "आज अवकाश होने के कारण गृहकार्य जांच सहेजी नहीं जा सकती।",
       needsQuickAttendancePopup: false,
+      shouldRedirectToStaffAttendance: false
+    };
+  }
+
+  const sunOpenStuBlock = isSundaySchoolOpen
+    ? "रविवार को विद्यालय खुला होने पर भी विद्यार्थियों की हाजिरी सेव नहीं की जा सकती (केवल अध्यापक हाजिरी मान्य है)।"
+    : "";
+  if (isOpenSpecialDay && (!todayRec || !String(todayRec.meeting1Status || todayRec.status || "").trim())) {
+    return {
+      isMarked: false,
+      isEffectivePresentNow: false,
+      isLockedByAdmin: false,
+      isSecondHalf,
+      halfDayBoundaryMinutes,
+      m1: "",
+      m2: "",
+      statusLabel: isSundaySchoolOpen ? "रविवार • विद्यालय खुला" : "अवकाश • विद्यालय खुला",
+      portalMessage: openDayMsg,
+      studentAttendanceBlockMessage: sunOpenStuBlock || "आज आपकी हाजिरी सेव नहीं है। कृपया पहले अपनी आज की उपस्थिति (Present) सेव करें।",
+      homeworkBlockMessage: isSundaySchoolOpen ? "रविवार को गृहकार्य जांच सहेजी नहीं जा सकती।" : null,
+      needsQuickAttendancePopup: true,
       shouldRedirectToStaffAttendance: false
     };
   }
