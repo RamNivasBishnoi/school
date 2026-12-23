@@ -44,6 +44,18 @@
             <label for="hEnd">समाप्ति दिनांक *</label>
             <input type="date" id="hEnd" required />
           </div>
+          <div class="form-group" style="padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;">
+            <label id="hTypeLabel" style="font-weight:800;margin-bottom:6px;display:block;">अवकाश प्रकार चुनें</label>
+            <label id="hOptClosedWrap" style="display:flex;align-items:center;gap:8px;min-height:38px;cursor:pointer;">
+              <input type="radio" name="hOpenMode" id="hOptClosed" value="CLOSED" checked />
+              <span>अवकाश (विद्यालय बंद रहेगा)</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;min-height:38px;cursor:pointer;">
+              <input type="radio" name="hOpenMode" id="hOptOpen" value="OPEN" />
+              <span id="hOptOpenText" style="color:#166534;font-weight:700;">विद्यालय खुला (School Open)</span>
+            </label>
+            <div id="hModeNote" style="font-size:11.5px;color:#475569;margin-top:4px;display:none;"></div>
+          </div>
           <div class="form-group">
             <label for="hDesc">विवरण / सूचना</label>
             <textarea id="hDesc" rows="2" placeholder="वैकल्पिक विवरण"></textarea>
@@ -93,12 +105,58 @@
       const closeModal = () => modal.classList.remove("open");
       document.getElementById("closeModalX").addEventListener("click", closeModal);
       document.getElementById("cancelModalBtn").addEventListener("click", closeModal);
+      const hStartEl = document.getElementById("hStart");
+      const hEndEl = document.getElementById("hEnd");
+      const hOptClosedEl = document.getElementById("hOptClosed");
+      const hOptOpenEl = document.getElementById("hOptOpen");
+      const hOptOpenTextEl = document.getElementById("hOptOpenText");
+      const hModeNoteEl = document.getElementById("hModeNote");
+      const hTitleEl = document.getElementById("hTitle");
+
+      const isSingleSundaySelected = () => {
+        const s = hStartEl.value;
+        const e = hEndEl.value || s;
+        if (!s || s !== e) return false;
+        const d = new Date(`${s}T00:00:00`);
+        return !Number.isNaN(d.getTime()) && d.getDay() === 0;
+      };
+
+      const syncHolidayModeUi = () => {
+        const sunOnly = isSingleSundaySelected();
+        if (sunOnly) {
+          hOptOpenEl.checked = true;
+          hOptClosedEl.disabled = true;
+          hOptOpenTextEl.textContent = "विद्यालय खुला (Sunday — केवल अध्यापक हाजिरी)";
+          hModeNoteEl.textContent = "नोट: रविवार को केवल 'विद्यालय खुला' विकल्प चुना जा सकता है। विद्यार्थी हाजिरी बंद रहेगी।";
+          hModeNoteEl.style.color = "#c2410c";
+          hModeNoteEl.style.display = "block";
+          if (!hTitleEl.value.trim()) hTitleEl.value = "रविवार (विद्यालय खुला)";
+        } else {
+          hOptClosedEl.disabled = false;
+          hOptOpenTextEl.textContent = "विद्यालय खुला (School Open)";
+          if (hOptOpenEl.checked) {
+            hModeNoteEl.textContent = "नोट: इस अवकाश के दिन विद्यालय खुलेगा। अगले सप्ताह की हाजिरी सेव होने पर होमवर्क चेक सुरक्षित रहते हुए अवकाश लागू होगा।";
+            hModeNoteEl.style.color = "#475569";
+            hModeNoteEl.style.display = "block";
+          } else {
+            hModeNoteEl.style.display = "none";
+          }
+        }
+      };
+
+      hStartEl.addEventListener("change", syncHolidayModeUi);
+      hEndEl.addEventListener("change", syncHolidayModeUi);
+      hOptClosedEl.addEventListener("change", syncHolidayModeUi);
+      hOptOpenEl.addEventListener("change", syncHolidayModeUi);
+
       addBtn.addEventListener("click", () => {
         form.reset();
         const today = getWebTrustedTodayIso();
-        document.getElementById("hStart").value = today;
-        document.getElementById("hEnd").value = today;
+        hStartEl.value = today;
+        hEndEl.value = today;
+        hOptClosedEl.checked = true;
         errBox.style.display = "none";
+        syncHolidayModeUi();
         modal.classList.add("open");
       });
 
@@ -126,10 +184,17 @@
                   const st = String(h.startDate || h.date || "");
                   const en = String(h.endDate || st);
                   const isUpcoming = en >= todayIso;
+                  const modeBadge = h.holidayRolledOver
+                    ? `<span class="badge badge-warn" style="margin-left:6px;">अवकाश लागू</span>`
+                    : h.isSundayOpen
+                      ? `<span class="badge badge-success" style="margin-left:6px;">रविवार • विद्यालय खुला</span>`
+                      : h.isSchoolOpen
+                        ? `<span class="badge badge-success" style="margin-left:6px;">विद्यालय खुला</span>`
+                        : "";
                   return `
                     <tr>
                       <td><strong>${escapeHtml(st)}</strong>${en && en !== st ? ` से ${escapeHtml(en)}` : ""}</td>
-                      <td><strong>${escapeHtml(h.title || h.name || "-")}</strong></td>
+                      <td><strong>${escapeHtml(h.title || h.name || "-")}</strong>${modeBadge}</td>
                       <td>${escapeHtml(h.description || "-")}</td>
                       <td><span class="badge ${isUpcoming ? "badge-success" : "badge-warn"}">${isUpcoming ? "आगामी" : "पूर्ण"}</span></td>
                     </tr>
@@ -157,16 +222,22 @@
         saveBtn.textContent = "सहेजा जा रहा है...";
         try {
           const targetId = await allocateNextEntityId(session, "maxHolidayId", holidaysList);
-          const payload = {
-            id: targetId,
-            sessionId: Number(session.activeSessionId || 1),
-            currentSessionId: Number(session.activeSessionId || 1),
-            title,
-            startDate,
-            endDate,
-            description: document.getElementById("hDesc").value.trim(),
-            updatedAt: Date.now()
-          };
+        const sunOnly = isSingleSundaySelected();
+        const isSchoolOpen = sunOnly || hOptOpenEl.checked;
+        const isSundayOpen = sunOnly;
+        const payload = {
+          id: targetId,
+          sessionId: Number(session.activeSessionId || 1),
+          currentSessionId: Number(session.activeSessionId || 1),
+          title: title || (sunOnly ? "रविवार (विद्यालय खुला)" : ""),
+          startDate,
+          endDate,
+          description: document.getElementById("hDesc").value.trim(),
+          isSchoolOpen,
+          isSundayOpen,
+          holidayRolledOver: false,
+          updatedAt: Date.now()
+        };
           await saveSchoolEntityItem(session, "holidays", targetId, payload);
           holidaysList.push(payload);
           logWebActivity(
