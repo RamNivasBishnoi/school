@@ -824,34 +824,43 @@ function isNotificationRelevantToWebUser(notif, session) {
     : [String(notif.targetRole || "ALL").toUpperCase()];
 
   if (isAdmin || role === "STANDARD_USER") {
-    // Admin/Standard User see all broadcasts + admin/feedback notifications + their own sent notices
+    // Admin/Standard User see all notifications (including issued salary slips)
     return true;
   }
-  if (targetRoles.includes("ALL")) return true;
 
   const usernameLower = String(session.username || "").trim().toLowerCase();
-  if (Array.isArray(notif.targetUsernames) && notif.targetUsernames.some((u) => String(u).trim().toLowerCase() === usernameLower)) {
-    return true;
-  }
+  const category = String(notif.category || "").toUpperCase();
+  const triggerType = String(notif.triggerType || "");
+  const isSalary = category === "SALARY" || triggerType === "salarySlipToTeacher";
+  const hasTeacherTargets = Array.isArray(notif.targetTeacherIds) && notif.targetTeacherIds.length > 0;
+  const hasStudentTargets = Array.isArray(notif.targetStudentIds) && notif.targetStudentIds.length > 0;
+  const hasParentMobTargets = Array.isArray(notif.targetParentMobiles) && notif.targetParentMobiles.length > 0;
+  const hasUsernameTargets = Array.isArray(notif.targetUsernames) && notif.targetUsernames.length > 0;
 
   if (role === "TEACHER") {
     const tid = Number(session.teacherId || 0);
-    if (Array.isArray(notif.targetTeacherIds) && notif.targetTeacherIds.length > 0) {
-      return notif.targetTeacherIds.some((id) => Number(id) === tid);
-    }
-    return targetRoles.includes("TEACHER") || targetRoles.includes("TEACHERS");
+    if (hasTeacherTargets) return tid > 0 && notif.targetTeacherIds.some((id) => Number(id) === tid);
+    if (hasStudentTargets || hasParentMobTargets) return false;
+    if (hasUsernameTargets) return Boolean(usernameLower) && notif.targetUsernames.some((u) => String(u).trim().toLowerCase() === usernameLower);
+    if (isSalary) return false;
+    return targetRoles.includes("ALL") || targetRoles.includes("TEACHER") || targetRoles.includes("TEACHERS");
   }
 
   if (role === "PARENTS") {
     const myMob = String(session.mobileNumber || session.username || "").replace(/\D/g, "").slice(-10);
-    if (Array.isArray(notif.targetParentMobiles) && notif.targetParentMobiles.length > 0) {
-      return notif.targetParentMobiles.some((m) => String(m).replace(/\D/g, "").slice(-10) === myMob);
+    if (hasTeacherTargets || isSalary) return false;
+    if (hasParentMobTargets) {
+      return Boolean(myMob) && notif.targetParentMobiles.some((m) => String(m).replace(/\D/g, "").slice(-10) === myMob);
     }
-    return targetRoles.includes("PARENTS") || targetRoles.includes("PARENT");
+    if (hasUsernameTargets) return Boolean(usernameLower) && notif.targetUsernames.some((u) => String(u).trim().toLowerCase() === usernameLower);
+    if (hasStudentTargets) return false;
+    return targetRoles.includes("ALL") || targetRoles.includes("PARENTS") || targetRoles.includes("PARENT");
   }
 
   if (role === "BUS_DRIVER") {
-    return targetRoles.includes("BUS_DRIVER") || targetRoles.includes("BUS");
+    if (hasTeacherTargets || hasStudentTargets || hasParentMobTargets || isSalary) return false;
+    if (hasUsernameTargets) return Boolean(usernameLower) && notif.targetUsernames.some((u) => String(u).trim().toLowerCase() === usernameLower);
+    return targetRoles.includes("ALL") || targetRoles.includes("BUS_DRIVER") || targetRoles.includes("BUS");
   }
 
   return false;
