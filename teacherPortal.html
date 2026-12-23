@@ -453,6 +453,8 @@
       saveTeacherAttendanceItem,
       computeAttendanceTimeWindow,
       evaluateWebTeacherDayStatus,
+      getWebDayHolidayDetails,
+      formatWebSchoolOpenHolidayMessage,
       TEACHER_ATT_REMARKS,
       refreshVidyaTrackBellEngine,
       sortActiveSchoolBusRoutes,
@@ -1067,10 +1069,12 @@
             }, 25000);
           }
 
-          const holidaySet = buildHolidaySet(holidays);
-          const isTodaySunday = todayDateObj.getDay() === 0;
-          const isTodayHoliday = holidaySet.has(todayIso);
-          const isTodayHolidayOrSunday = isTodaySunday || isTodayHoliday;
+          const todayHolDetails = getWebDayHolidayDetails(todayIso, holidays, Number(session.activeSessionId || 0) || null);
+          const isTodaySunday = todayHolDetails.isSunday;
+          const isTodayHoliday = todayHolDetails.isHoliday;
+          const isTodayClosedHolidayOrSunday = todayHolDetails.isClosedHolidayOrSunday;
+          const isTodayOpenHolidayOrSunday = todayHolDetails.isOpenHolidayOrSunday;
+          const isTodayHolidayOrSunday = isTodayClosedHolidayOrSunday;
 
           const teacherScopeCore = resolveTeacherScope(session, { teachers, classes, periods, assignments: teacherAssignments });
           const todayMyPeriodsCore = myPeriods
@@ -1085,8 +1089,13 @@
             const teacherDayEval = evaluateWebTeacherDayStatus(
               todaySelfAttRecord,
               schoolTimingNode,
-              isTodayHolidayOrSunday,
-              liveNowDate
+              isTodayClosedHolidayOrSunday,
+              liveNowDate,
+              {
+                isSchoolOpenHoliday: todayHolDetails.isSchoolOpenHoliday,
+                isSundaySchoolOpen: todayHolDetails.isSundayOpen,
+                holidayTitle: todayHolDetails.displayTitle
+              }
             );
             const isPresentNow = session.role === "STANDARD_USER" || teacherDayEval.isEffectivePresentNow;
 
@@ -1094,6 +1103,11 @@
             if (session.role === "TEACHER" && myTeacherId > 0) {
               selfAttCardEl.style.display = "";
               const timeWindow = computeAttendanceTimeWindow(schoolTimingNode, liveNowDate);
+              const curMins = liveNowDate.getHours() * 60 + liveNowDate.getMinutes();
+              const isBeforeSchoolStart = curMins < Number(timeWindow?.schoolStartMinutes || 450);
+              const openDayBannerText = isTodayOpenHolidayOrSunday
+                ? formatWebSchoolOpenHolidayMessage(todayHolDetails.displayTitle, todayHolDetails.isSundayOpen, isBeforeSchoolStart)
+                : "";
               const badgeEl = document.getElementById("selfPortalAttBadge");
               const bannerEl = document.getElementById("selfPortalTimeWindowBanner");
               const btnPresent = document.getElementById("selfPortalMarkPresentBtn");
@@ -1104,11 +1118,13 @@
               const btnHalfM2 = document.getElementById("selfPortalHalfM2Btn");
               if (halfPicker) halfPicker.style.display = "none";
 
-              if (isTodayHolidayOrSunday) {
+              if (isTodayClosedHolidayOrSunday) {
                 badgeEl.className = "badge badge-warn";
                 badgeEl.textContent = isTodaySunday ? "रविवार (अवकाश)" : "राजकीय अवकाश";
                 bannerEl.className = "alert-box alert-warn";
-                bannerEl.textContent = "🔒 रविवार व अन्य राजकीय अवकाश के दिन शिक्षक हाजिरी मैनुअल रूप से दर्ज नहीं की जाती है।";
+                bannerEl.textContent = isTodaySunday
+                  ? "🏖️ Sunday को राजकीय अवकाश होता है — शिक्षक हाजिरी व दैनिक कक्षा कार्य बंद है।"
+                  : `🏖️ आज ${todayHolDetails.displayTitle || "अवकाश"} का अवकाश है — शिक्षक हाजिरी व दैनिक कक्षा कार्य बंद है।`;
                 btnPresent.style.display = "none";
                 if (btnCl) btnCl.style.display = "none";
                 btnHalf.style.display = "none";
@@ -1131,15 +1147,16 @@
                     : (m1Now === "LEAVE" || m2Now === "LEAVE" || m1Now === "PRESENT" || m2Now === "PRESENT" ? "badge-primary" : "badge-danger")
                 );
 
+                const openPrefix = openDayBannerText ? `🏫 ${openDayBannerText} • ` : "";
                 if (teacherDayEval.isLockedByAdmin) {
                   bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-danger";
-                  bannerEl.textContent = `🔒 ${teacherDayEval.portalMessage}`;
+                  bannerEl.textContent = `${openPrefix}🔒 ${teacherDayEval.portalMessage}`;
                   btnPresent.style.display = "none";
                   if (btnCl) btnCl.style.display = "none";
                   btnHalf.style.display = "none";
                 } else if (teacherDayEval.shouldRedirectToStaffAttendance) {
                   bannerEl.className = "alert-box alert-danger";
-                  bannerEl.textContent = `⚠️ ${teacherDayEval.portalMessage}`;
+                  bannerEl.textContent = `${openPrefix}⚠️ ${teacherDayEval.portalMessage}`;
                   btnPresent.style.display = "";
                   btnPresent.disabled = false;
                   btnPresent.textContent = "📋 हाजिरी अपडेट करें (Staff Tab)";
@@ -1147,20 +1164,22 @@
                   btnHalf.style.display = "none";
                   btnPresent.onclick = () => { window.location.href = "./attendance.html?tab=teacher"; };
                 } else if (!timeWindow.isAllowedNow) {
-                  bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-danger";
+                  bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : (openDayBannerText ? "alert-box alert-warn" : "alert-box alert-danger");
                   bannerEl.textContent = teacherDayEval.isEffectivePresentNow
-                    ? `✓ ${teacherDayEval.portalMessage}`
-                    : `🔒 ${timeWindow.blockedHindiMessage}`;
+                    ? `${openPrefix}✓ ${teacherDayEval.portalMessage}`
+                    : `${openPrefix}🔒 ${timeWindow.blockedHindiMessage}`;
                   btnPresent.style.display = teacherDayEval.isEffectivePresentNow ? "none" : "";
                   if (btnCl) btnCl.style.display = "none";
                   btnHalf.style.display = "none";
                   btnPresent.disabled = true;
                 } else {
                   const suffix = timeWindow.isCustomCutoff ? " (कस्टम समय)" : "";
-                  bannerEl.className = teacherDayEval.isEffectivePresentNow ? "alert-box alert-success" : "alert-box alert-info";
+                  bannerEl.className = (teacherDayEval.isEffectivePresentNow || openDayBannerText) ? "alert-box alert-success" : "alert-box alert-info";
                   bannerEl.textContent = teacherDayEval.isEffectivePresentNow
-                    ? `✓ ${teacherDayEval.portalMessage} (समय: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`
-                    : `🕒 ${teacherDayEval.portalMessage} (${timeWindow.profileHindiName}: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`;
+                    ? `${openPrefix}✓ ${teacherDayEval.portalMessage} (समय: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`
+                    : (openDayBannerText
+                      ? `🏫 ${openDayBannerText} (${timeWindow.profileHindiName}: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`
+                      : `🕒 ${teacherDayEval.portalMessage} (${timeWindow.profileHindiName}: ${timeWindow.startFormatted} – ${timeWindow.effectiveEndFormatted}${suffix})`);
                   btnPresent.style.display = "";
                   if (btnCl) btnCl.style.display = "";
                   btnHalf.style.display = "";
@@ -1171,7 +1190,7 @@
 
                   const saveSelfPortalPair = async (m1Val, m2Val, labelText) => {
                     const liveWin = computeAttendanceTimeWindow(schoolTimingNode, getWebTrustedDate(schoolTimingNode));
-                    if (isTodayHolidayOrSunday || !liveWin.isAllowedNow) {
+                    if (isTodayClosedHolidayOrSunday || !liveWin.isAllowedNow) {
                       showToast(liveWin.blockedHindiMessage);
                       return;
                     }
@@ -1452,7 +1471,7 @@
           const defaultSessStart = sessYrMatch ? `${sessYrMatch[1]}-07-01` : `${todayIso.slice(0, 4)}-04-01`;
           const attScanStart = earliestAttDate && earliestAttDate < todayIso ? earliestAttDate : (defaultSessStart <= todayIso ? defaultSessStart : todayIso);
 
-          if (isTeacherPresentToday && !isTodayHolidayOrSunday) {
+          if (isTeacherPresentToday && !todayHolDetails.isClosedHolidayOrSunday && !todayHolDetails.isSundayOpen) {
             classTeacherClasses.forEach((clsObj) => {
               const cid = Number(clsObj.id);
               const clsStus = activeStudentsByClass.get(cid) || [];
