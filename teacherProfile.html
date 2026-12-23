@@ -726,18 +726,18 @@
               ${kv("IFSC कोड", t.ifscCode)}
             </div>
             ${session.role === "STANDARD_USER" ? `
-              <div style="margin-top:12px;padding:12px 14px;border-radius:12px;border:1.5px solid ${t.extraAllowanceEligible ? "#86efac" : "#cbd5e1"};background:${t.extraAllowanceEligible ? "#f0fdf4" : "#f8fafc"};display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div style="margin-top:12px;padding:12px 14px;border-radius:12px;border:1.5px solid ${t.extraAllowanceEligible !== false ? "#86efac" : "#cbd5e1"};background:${t.extraAllowanceEligible !== false ? "#f0fdf4" : "#f8fafc"};display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
                 <div style="flex:1 1 240px;">
                   <div style="font-size:14px;font-weight:800;color:#0f172a;">अतिरिक्त भत्ता देय (विद्यालय खुला / रविवार खुला)</div>
                   <div style="font-size:12px;color:#475569;margin-top:3px;">
-                    ${t.extraAllowanceEligible
+                    ${t.extraAllowanceEligible !== false
                       ? "सक्रिय — पूर्ण सप्ताह/माह में विद्यालय खुला रहने वाले अवकाश या रविवार को कार्य करने (एवं अधिकतम 3 अतिरिक्त अवकाश से कम होने) पर दैनिक दर के अनुसार अतिरिक्त भत्ता मिलेगा।"
                       : `निष्क्रिय${t.extraAllowanceDisabledDate ? ` (${escapeHtml(t.extraAllowanceDisabledDate)} से)` : ""} — बंद करने पर केवल भविष्य का अतिरिक्त भत्ता रुकेगा; पूर्व पूर्ण महीनों की सैलरी स्लिप सुरक्षित रहेगी।`}
                   </div>
                 </div>
-                <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;font-weight:800;color:${t.extraAllowanceEligible ? "#166534" : "#475569"};">
-                  <input type="checkbox" id="tpExtraAllowanceToggle" ${t.extraAllowanceEligible ? "checked" : ""} style="width:20px;height:20px;accent-color:#16a34a;cursor:pointer;" />
-                  <span id="tpExtraAllowanceLabel">${t.extraAllowanceEligible ? "चालू (ON)" : "बंद (OFF)"}</span>
+                <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;font-weight:800;color:${t.extraAllowanceEligible !== false ? "#166534" : "#475569"};">
+                  <input type="checkbox" id="tpExtraAllowanceToggle" ${t.extraAllowanceEligible !== false ? "checked" : ""} style="width:20px;height:20px;accent-color:#16a34a;cursor:pointer;" />
+                  <span id="tpExtraAllowanceLabel">${t.extraAllowanceEligible !== false ? "चालू (ON)" : "बंद (OFF)"}</span>
                 </label>
               </div>
             ` : ""}
