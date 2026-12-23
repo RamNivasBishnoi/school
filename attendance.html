@@ -427,6 +427,8 @@
       computeAttendanceTimeWindow,
       evaluateWebTeacherDayStatus,
       isTeacherRecordLockedByManagement,
+      getWebDayHolidayDetails,
+      formatWebSchoolOpenHolidayMessage,
       TEACHER_ATT_REMARKS,
       refreshVidyaTrackBellEngine,
       fetchTeacherPhotosMap,
@@ -703,13 +705,24 @@
       const getDateRestrictionInfo = (isoDate) => {
         const cleanIso = toIsoDate(isoDate) || todayIso;
         const isFuture = cleanIso > getLocalIsoDate();
-        const dt = new Date(`${cleanIso}T00:00:00`);
-        const isSunday = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
-        const holMap = buildHolidayMap();
-        const holidayTitle = holMap.get(cleanIso) || "";
-        const isHoliday = Boolean(holidayTitle);
+        const details = getWebDayHolidayDetails(cleanIso, holidaysList, Number(session.activeSessionId || 0) || null);
+        const holidayTitle = details.isHoliday
+          ? (String(details.matchedHoliday?.title || details.matchedHoliday?.name || "").trim() || "अवकाश")
+          : "";
         const isToday = cleanIso === getLocalIsoDate();
-        return { cleanIso, isFuture, isSunday, isHoliday, holidayTitle, isToday };
+        return {
+          cleanIso,
+          isFuture,
+          isSunday: details.isSunday,
+          isHoliday: details.isHoliday,
+          holidayTitle,
+          displayHolidayTitle: details.displayTitle,
+          isSchoolOpenHoliday: details.isSchoolOpenHoliday,
+          isSundayOpen: details.isSundayOpen,
+          isOpenHolidayOrSunday: details.isOpenHolidayOrSunday,
+          isClosedHolidayOrSunday: details.isClosedHolidayOrSunday,
+          isToday
+        };
       };
 
       const getTeacherTodayRecord = () => {
@@ -723,30 +736,55 @@
       };
 
       const evaluateEntryLock = (isSelfTeacher = false) => {
-        attendanceTimeWindow = computeAttendanceTimeWindow(schoolTimingNode, new Date());
+        const nowDt = getWebTrustedDate(schoolTimingNode) || new Date();
+        attendanceTimeWindow = computeAttendanceTimeWindow(schoolTimingNode, nowDt);
         const dInfo = getDateRestrictionInfo(dateInput.value || todayIso);
         const isTeacherEntry = isSelfTeacher || (entryMode === "TEACHER" && session.role === "STANDARD_USER");
+        const curMinutes = nowDt.getHours() * 60 + nowDt.getMinutes();
+        const isBeforeSchoolStart = curMinutes < Number(attendanceTimeWindow?.schoolStartMinutes || 450);
+        const openDayBannerMsg = dInfo.isOpenHolidayOrSunday
+          ? formatWebSchoolOpenHolidayMessage(dInfo.displayHolidayTitle, dInfo.isSundayOpen, isBeforeSchoolStart)
+          : "";
 
         if (dInfo.isFuture) {
           return {
             allowed: false,
             hideSaveActions: false,
+            isClosedList: false,
+            openDayBannerMsg,
             bannerClass: "att-banner-closed",
             message: "🔒 भविष्य की तिथि के लिए उपस्थिति दर्ज या अपडेट नहीं की जा सकती।",
             dInfo
           };
         }
-        if (dInfo.isSunday || dInfo.isHoliday) {
-          const reasonLabel = dInfo.isSunday && dInfo.isHoliday
-            ? `रविवार एवं अवकाश (${dInfo.holidayTitle})`
-            : (dInfo.isSunday ? "रविवार (Sunday)" : `अवकाश (${dInfo.holidayTitle})`);
+        if (dInfo.isClosedHolidayOrSunday) {
+          const closedMsg = dInfo.isSunday
+            ? "Sunday को राजकीय अवकाश होता है"
+            : `आज ${dInfo.displayHolidayTitle || "अवकाश"} का अवकाश है`;
           return {
             allowed: false,
-            hideSaveActions: false,
+            hideSaveActions: true,
+            isClosedList: true,
+            closedEmptyTitle: closedMsg,
+            closedEmptySubtitle: isTeacherEntry
+              ? "रविवार एवं राजकीय अवकाश की शिक्षक हाजिरी मैन्युअल एडिट या अपडेट नहीं की जा सकती।"
+              : "अवकाश के दिन विद्यार्थियों की हाजिरी सेव नहीं की जा सकती।",
+            openDayBannerMsg: "",
             bannerClass: isTeacherEntry ? "att-banner-warn" : "att-banner-closed",
-            message: isTeacherEntry
-              ? `🔒 अवकाश/रविवार सूचना (${reasonLabel}): रविवार एवं राजकीय अवकाश की शिक्षक हाजिरी मैन्युअल एडिट या अपडेट नहीं की जा सकती।`
-              : `🔒 इस दिनांक को ${reasonLabel} है — विद्यार्थियों की हाजिरी सेव नहीं की जा सकती।`,
+            message: `🔒 ${closedMsg}`,
+            dInfo
+          };
+        }
+        if (dInfo.isSundayOpen && !isTeacherEntry) {
+          return {
+            allowed: false,
+            hideSaveActions: true,
+            isClosedList: true,
+            closedEmptyTitle: "Sunday को राजकीय अवकाश होता है",
+            closedEmptySubtitle: `${openDayBannerMsg} — रविवार को विद्यार्थियों की हाजिरी बंद है। केवल Staff Tab में अध्यापक हाजिरी दर्ज की जा सकती है।`,
+            openDayBannerMsg,
+            bannerClass: "att-banner-warn",
+            message: `🔒 ${openDayBannerMsg} — Sunday को राजकीय अवकाश होता है, विद्यार्थी हाजिरी बंद है।`,
             dInfo
           };
         }
@@ -754,6 +792,8 @@
           return {
             allowed: false,
             hideSaveActions: false,
+            isClosedList: false,
+            openDayBannerMsg,
             bannerClass: "att-banner-closed",
             message: "🔒 सुरक्षा नीति: शिक्षक केवल आज (Today) की अपनी उपस्थिति दर्ज/संशोधित कर सकते हैं।",
             dInfo
@@ -763,6 +803,8 @@
           return {
             allowed: false,
             hideSaveActions: true,
+            isClosedList: false,
+            openDayBannerMsg,
             bannerClass: "att-banner-closed",
             message: "🔒 आपकी आज की उपस्थिति Admin द्वारा सहेजी व लॉक की गई है। इसे आप स्वयं अपडेट नहीं कर सकते।",
             dInfo
@@ -774,13 +816,20 @@
           const tEval = evaluateWebTeacherDayStatus(
             getTeacherTodayRecord(),
             schoolTimingNode,
-            todayHolInfo.isSunday || todayHolInfo.isHoliday,
-            new Date()
+            todayHolInfo.isClosedHolidayOrSunday,
+            nowDt,
+            {
+              isSchoolOpenHoliday: todayHolInfo.isSchoolOpenHoliday,
+              isSundaySchoolOpen: todayHolInfo.isSundayOpen,
+              holidayTitle: todayHolInfo.displayHolidayTitle
+            }
           );
           if (!tEval.isEffectivePresentNow) {
             return {
               allowed: false,
               hideSaveActions: true,
+              isClosedList: false,
+              openDayBannerMsg,
               bannerClass: "att-banner-closed",
               message: `🔒 ${tEval.studentAttendanceBlockMessage || tEval.portalMessage}`,
               dInfo
@@ -791,6 +840,8 @@
           return {
             allowed: false,
             hideSaveActions: false,
+            isClosedList: false,
+            openDayBannerMsg,
             bannerClass: "att-banner-closed",
             message: `🔒 ${attendanceTimeWindow.blockedHindiMessage}`,
             dInfo
@@ -801,6 +852,8 @@
         return {
           allowed: true,
           hideSaveActions: false,
+          isClosedList: false,
+          openDayBannerMsg,
           bannerClass: "att-banner-open",
           message: `🕒 हाजिरी समय (${attendanceTimeWindow.profileHindiName}): ${attendanceTimeWindow.startFormatted} – ${attendanceTimeWindow.effectiveEndFormatted}${customSuffix}`,
           dInfo
@@ -931,7 +984,10 @@
       const updateTeacherSelfUi = () => {
         const lock = evaluateEntryLock(true);
         const bannerEl = document.getElementById("selfAttLockBanner");
-        bannerEl.innerHTML = `<div class="att-banner ${lock.bannerClass}">${escapeHtml(lock.message)}</div>`;
+        const openSelfHtml = (lock.openDayBannerMsg && !lock.isClosedList)
+          ? `<div class="att-banner att-banner-open" style="margin-bottom:6px;">🏫 ${escapeHtml(lock.openDayBannerMsg)}</div>`
+          : "";
+        bannerEl.innerHTML = `${openSelfHtml}<div class="att-banner ${lock.bannerClass}">${escapeHtml(lock.message)}</div>`;
 
         const mode = classifyPairMode(selfDraft.m1, selfDraft.m2);
         const meta = describePairModeHindi(mode);
@@ -1075,8 +1131,11 @@
         const lock = evaluateEntryLock(false);
         const mount = document.getElementById("attLockBannerMount");
         let extraHtml = "";
+        if (lock.openDayBannerMsg && !lock.isClosedList) {
+          extraHtml += `<div class="att-banner att-banner-open" style="margin-bottom:6px;">🏫 ${escapeHtml(lock.openDayBannerMsg)}</div>`;
+        }
         if (lock.allowed && session.role === "TEACHER" && entryMode === "STUDENT" && !lock.dInfo.isToday) {
-          extraHtml = `<div class="att-banner att-banner-info">ℹ️ कक्षा अध्यापक सुविधा: आप निर्धारित हाजिरी समय के भीतर अपनी कक्षा की पिछली तिथि की हाजिरी सेव व अपडेट कर सकते हैं।</div>`;
+          extraHtml += `<div class="att-banner att-banner-info">ℹ️ कक्षा अध्यापक सुविधा: आप निर्धारित हाजिरी समय के भीतर अपनी कक्षा की पिछली तिथि की हाजिरी सेव व अपडेट कर सकते हैं।</div>`;
         }
         mount.innerHTML = `${extraHtml}<div class="att-banner ${lock.bannerClass}">${escapeHtml(lock.message)}</div>`;
         return lock;
@@ -1133,6 +1192,15 @@
         if (entryMode === "TEACHER" && session.role === "STANDARD_USER") {
           headingEl.textContent = "👩‍🏫 कर्मचारी / अध्यापक उपस्थिति (M1 व M2)";
           clsSel.style.display = "none";
+
+          if (lock.isClosedList) {
+            updateSummaryAndSaveState();
+            mount.innerHTML = `<div class="empty-state" style="padding:28px 16px;text-align:center;">
+              <div style="font-size:17px;font-weight:800;color:#92400e;margin-bottom:6px;">🏖️ ${escapeHtml(lock.closedEmptyTitle)}</div>
+              <div style="font-size:13px;color:var(--text-muted);">${escapeHtml(lock.closedEmptySubtitle || "")}</div>
+            </div>`;
+            return;
+          }
 
           const activeTeachers = [...teachersList]
             .filter(isActiveTeacher)
@@ -1285,6 +1353,16 @@
         } else {
           headingEl.textContent = "✅ विद्यार्थी उपस्थिति";
           clsSel.style.display = "";
+
+          if (lock.isClosedList) {
+            updateSummaryAndSaveState();
+            mount.innerHTML = `<div class="empty-state" style="padding:28px 16px;text-align:center;">
+              <div style="font-size:17px;font-weight:800;color:#991b1b;margin-bottom:6px;">🏖️ ${escapeHtml(lock.closedEmptyTitle)}</div>
+              <div style="font-size:13px;color:var(--text-muted);">${escapeHtml(lock.closedEmptySubtitle || "")}</div>
+            </div>`;
+            return;
+          }
+
           const cid = Number(clsSel.value || 0);
 
           if (!cid || classesList.length === 0) {
