@@ -181,6 +181,7 @@
       resolveEntityPhotoSrc,
       isWebTeacherOnline,
       formatWebTeacherLastSeen,
+      getWebTrustedNowMsAlways,
       allocateNextEntityId,
       saveSchoolEntityItem,
       renderAppOnlyNoticeBox,
@@ -263,7 +264,7 @@
 
       const openTeacherProfileModal = (t) => {
         if (!t) return;
-        const nowMs = Date.now();
+        const nowMs = getWebTrustedNowMsAlways();
         const pInfo = presenceMap.get(Number(t.id)) || null;
         const online = isWebTeacherOnline(pInfo, nowMs);
         const lastSeenText = (canViewTeacherLastSeen() && !online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
@@ -439,7 +440,7 @@
           return;
         }
 
-        const nowMs = Date.now();
+        const nowMs = getWebTrustedNowMsAlways();
         mount.innerHTML = `
           <div class="table-wrap">
             <table>
