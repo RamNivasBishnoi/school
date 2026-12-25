@@ -12,6 +12,20 @@ export const FIREBASE_CONFIG = {
 
 export const PRIMARY_RTDB_URL = "https://vidya-track-app-default-rtdb.asia-southeast1.firebasedatabase.app";
 
+// Secondary Firebase Project (vidhya-track-app) for Dual Firebase Failover & Weekly Auto-Switch
+export const SECONDARY_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDmGl25VHztfTsXOW6fUDgGsNpCkZb8qW0",
+  authDomain: "vidhya-track-app.firebaseapp.com",
+  databaseURL: "https://vidhya-track-app-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "vidhya-track-app",
+  storageBucket: "vidhya-track-app.firebasestorage.app",
+  messagingSenderId: "708359041183",
+  appId: "1:708359041183:android:ceb1e7d69c07b114b332aa",
+  webClientId: "708359041183-f968nfo4b2vjd5opjssifrh2bavkhpk0.apps.googleusercontent.com"
+};
+
+export const SECONDARY_RTDB_URL = "https://vidhya-track-app-default-rtdb.asia-southeast1.firebasedatabase.app";
+
 // Direct Board Exam Results Web Portal (same as BoardResultsScreen.kt — NO verification module)
 export const BOARD_RESULTS_URL = "https://itsmeramtheboss.github.io/RBSE/";
 
@@ -32,5 +46,5 @@ export const RAJASTHAN_2011_GEOJSON_BASE =
 export const RAJASTHAN_2011_TREE_API =
   "https://api.github.com/repos/itsmeramtheboss/Rajasthan/git/trees/main?recursive=1";
 
-export const FALLBACK_APK_VERSION = "v2.8.184";
-export const FALLBACK_APK_CODE = 445;
+export const FALLBACK_APK_VERSION = "v2.8.188";
+export const FALLBACK_APK_CODE = 449;
