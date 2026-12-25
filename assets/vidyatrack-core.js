@@ -41,7 +41,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.188";
+export const WEB_PORTAL_VERSION = "2.8.189";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -9617,6 +9617,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
     }
   }).catch(() => {});
   if (!isMandatoryPasswordChangeActive(session)) {
+    startAdminSystemAlertWatcher(session);
     import("./web-ads-manager.js")
       .then((m) => m.initWebAdsForSession(session, activeKey))
       .catch(() => {});
@@ -9624,6 +9625,199 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
       .then((m) => m.initWebExperienceHub(session, activeKey, onRefresh))
       .catch(() => {});
   }
+}
+
+// ==================== ANONYMOUS ADMIN SYSTEM ALERT POPUP (TTS + AUTO-CLOSE + UNCLOSABLE) ====================
+let _vtSysAlertWatcherStarted = false;
+let _vtSysAlertActiveId = "";
+
+function vtSpeakSystemAlert(text) {
+  try {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text || ""));
+    u.lang = "hi-IN";
+    u.rate = 0.95;
+    window.speechSynthesis.speak(u);
+  } catch (_) {}
+}
+
+function vtStopSystemAlertSpeech() {
+  try {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  } catch (_) {}
+}
+
+function vtSysAlertStorageKey(prefix, session, alertId) {
+  const uKey = String(session?.username || session?.uid || "user").trim().toLowerCase();
+  return `vt_sys_alert_${prefix}_${uKey}_${alertId}`;
+}
+
+function vtResolveWebAlertRoute(targetScreen) {
+  const k = String(targetScreen || "").toUpperCase();
+  if (k === "TEACHER_PORTAL") return "./teacherPortal.html";
+  if (k === "ATTENDANCE_MANAGER") return "./attendance.html";
+  if (k === "HOMEWORK_TRACKER") return "./homework.html";
+  if (k === "HELP_MANUAL") return "./help.html";
+  if (k === "SUBSCRIPTION") return "./userProfile.html#subscription";
+  if (k === "ABOUT_APP") return ANDROID_APK_DOWNLOAD_URL;
+  return "./dashBoard.html";
+}
+
+function renderWebAdminSystemAlert(session, alert) {
+  if (!alert || _vtSysAlertActiveId === alert.id) return;
+  _vtSysAlertActiveId = alert.id;
+  document.getElementById("vtAdminSysAlertModal")?.remove();
+
+  const title = String(alert.title || "System Alert").trim() || "System Alert";
+  const message = String(alert.message || "").trim();
+  const closeMode = String(alert.closeMode || "CLOSABLE").toUpperCase();
+  const isUnclosable = closeMode === "UNCLOSABLE";
+  const isAutoClose = closeMode === "AUTO_CLOSE";
+  const autoSecs = Math.min(300, Math.max(5, Number(alert.autoCloseSeconds) || 15));
+  const actionType = String(alert.actionType || "NONE").toUpperCase();
+  const actionLabel = String(alert.actionLabel || (actionType === "UPDATE_APP" ? "ऐप अपडेट करें" : actionType === "LOGOUT" ? "लॉगआउट करें" : "खोलें")).trim();
+
+  const overlay = document.createElement("div");
+  overlay.id = "vtAdminSysAlertModal";
+  overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.68);display:flex;align-items:center;justify-content:center;padding:16px;";
+
+  const accent = isUnclosable ? "#b91c1c" : "#1d4ed8";
+  const boxBg = isUnclosable ? "#fef2f2" : "#eff6ff";
+  const boxColor = isUnclosable ? "#7f1d1d" : "#0f172a";
+
+  overlay.innerHTML = `
+    <div style="background:#ffffff;color:#0f172a;width:100%;max-width:440px;border-radius:18px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,0.35);font-family:inherit;">
+      <div style="text-align:center;font-size:28px;line-height:1;margin-bottom:8px;" aria-hidden="true">📢</div>
+      <h2 style="margin:0 0 12px 0;font-size:19px;font-weight:800;text-align:center;color:${accent};">${escapeHtml(title)}</h2>
+      <div style="background:${boxBg};color:${boxColor};border:1px solid ${isUnclosable ? "#fecaca" : "#bfdbfe"};border-radius:12px;padding:14px;font-size:14.5px;line-height:1.55;max-height:42vh;overflow-y:auto;white-space:pre-wrap;">${escapeHtml(message)}</div>
+      ${alert.ttsEnabled ? `
+        <div style="display:flex;gap:8px;margin-top:12px;">
+          <button type="button" id="vtSysAlertReplayBtn" style="flex:1;min-height:44px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer;">🔊 पुनः सुनें</button>
+          <button type="button" id="vtSysAlertStopTtsBtn" style="min-height:44px;padding:0 14px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer;">⏹ रोकें</button>
+        </div>
+      ` : ""}
+      ${isAutoClose ? `
+        <div id="vtSysAlertCountdown" style="margin-top:12px;font-size:12.5px;color:#475569;text-align:center;font-weight:600;">यह सूचना ${autoSecs} सेकंड में स्वतः बंद हो जाएगी।</div>
+      ` : ""}
+      <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end;">
+        ${isUnclosable && actionType !== "NONE"
+          ? `<button type="button" id="vtSysAlertActionBtn" style="width:100%;min-height:48px;border:none;border-radius:12px;background:#b91c1c;color:#ffffff;font-size:15px;font-weight:800;cursor:pointer;">${escapeHtml(actionLabel)}</button>`
+          : `<button type="button" id="vtSysAlertCloseBtn" style="min-height:48px;padding:0 20px;border:none;border-radius:12px;background:#1d4ed8;color:#ffffff;font-size:14.5px;font-weight:800;cursor:pointer;">${isAutoClose ? `बंद करें (${autoSecs}s)` : "ठीक है / बंद करें"}</button>`
+        }
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  let timerId = null;
+  const finishClose = (markDone = false) => {
+    if (timerId) {
+      clearInterval(timerId);
+      timerId = null;
+    }
+    vtStopSystemAlertSpeech();
+    try {
+      const sk = vtSysAlertStorageKey("shown", session, alert.id);
+      localStorage.setItem(sk, String((Number(localStorage.getItem(sk) || "0") || 0) + 1));
+      if (markDone) {
+        localStorage.setItem(vtSysAlertStorageKey("done", session, alert.id), "1");
+      }
+    } catch (_) {}
+    overlay.remove();
+    _vtSysAlertActiveId = "";
+  };
+
+  if (alert.ttsEnabled) {
+    vtSpeakSystemAlert(`${title}. ${message}`);
+    document.getElementById("vtSysAlertReplayBtn")?.addEventListener("click", () => {
+      vtSpeakSystemAlert(`${title}. ${message}`);
+    });
+    document.getElementById("vtSysAlertStopTtsBtn")?.addEventListener("click", () => {
+      vtStopSystemAlertSpeech();
+    });
+  }
+
+  if (isAutoClose) {
+    let left = autoSecs;
+    timerId = setInterval(() => {
+      left -= 1;
+      const cdEl = document.getElementById("vtSysAlertCountdown");
+      const btnEl = document.getElementById("vtSysAlertCloseBtn");
+      if (left <= 0) {
+        finishClose(false);
+        return;
+      }
+      if (cdEl) cdEl.textContent = `यह सूचना ${left} सेकंड में स्वतः बंद हो जाएगी।`;
+      if (btnEl) btnEl.textContent = `बंद करें (${left}s)`;
+    }, 1000);
+  }
+
+  document.getElementById("vtSysAlertCloseBtn")?.addEventListener("click", () => finishClose(false));
+  document.getElementById("vtSysAlertActionBtn")?.addEventListener("click", async () => {
+    if (actionType === "LOGOUT") {
+      finishClose(true);
+      await fullLogout();
+      return;
+    }
+    if (actionType === "UPDATE_APP") {
+      finishClose(true);
+      window.open(ANDROID_APK_DOWNLOAD_URL, "_blank", "noopener");
+      return;
+    }
+    finishClose(true);
+    window.location.href = vtResolveWebAlertRoute(alert.actionTargetScreen);
+  });
+}
+
+async function checkAdminSystemAlertsForWeb(session) {
+  if (!session || _vtSysAlertActiveId) return;
+  try {
+    const activeUrl = (typeof _dualFbState !== "undefined" && _dualFbState?.activeRtdbUrl) ? _dualFbState.activeRtdbUrl : PRIMARY_RTDB_URL;
+    const apiKey = activeUrl === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : "";
+    const map = await rtdbGet(activeUrl, "Admin_Settings/system_alerts", apiKey);
+    if (!map || typeof map !== "object") return;
+    const nowMs = Date.now();
+    const uKey = String(session.username || "").trim().toLowerCase();
+    const tKey = Number(session.teacherId || 0) > 0 ? `teacher_${Number(session.teacherId)}` : "";
+
+    const candidates = Object.entries(map)
+      .map(([k, v]) => (v && typeof v === "object" ? { ...v, id: v.id || k } : null))
+      .filter(Boolean)
+      .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+
+    for (const a of candidates) {
+      if (!a.isActive || !String(a.message || "").trim()) continue;
+      if (Number(a.validFromMs || 0) > 0 && nowMs < Number(a.validFromMs)) continue;
+      if (Number(a.validUntilMs || 0) > 0 && nowMs > Number(a.validUntilMs)) continue;
+      if (String(a.targetMode || "ALL").toUpperCase() === "SELECTED") {
+        const list = Array.isArray(a.targetUserKeys) ? a.targetUserKeys.map((x) => String(x || "").trim().toLowerCase()) : [];
+        const matched = list.includes(uKey) || (tKey && list.includes(tKey));
+        if (!matched) continue;
+      }
+      const closeMode = String(a.closeMode || "CLOSABLE").toUpperCase();
+      if (closeMode === "UNCLOSABLE") {
+        const done = localStorage.getItem(vtSysAlertStorageKey("done", session, a.id)) === "1";
+        if (done && String(a.actionType || "").toUpperCase() === "OPEN_SCREEN") continue;
+      } else {
+        const maxCount = Number(a.maxShowCount || 0);
+        if (maxCount > 0) {
+          const shown = Number(localStorage.getItem(vtSysAlertStorageKey("shown", session, a.id)) || "0") || 0;
+          if (shown >= maxCount) continue;
+        }
+      }
+      renderWebAdminSystemAlert(session, a);
+      break;
+    }
+  } catch (_) {}
+}
+
+function startAdminSystemAlertWatcher(session) {
+  if (_vtSysAlertWatcherStarted) return;
+  _vtSysAlertWatcherStarted = true;
+  setTimeout(() => checkAdminSystemAlertsForWeb(session), 1800);
+  setInterval(() => checkAdminSystemAlertsForWeb(session), 60000);
 }
 
 // ==================== GLOBAL WEB ANALOG CLOCK & CALENDAR PICKERS (NO MANUAL TYPING) ====================
