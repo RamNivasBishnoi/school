@@ -202,6 +202,7 @@
       resolveEntityPhotoSrc,
       isWebTeacherOnline,
       formatWebTeacherLastSeen,
+      getWebTrustedNowMsAlways,
       openSalarySlipPdfWeb,
       shareSalarySlipSummaryWeb,
       openBrandedPrintDocument,
@@ -545,7 +546,7 @@
         const classMap = new Map(state.classes.map((c) => [Number(c.id), `${c.className || `Class ${c.id}`}${c.section ? ` (${c.section})` : ""}`]));
         const ctName = Number(t.classTeacherOfClassId) > 0 ? (classMap.get(Number(t.classTeacherOfClassId)) || `Class ${t.classTeacherOfClassId}`) : "";
         const active = t.isActive !== false && String(t.status || "ACTIVE").toUpperCase() === "ACTIVE";
-        const nowMs = Date.now();
+        const nowMs = getWebTrustedNowMsAlways();
         const pInfo = state.presenceMap.get(Number(t.id)) || null;
         const online = isWebTeacherOnline(pInfo, nowMs);
         const lastSeenText = (!online && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
