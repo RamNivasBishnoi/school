@@ -438,6 +438,7 @@
       startWebTeacherPresence,
       syncWebInternetTime,
       getWebTrustedNowMs,
+      getWebTrustedNowMsAlways,
       getWebTrustedDate,
       getWebTrustedTodayIso,
       fetchTeacherLiveNotifications,
@@ -726,7 +727,7 @@
           return;
         }
         sec.style.display = "";
-        const nowMs = getWebTrustedNowMs(latestSchoolTimingNode);
+        const nowMs = getWebTrustedNowMsAlways();
         const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim().toLowerCase();
         const canViewLastSeen = loginEmail === "ramnivas29@gmail.com";
 
