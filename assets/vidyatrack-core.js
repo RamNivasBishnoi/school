@@ -24,6 +24,8 @@ import {
 import {
   FIREBASE_CONFIG,
   PRIMARY_RTDB_URL,
+  SECONDARY_FIREBASE_CONFIG,
+  SECONDARY_RTDB_URL,
   BOARD_RESULTS_URL,
   ANDROID_APK_METADATA_URL,
   ANDROID_APK_DOWNLOAD_URL,
@@ -39,7 +41,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.184";
+export const WEB_PORTAL_VERSION = "2.8.188";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -489,6 +491,19 @@ export function getWebTrustedNowMs(schoolTimingNode = null) {
   return sysNow;
 }
 
+export function getWebTrustedNowMsAlways() {
+  if (_webTimeState.syncedEpochMs >= WEB_MIN_VALID_EPOCH_MS) {
+    const perfNow = typeof performance !== "undefined" ? performance.now() : _webTimeState.syncedPerfMs;
+    const elapsed = Math.max(0, perfNow - _webTimeState.syncedPerfMs);
+    return Math.round(_webTimeState.syncedEpochMs + elapsed);
+  }
+  const sysNow = Date.now();
+  if (_webTimeState.maxKnownEpochMs >= WEB_MIN_VALID_EPOCH_MS && sysNow < _webTimeState.maxKnownEpochMs) {
+    return _webTimeState.maxKnownEpochMs;
+  }
+  return sysNow;
+}
+
 export function getWebTrustedDate(schoolTimingNode = null) {
   return new Date(getWebTrustedNowMs(schoolTimingNode));
 }
@@ -801,6 +816,118 @@ function isPrimaryRtdbUrl(url) {
   return clean.includes("vidya-track-app-default-rtdb");
 }
 
+function isSecondaryRtdbUrl(url) {
+  const clean = (url || "").trim().toLowerCase();
+  return clean.includes("vidhya-track-app-default-rtdb");
+}
+
+function isManagedDualRtdbUrl(url) {
+  const clean = (url || "").trim().toLowerCase();
+  if (!clean) return true;
+  return isPrimaryRtdbUrl(clean) || isSecondaryRtdbUrl(clean);
+}
+
+const DUAL_FB_CACHE_KEY = "vt_dual_fb_active_v1";
+const _dualFbState = {
+  activeProjectId: FIREBASE_CONFIG.projectId,
+  activeRtdbUrl: PRIMARY_RTDB_URL,
+  switchEpoch: 1,
+  lastSwitchedAtMs: 0,
+  lastCheckMs: 0,
+  loadedLocal: false
+};
+
+function _loadDualFbCacheOnce() {
+  if (_dualFbState.loadedLocal) return;
+  _dualFbState.loadedLocal = true;
+  try {
+    const raw = localStorage.getItem(DUAL_FB_CACHE_KEY);
+    if (!raw) return;
+    const obj = JSON.parse(raw);
+    if (obj && obj.activeProjectId === SECONDARY_FIREBASE_CONFIG.projectId) {
+      _dualFbState.activeProjectId = SECONDARY_FIREBASE_CONFIG.projectId;
+      _dualFbState.activeRtdbUrl = SECONDARY_RTDB_URL;
+      _dualFbState.switchEpoch = Number(obj.switchEpoch || 1);
+      _dualFbState.lastSwitchedAtMs = Number(obj.lastSwitchedAtMs || 0);
+    }
+  } catch (_) {}
+}
+
+export function getActiveDualRtdbUrl() {
+  _loadDualFbCacheOnce();
+  return (_dualFbState.activeRtdbUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
+}
+
+function _resolveManagedRtdbBase(baseUrl) {
+  const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
+  if (!trimmed || isManagedDualRtdbUrl(trimmed)) {
+    return getActiveDualRtdbUrl();
+  }
+  return trimmed;
+}
+
+export async function refreshDualFirebaseActiveConfig(force = false) {
+  _loadDualFbCacheOnce();
+  const nowMs = Date.now();
+  if (!force && (nowMs - _dualFbState.lastCheckMs) < 60000) {
+    return _dualFbState;
+  }
+  _dualFbState.lastCheckMs = nowMs;
+  const user = auth.currentUser;
+  if (!user) return _dualFbState;
+
+  const readCfg = async (baseUrl, isSecondary) => {
+    try {
+      const tok = isSecondary
+        ? await getCustomRtdbToken(SECONDARY_FIREBASE_CONFIG.apiKey, user.email || "")
+        : await user.getIdToken();
+      if (!tok) return null;
+      const res = await fetch(`${baseUrl}/Admin_Settings/dual_firebase_config.json?auth=${encodeURIComponent(tok)}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || typeof data !== "object") return null;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  const [cfgA, cfgB] = await Promise.all([
+    readCfg(PRIMARY_RTDB_URL, false),
+    readCfg(SECONDARY_RTDB_URL, true)
+  ]);
+
+  const candidates = [cfgA, cfgB].filter(Boolean);
+  if (candidates.length === 0) return _dualFbState;
+
+  candidates.sort((a, b) => {
+    const epDiff = Number(b.switchEpoch || 1) - Number(a.switchEpoch || 1);
+    if (epDiff !== 0) return epDiff;
+    return Number(b.lastSwitchedAtMs || 0) - Number(a.lastSwitchedAtMs || 0);
+  });
+  const best = candidates[0];
+  const isSec = String(best.activeProjectId || "").toLowerCase() === SECONDARY_FIREBASE_CONFIG.projectId.toLowerCase();
+  _dualFbState.activeProjectId = isSec ? SECONDARY_FIREBASE_CONFIG.projectId : FIREBASE_CONFIG.projectId;
+  _dualFbState.activeRtdbUrl = isSec ? SECONDARY_RTDB_URL : PRIMARY_RTDB_URL;
+  _dualFbState.switchEpoch = Number(best.switchEpoch || 1);
+  _dualFbState.lastSwitchedAtMs = Number(best.lastSwitchedAtMs || 0);
+  try {
+    localStorage.setItem(DUAL_FB_CACHE_KEY, JSON.stringify({
+      activeProjectId: _dualFbState.activeProjectId,
+      activeRtdbUrl: _dualFbState.activeRtdbUrl,
+      switchEpoch: _dualFbState.switchEpoch,
+      lastSwitchedAtMs: _dualFbState.lastSwitchedAtMs
+    }));
+  } catch (_) {}
+  return _dualFbState;
+}
+
+try {
+  onAuthStateChanged(auth, (u) => {
+    if (u) refreshDualFirebaseActiveConfig(true).catch(() => {});
+  });
+} catch (_) {}
+
 async function getCustomRtdbToken(webApiKey, email) {
   const cleanKey = (webApiKey || "").trim();
   if (!cleanKey) return null;
@@ -847,8 +974,11 @@ export async function getAuthTokenForUrl(targetBaseUrl, webApiKey = "") {
   if (isPrimaryRtdbUrl(targetBaseUrl)) {
     return user.getIdToken();
   }
-  if (webApiKey) {
-    const customTok = await getCustomRtdbToken(webApiKey, user.email || "");
+  const effectiveKey = isSecondaryRtdbUrl(targetBaseUrl)
+    ? SECONDARY_FIREBASE_CONFIG.apiKey
+    : webApiKey;
+  if (effectiveKey) {
+    const customTok = await getCustomRtdbToken(effectiveKey, user.email || "");
     if (customTok) return customTok;
   }
   return user.getIdToken();
@@ -856,7 +986,7 @@ export async function getAuthTokenForUrl(targetBaseUrl, webApiKey = "") {
 
 // Low-level RTDB REST Helpers
 export async function rtdbGet(baseUrl, path, webApiKey = "") {
-  const cleanBase = (baseUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
+  const cleanBase = _resolveManagedRtdbBase(baseUrl);
   const cleanPath = String(path || "").replace(/^\/+/, "").replace(/\.json$/, "");
   const token = await getAuthTokenForUrl(cleanBase, webApiKey);
   const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
@@ -878,7 +1008,7 @@ export async function rtdbGet(baseUrl, path, webApiKey = "") {
 }
 
 export async function rtdbPut(baseUrl, path, dataObj, webApiKey = "") {
-  const cleanBase = (baseUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
+  const cleanBase = _resolveManagedRtdbBase(baseUrl);
   const cleanPath = String(path || "").replace(/^\/+/, "").replace(/\.json$/, "");
   const token = await getAuthTokenForUrl(cleanBase, webApiKey);
   const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
@@ -895,7 +1025,7 @@ export async function rtdbPut(baseUrl, path, dataObj, webApiKey = "") {
 }
 
 export async function rtdbPatch(baseUrl, path, dataObj, webApiKey = "") {
-  const cleanBase = (baseUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
+  const cleanBase = _resolveManagedRtdbBase(baseUrl);
   const cleanPath = String(path || "").replace(/^\/+/, "").replace(/\.json$/, "");
   const token = await getAuthTokenForUrl(cleanBase, webApiKey);
   const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
@@ -912,7 +1042,7 @@ export async function rtdbPatch(baseUrl, path, dataObj, webApiKey = "") {
 }
 
 export async function rtdbDelete(baseUrl, path, webApiKey = "") {
-  const cleanBase = (baseUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
+  const cleanBase = _resolveManagedRtdbBase(baseUrl);
   const cleanPath = String(path || "").replace(/^\/+/, "").replace(/\.json$/, "");
   const token = await getAuthTokenForUrl(cleanBase, webApiKey);
   const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
@@ -3406,7 +3536,7 @@ export async function recordWebEmailAndDeviceLog(sessionOrEmail, eventType = "WE
     }
 
     const emailUserLogins = Object.entries(emailUserMap).map(([email, users]) => ({ email, users }));
-    const cleanBase = PRIMARY_RTDB_URL.replace(/\/+$/, "");
+    const cleanBase = getActiveDualRtdbUrl();
     const token = await getAuthTokenForUrl(cleanBase, "").catch(() => "");
     if (!token) return false;
 
@@ -5760,7 +5890,7 @@ export function getWebDayHolidayDetails(isoDate, holidaysList = [], sessionId = 
   };
 }
 
-export function pruneWebUserPresenceSessions(list = [], nowMs = Date.now()) {
+export function pruneWebUserPresenceSessions(list = [], nowMs = getWebTrustedNowMsAlways()) {
   const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
   const MAX_PINNED = 4;
   const sorted = [...(list || [])].sort((a, b) => {
@@ -8784,7 +8914,7 @@ const _webPresenceState = {
   boundUnload: false
 };
 
-export function isWebTeacherOnline(info, nowMs = getWebTrustedNowMs()) {
+export function isWebTeacherOnline(info, nowMs = getWebTrustedNowMsAlways()) {
   if (!info || !info.isOnline) return false;
   const lastSeen = Number(info.lastSeenMs || 0);
   if (lastSeen <= 0) return false;
@@ -8792,7 +8922,7 @@ export function isWebTeacherOnline(info, nowMs = getWebTrustedNowMs()) {
   return ageMs >= -90000 && ageMs <= WEB_PRESENCE_GRACE_MS;
 }
 
-export function formatWebTeacherLastSeen(lastSeenMs, nowMs = getWebTrustedNowMs()) {
+export function formatWebTeacherLastSeen(lastSeenMs, nowMs = getWebTrustedNowMsAlways()) {
   const ts = Number(lastSeenMs || 0);
   if (ts <= 0) return "";
   const diffMs = Math.max(0, nowMs - ts);
@@ -8824,20 +8954,25 @@ export function formatWebTeacherLastSeen(lastSeenMs, nowMs = getWebTrustedNowMs(
 export async function pushWebTeacherPresence(session, teacherId, isOnline, useKeepalive = false) {
   const tid = Number(teacherId || 0);
   if (!session || !session.nodeName || tid <= 0) return;
-  const nowMs = getWebTrustedNowMs();
+  const nowMs = getWebTrustedNowMsAlways();
   if (isOnline) _webPresenceState.lastOwnWriteMs = nowMs;
-  const payload = { teacherId: tid, isOnline: Boolean(isOnline), lastSeenMs: nowMs };
+  const payload = { teacherId: tid, isOnline: Boolean(isOnline), lastSeenMs: { ".sv": "timestamp" } };
   const cleanBase = (session.dataUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
   const cleanPath = `${String(session.nodeName).replace(/^\/+|\/+$/g, "")}/teacher_presence/${tid}`;
   try {
     const token = await getAuthTokenForUrl(cleanBase, session.webApiKey || "");
     const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
-    await fetch(url, {
+    const resp = await fetch(url, {
       method: "PUT",
       headers: { "Content-Type": "application/json; charset=utf-8" },
       body: JSON.stringify(payload),
       keepalive: Boolean(useKeepalive)
     });
+    if (resp && resp.ok && !useKeepalive && isOnline) {
+      const data = await resp.json().catch(() => null);
+      const serverTs = Number(data?.lastSeenMs || 0);
+      if (serverTs > 0) _webPresenceState.lastOwnWriteMs = serverTs;
+    }
   } catch (_) {}
 }
 
@@ -8984,7 +9119,7 @@ export function getWebDeviceLabel() {
 export async function pushWebUserPresence(session, isOnline, useKeepalive = false) {
   const uKey = safeUserPresenceKey(session?.username);
   if (!session || !uKey) return;
-  const nowMs = Date.now();
+  const nowMs = getWebTrustedNowMsAlways();
   const deviceId = getOrCreateWebDeviceId();
   const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim();
   const payload = {
@@ -8998,10 +9133,10 @@ export async function pushWebUserPresence(session, isOnline, useKeepalive = fals
     appVersion: `Web v${WEB_PORTAL_VERSION}`,
     loginEmail,
     isOnline: Boolean(isOnline),
-    lastSeenMs: nowMs,
+    lastSeenMs: { ".sv": "timestamp" },
     lastLoginMs: Number(session.loggedInAt || nowMs)
   };
-  const cleanBase = PRIMARY_RTDB_URL.replace(/\/+$/, "");
+  const cleanBase = getActiveDualRtdbUrl();
   const cleanPath = `User_Presence/${uKey}/${deviceId}`;
   try {
     const token = await getAuthTokenForUrl(cleanBase, "");
