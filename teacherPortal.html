@@ -1779,17 +1779,18 @@
           }
 
           // 4. Homework > 7 Working Days Pending
+          const holidaySet = buildHolidaySet(holidays);
           const findWorkingDaysAgoIso = (workingDays) => {
             let count = 0;
             const d = new Date(`${todayIso}T00:00:00`);
             for (let guard = 0; guard < 90 && count < workingDays; guard++) {
               d.setDate(d.getDate() - 1);
               if (d.getDay() === 0) continue;
-              const iso = d.toISOString().slice(0, 10);
+              const iso = getLocalIsoDate(d);
               if (holidaySet.has(iso)) continue;
               count++;
             }
-            return d.toISOString().slice(0, 10);
+            return getLocalIsoDate(d);
           };
           const notifHwDays = 15;
           const cutoffHwIso = findWorkingDaysAgoIso(notifHwDays);
