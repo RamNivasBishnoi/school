@@ -41,7 +41,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.189";
+export const WEB_PORTAL_VERSION = "2.8.190";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -8951,50 +8951,104 @@ export function formatWebTeacherLastSeen(lastSeenMs, nowMs = getWebTrustedNowMsA
   return remDays === 0 ? `${weeks}w ago` : `${weeks}w ${remDays}d ago`;
 }
 
+function _resolvePresenceTargetBases(baseUrl) {
+  const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
+  if (!trimmed || isManagedDualRtdbUrl(trimmed)) {
+    const active = getActiveDualRtdbUrl();
+    const standby = active === SECONDARY_RTDB_URL ? PRIMARY_RTDB_URL : SECONDARY_RTDB_URL;
+    return active === standby ? [active] : [active, standby];
+  }
+  return [trimmed];
+}
+
+function _anchorWebEpochFromResponse(resp) {
+  try {
+    const dateHdr = resp?.headers?.get?.("Date");
+    if (dateHdr) {
+      const parsedMs = Date.parse(dateHdr);
+      if (Number.isFinite(parsedMs) && parsedMs >= WEB_MIN_VALID_EPOCH_MS) {
+        _anchorWebTrustedEpoch(parsedMs);
+      }
+    }
+  } catch (_) {}
+}
+
 export async function pushWebTeacherPresence(session, teacherId, isOnline, useKeepalive = false) {
   const tid = Number(teacherId || 0);
   if (!session || !session.nodeName || tid <= 0) return;
+  if (!useKeepalive) {
+    await refreshDualFirebaseActiveConfig(false).catch(() => {});
+  }
   const nowMs = getWebTrustedNowMsAlways();
   if (isOnline) _webPresenceState.lastOwnWriteMs = nowMs;
   const payload = { teacherId: tid, isOnline: Boolean(isOnline), lastSeenMs: { ".sv": "timestamp" } };
-  const cleanBase = (session.dataUrl || PRIMARY_RTDB_URL).replace(/\/+$/, "");
   const cleanPath = `${String(session.nodeName).replace(/^\/+|\/+$/g, "")}/teacher_presence/${tid}`;
-  try {
-    const token = await getAuthTokenForUrl(cleanBase, session.webApiKey || "");
-    const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
-    const resp = await fetch(url, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json; charset=utf-8" },
-      body: JSON.stringify(payload),
-      keepalive: Boolean(useKeepalive)
-    });
-    if (resp && resp.ok && !useKeepalive && isOnline) {
-      const data = await resp.json().catch(() => null);
-      const serverTs = Number(data?.lastSeenMs || 0);
-      if (serverTs > 0) _webPresenceState.lastOwnWriteMs = serverTs;
-    }
-  } catch (_) {}
+  const bases = _resolvePresenceTargetBases(session.dataUrl);
+  const bodyStr = JSON.stringify(payload);
+  await Promise.all(bases.map(async (cleanBase) => {
+    try {
+      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : (isPrimaryRtdbUrl(cleanBase) ? "" : (session.webApiKey || ""));
+      const token = await getAuthTokenForUrl(cleanBase, apiKey);
+      const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
+      const resp = await fetch(url, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: bodyStr,
+        keepalive: Boolean(useKeepalive)
+      });
+      _anchorWebEpochFromResponse(resp);
+      if (resp && resp.ok && !useKeepalive && isOnline) {
+        const data = await resp.json().catch(() => null);
+        const serverTs = Number(data?.lastSeenMs || 0);
+        if (serverTs > 0) {
+          _anchorWebTrustedEpoch(serverTs);
+          if (serverTs > _webPresenceState.lastOwnWriteMs) {
+            _webPresenceState.lastOwnWriteMs = serverTs;
+          }
+        }
+      }
+    } catch (_) {}
+  }));
 }
 
 export async function fetchTeacherPresenceMap(session) {
   const map = new Map();
   if (!session || !session.nodeName) return map;
-  try {
-    const cleanNode = String(session.nodeName).replace(/^\/+|\/+$/g, "");
-    const raw = await rtdbGet(session.dataUrl, `${cleanNode}/teacher_presence`, session.webApiKey).catch(() => null);
-    if (raw && typeof raw === "object") {
-      Object.entries(raw).forEach(([k, v]) => {
-        if (!v || typeof v !== "object") return;
-        const tid = Number(v.teacherId || k || 0);
-        if (tid <= 0) return;
-        map.set(tid, {
-          teacherId: tid,
-          isOnline: Boolean(v.isOnline),
-          lastSeenMs: Number(v.lastSeenMs || 0)
-        });
-      });
+  await refreshDualFirebaseActiveConfig(false).catch(() => {});
+  const cleanNode = String(session.nodeName).replace(/^\/+|\/+$/g, "");
+  const bases = _resolvePresenceTargetBases(session.dataUrl);
+  const results = await Promise.all(bases.map(async (cleanBase) => {
+    try {
+      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : (isPrimaryRtdbUrl(cleanBase) ? "" : (session.webApiKey || ""));
+      const token = await getAuthTokenForUrl(cleanBase, apiKey);
+      const url = `${cleanBase}/${cleanNode}/teacher_presence.json?auth=${encodeURIComponent(token)}`;
+      const res = await fetch(url, { method: "GET" });
+      _anchorWebEpochFromResponse(res);
+      if (!res.ok) return null;
+      return await res.json().catch(() => null);
+    } catch (_) {
+      return null;
     }
-  } catch (_) {}
+  }));
+  // Merge BOTH Dual Firebase projects, strictly keeping the newest server-time lastSeenMs (App or Web!)
+  results.forEach((raw) => {
+    if (!raw || typeof raw !== "object") return;
+    Object.entries(raw).forEach(([k, v]) => {
+      if (!v || typeof v !== "object") return;
+      const tid = Number(v.teacherId || k || 0);
+      if (tid <= 0) return;
+      const incoming = {
+        teacherId: tid,
+        isOnline: Boolean(v.isOnline),
+        lastSeenMs: Number(v.lastSeenMs || 0)
+      };
+      const existing = map.get(tid);
+      if (!existing || incoming.lastSeenMs > existing.lastSeenMs ||
+          (incoming.lastSeenMs === existing.lastSeenMs && incoming.isOnline && !existing.isOnline)) {
+        map.set(tid, incoming);
+      }
+    });
+  });
   if (_webPresenceState.activeTeacherId > 0 && _webPresenceState.lastOwnWriteMs > 0) {
     const ownId = _webPresenceState.activeTeacherId;
     const remote = map.get(ownId);
@@ -9119,6 +9173,9 @@ export function getWebDeviceLabel() {
 export async function pushWebUserPresence(session, isOnline, useKeepalive = false) {
   const uKey = safeUserPresenceKey(session?.username);
   if (!session || !uKey) return;
+  if (!useKeepalive) {
+    await refreshDualFirebaseActiveConfig(false).catch(() => {});
+  }
   const nowMs = getWebTrustedNowMsAlways();
   const deviceId = getOrCreateWebDeviceId();
   const loginEmail = String(auth.currentUser?.email || session.firebaseEmail || "").trim();
@@ -9136,18 +9193,28 @@ export async function pushWebUserPresence(session, isOnline, useKeepalive = fals
     lastSeenMs: { ".sv": "timestamp" },
     lastLoginMs: Number(session.loggedInAt || nowMs)
   };
-  const cleanBase = getActiveDualRtdbUrl();
   const cleanPath = `User_Presence/${uKey}/${deviceId}`;
-  try {
-    const token = await getAuthTokenForUrl(cleanBase, "");
-    const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
-    await fetch(url, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json; charset=utf-8" },
-      body: JSON.stringify(payload),
-      keepalive: Boolean(useKeepalive)
-    });
-  } catch (_) {}
+  const bases = _resolvePresenceTargetBases("");
+  const bodyStr = JSON.stringify(payload);
+  await Promise.all(bases.map(async (cleanBase) => {
+    try {
+      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : "";
+      const token = await getAuthTokenForUrl(cleanBase, apiKey);
+      const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
+      const resp = await fetch(url, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+        body: bodyStr,
+        keepalive: Boolean(useKeepalive)
+      });
+      _anchorWebEpochFromResponse(resp);
+      if (resp && resp.ok && !useKeepalive) {
+        const data = await resp.json().catch(() => null);
+        const serverTs = Number(data?.lastSeenMs || 0);
+        if (serverTs > 0) _anchorWebTrustedEpoch(serverTs);
+      }
+    } catch (_) {}
+  }));
 }
 
 export function startWebUserPresence(session) {
