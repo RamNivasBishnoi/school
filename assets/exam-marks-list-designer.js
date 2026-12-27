@@ -211,6 +211,13 @@ function formatStudentName(stu, dupSet, singleCol = false) {
   return name;
 }
 
+function isGirlStudent(stu) {
+  const g = String(stu?.gender || stu?.sex || "").trim().toLowerCase();
+  return g === "female" || g === "girl" || g === "f" ||
+    g.startsWith("girl") || g.startsWith("fem") ||
+    g.includes("लड़की") || g.includes("बालिका") || g.includes("छात्रा") || g.includes("महिला") || g.includes("स्त्री");
+}
+
 function buildMarksListPrintableHtml({
   schoolClass,
   students = [],
@@ -274,8 +281,9 @@ function buildMarksListPrintableHtml({
       const sr = globalIdx + 1;
       const stu = !blankOnly && globalIdx < sortedStudents.length ? sortedStudents[globalIdx] : null;
       const nameTxt = stu ? escapeHtml(formatStudentName(stu, dupSet, isSingle)) : "&nbsp;";
+      const relPrefix = stu ? (isGirlStudent(stu) ? "D/o" : "S/o") : "S/o";
       const fatherSub = stu && isSingle && stu.fatherName
-        ? `<div class="father-sub">S/D of ${escapeHtml(stu.fatherName)}</div>`
+        ? `<div class="father-sub">${relPrefix} ${escapeHtml(stu.fatherName)}</div>`
         : "";
       const rollTxt = stu && stu.rollNo ? escapeHtml(stu.rollNo) : "";
 
@@ -568,7 +576,7 @@ export function openQuickExamMarksListPdf({
     autoMaxes,
     footerDateLabel: "Date: ___ ___ ______",
     footerSignLabel: "Signature Subject Teacher",
-    isSingleColumn: false,
+    isSingleColumn: true,
     rowsPerColumn: 30,
     rowHeight: 22,
     fontSize: 8.5,
@@ -605,7 +613,7 @@ export function openExamMarksListDesigner({
       ? Number(preselectedSubjectId)
       : 0,
     autoMaxMarksFromSubject: true,
-    isSingleColumn: false,
+    isSingleColumn: true,
     fillRemainingRowsWithBlanks: false,
     rowsPerColumn: 30,
     rowHeight: 22,
@@ -670,8 +678,8 @@ export function openExamMarksListDesigner({
         <div class="mld-sec">
           <div class="mld-sec-title">2. पृष्ठ लेआउट (Page Layout)</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <button type="button" id="mldLayout2Btn" class="mld-chip active">दो-कॉलम (A4 30+33)</button>
-            <button type="button" id="mldLayout1Btn" class="mld-chip">सिंगल कॉलम (Full A4)</button>
+            <button type="button" id="mldLayout2Btn" class="mld-chip">दो-कॉलम (A4 30+33)</button>
+            <button type="button" id="mldLayout1Btn" class="mld-chip active">सिंगल कॉलम (Full A4)</button>
           </div>
         </div>
 
