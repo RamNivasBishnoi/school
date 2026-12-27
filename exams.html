@@ -353,6 +353,12 @@
           </select>
         </div>
 
+        <div id="teacherMarksListBtnWrap" class="no-print" style="display:none;margin:2px 0 10px 0;">
+          <button type="button" id="openTeacherMarksListBtn" class="btn btn-outline btn-block" style="min-height:48px;border:1.5px solid #1a4d8f;background:#eff6ff;color:#1e3a8a;font-weight:800;font-size:13.5px;">
+            📋 परीक्षा अंक सूची
+          </button>
+        </div>
+
         <div id="resultInclusionFilterBar" class="vt-result-filter-bar no-print" role="group" aria-label="रिजल्ट में शामिल व अतिरिक्त विषय फ़िल्टर" style="display:none;">
           <span class="vt-result-filter-label">विषय फ़िल्टर:</span>
           <button type="button" class="vt-rfilter-chip active" data-rfilter="ALL" aria-pressed="true">
@@ -606,6 +612,7 @@
       BOARD_RESULTS_URL
     } from "./assets/vidyatrack-core.js";
     import { mountInteractiveBoardMap } from "./assets/rbse-map-module.js";
+    import { openExamMarksListDesigner, getClassDisplayLabel } from "./assets/exam-marks-list-designer.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER", "PARENTS"]);
     if (session) {
@@ -614,7 +621,7 @@
       if (importRbseLink) importRbseLink.href = BOARD_RESULTS_URL;
 
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "डिज़ाइनर मार्कशीट PDF और एडमिट कार्ड Android App में उपलब्ध हैं। वेब पोर्टल पर विषय अध्यापक अपने आवंटित विषय के अंक अपडेट कर सकते हैं, अंकों को घटते/बढ़ते क्रम में देख सकते हैं, तथा बोर्ड परिणाम टैब में विद्यालय के कक्षा 10/12 परिणाम व Live Result नक्शा देख सकते हैं।"
+        "एडमिट कार्ड Android App में उपलब्ध हैं। वेब पोर्टल पर अब 'परीक्षा अंक सूची डिज़ाइनर व एडिट' PDF सेव/शेयर, विषयवार अंक प्रविष्टि, अंकों को घटते/बढ़ते क्रम में देखना तथा बोर्ड परिणाम व Live Result नक्शा उपलब्ध हैं।"
       ]);
 
       // ==================== TWO-TAB MANAGEMENT ====================
@@ -1742,6 +1749,34 @@
         });
       });
 
+      const teacherMarksListWrap = document.getElementById("teacherMarksListBtnWrap");
+      const teacherMarksListBtn = document.getElementById("openTeacherMarksListBtn");
+      function updateTeacherMarksListBtn(cid) {
+        if (!teacherMarksListWrap || !teacherMarksListBtn) return;
+        const show = session.role === "TEACHER" && Number(cid || 0) > 0;
+        teacherMarksListWrap.style.display = show ? "block" : "none";
+        if (show) {
+          const clsObj = classesList.find((c) => Number(c.id) === Number(cid));
+          teacherMarksListBtn.textContent = `📋 परीक्षा अंक सूची (${getClassDisplayLabel(clsObj)})`;
+        }
+      }
+      teacherMarksListBtn?.addEventListener("click", () => {
+        const cid = Number(classSel.value || 0);
+        const subId = Number(subSel.value || 0);
+        const clsObj = classesList.find((c) => Number(c.id) === cid);
+        if (!clsObj) return;
+        openExamMarksListDesigner({
+          session,
+          schoolClass: clsObj,
+          students: studentsList.filter((s) => Number(s.classId) === cid && s.isActive !== false),
+          classSubjects: subjectsList.filter((sb) => Number(sb.classId) === cid),
+          examsList,
+          examDefinitions: examDefinitionsList,
+          allMarks: marksList,
+          preselectedSubjectId: subId > 0 ? subId : null
+        });
+      });
+
       function renderMarksView() {
         draftMap.clear();
         const cid = Number(classSel.value || 0);
@@ -1751,6 +1786,7 @@
         updateResultInclusionFilterBar();
         renderMarksEntryProgressCard(null);
         updateFilteredMatrixPdfBar(cid, examName, subId);
+        updateTeacherMarksListBtn(cid);
 
         // ===== PARENTS VIEW (Read-Only Own Children) =====
         if (session.role === "PARENTS") {
