@@ -9,19 +9,33 @@ import { escapeHtml, showToast, logWebActivity } from "./vidyatrack-core.js";
  */
 
 function isFirstTest(l) {
-  return l.includes("first") || l.includes("1st") || l.startsWith("ist") || l.includes("प्रथम") || l.includes("ut 1") || l.includes("ut-1");
+  return /\b(first|1st|ist)\b/.test(l) || l.includes("प्रथम") || /\but[\s-]*1\b/.test(l);
 }
 function isSecondTest(l) {
-  return l.includes("second") || l.includes("2nd") || l.startsWith("iind") || l.includes("द्वितीय") || l.includes("ut 2") || l.includes("ut-2");
+  return /\b(second|2nd|iind)\b/.test(l) || l.includes("द्वितीय") || /\but[\s-]*2\b/.test(l);
 }
 function isHalfYearly(l) {
-  return l.includes("half") || l === "hy" || l.includes("अर्ध") || l.includes("अर्द्ध") || l.includes("mid");
+  return /\b(half[\s-]*yearly|hy|mid[\s-]*term)\b/.test(l) || l.includes("half") || l.includes("अर्ध") || l.includes("अर्द्ध");
 }
 function isThirdTest(l) {
-  return l.includes("third") || l.includes("3rd") || l.startsWith("iiird") || l.includes("तृतीय") || l.includes("ut 3") || l.includes("ut-3");
+  return /\b(third|3rd|iiird)\b/.test(l) || l.includes("तृतीय") || /\but[\s-]*3\b/.test(l);
 }
 function isAnnual(l) {
-  return (l.includes("annual") || l.includes("yearly") || l.includes("final") || l.includes("वार्षिक")) && !l.includes("pre") && !l.includes("प्री");
+  return (l.includes("annual") || l.includes("yearly") || l.includes("final") || l.includes("वार्षिक")) &&
+    !isHalfYearly(l) &&
+    !l.includes("pre") &&
+    !l.includes("प्री");
+}
+function classifyExamBucket(name) {
+  const l = String(name || "").trim().toLowerCase();
+  if (!l) return null;
+  // Always test Half-Yearly before Annual so "Half Yearly" / "अर्धवार्षिक" never matches Annual.
+  if (isHalfYearly(l)) return "HY";
+  if (isFirstTest(l)) return "TEST1";
+  if (isSecondTest(l)) return "TEST2";
+  if (isThirdTest(l)) return "TEST3";
+  if (isAnnual(l)) return "ANNUAL";
+  return null;
 }
 
 function extractClassNumber(cls) {
@@ -110,31 +124,39 @@ function resolveInitialColumnLabels(cls, examDefinitions = [], classExams = []) 
   ];
 }
 
+function isExamTitleMatch(colTitle, examName) {
+  const clean = String(colTitle || "").trim().toLowerCase();
+  const dn = String(examName || "").trim().toLowerCase();
+  if (!clean || !dn) return false;
+  if (dn === clean) return true;
+  const colBucket = classifyExamBucket(clean);
+  const dnBucket = classifyExamBucket(dn);
+  // Strict canonical bucket matching: never allow substring overlap across distinct exams
+  // (e.g. "Half Yearly" / "अर्धवार्षिक" must NEVER match "Annual" / "वार्षिक").
+  if (colBucket || dnBucket) {
+    return colBucket !== null && colBucket === dnBucket;
+  }
+  return false;
+}
+
 function matchExamForColTitle(colTitle, examsList = [], examDefinitions = [], classId = 0, subjectId = 0) {
   const clean = String(colTitle || "").trim().toLowerCase();
   if (!clean) return null;
-  const matcher = (name) => {
-    const dn = String(name || "").trim().toLowerCase();
-    if (!dn) return false;
-    if (dn === clean || dn.includes(clean) || clean.includes(dn)) return true;
-    if (isFirstTest(clean) && isFirstTest(dn)) return true;
-    if (isSecondTest(clean) && isSecondTest(dn)) return true;
-    if (isHalfYearly(clean) && isHalfYearly(dn)) return true;
-    if (isThirdTest(clean) && isThirdTest(dn)) return true;
-    if (isAnnual(clean) && isAnnual(dn)) return true;
-    return false;
-  };
   if (subjectId > 0) {
     const exactEx = (examsList || []).find(
-      (e) => Number(e.classId) === Number(classId) && Number(e.subjectId) === Number(subjectId) && matcher(e.examName)
+      (e) => Number(e.classId) === Number(classId) &&
+        Number(e.subjectId) === Number(subjectId) &&
+        isExamTitleMatch(clean, e.examName)
     );
     if (exactEx) return exactEx;
   }
-  const classEx = (examsList || []).find(
-    (e) => Number(e.classId) === Number(classId) && matcher(e.examName)
+  const classWideEx = (examsList || []).find(
+    (e) => Number(e.classId) === Number(classId) &&
+      (!e.subjectId || Number(e.subjectId) === 0 || Number(e.subjectId) === Number(subjectId)) &&
+      isExamTitleMatch(clean, e.examName)
   );
-  if (classEx) return classEx;
-  return (examDefinitions || []).find((d) => matcher(d.examName)) || null;
+  if (classWideEx) return classWideEx;
+  return (examDefinitions || []).find((d) => isExamTitleMatch(clean, d.examName)) || null;
 }
 
 function resolveAutoMaxForCol(colTitle, classId, subjectObj, examsList = [], examDefinitions = []) {
@@ -149,16 +171,33 @@ function resolveAutoMaxForCol(colTitle, classId, subjectObj, examsList = [], exa
 
 function resolveStudentMarkForCol(studentId, subjectId, colTitle, classId, examsList = [], examDefinitions = [], allMarks = []) {
   if (!subjectId || !colTitle) return "";
-  const match = matchExamForColTitle(colTitle, examsList, examDefinitions, classId, subjectId);
-  const examId = Number(match?.id || 0);
-  if (!examId) return "";
+  const cid = Number(classId || 0);
+  const sid = Number(subjectId || 0);
+  // Only match actual saved exam records for this class and subject (or class-wide exams with no subjectId).
+  // Never fall back to unrelated exams or another subject's marks.
+  const exactSubjectExamIds = new Set(
+    (examsList || [])
+      .filter((e) => Number(e.classId) === cid && Number(e.subjectId) === sid && isExamTitleMatch(colTitle, e.examName))
+      .map((e) => Number(e.id || 0))
+      .filter((id) => id > 0)
+  );
+  const candidateExamIds = exactSubjectExamIds.size > 0
+    ? exactSubjectExamIds
+    : new Set(
+        (examsList || [])
+          .filter((e) => Number(e.classId) === cid && (!e.subjectId || Number(e.subjectId) === 0) && isExamTitleMatch(colTitle, e.examName))
+          .map((e) => Number(e.id || 0))
+          .filter((id) => id > 0)
+      );
+  if (candidateExamIds.size === 0) return "";
   const m = (allMarks || []).find(
     (rec) => Number(rec.studentId) === Number(studentId) &&
-      Number(rec.subjectId) === Number(subjectId) &&
-      Number(rec.examId) === examId
+      Number(rec.subjectId) === sid &&
+      candidateExamIds.has(Number(rec.examId))
   );
   if (!m) return "";
   if (m.isAbsent) return "Ab";
+  if (m.marksObtained === undefined || m.marksObtained === null || String(m.marksObtained).trim() === "") return "";
   const val = Number(m.marksObtained);
   if (!Number.isFinite(val)) return "";
   return val % 1 === 0 ? String(Math.round(val)) : String(val);
@@ -289,17 +328,21 @@ function buildMarksListPrintableHtml({
 
       let rowSum = 0;
       let hasNum = false;
+      let allExamsEntered = Boolean(stu && subId > 0 && activeCols.length > 0);
       const marksTds = activeCols.map((c) => {
         const mv = (stu && subId > 0)
           ? resolveStudentMarkForCol(stu.id, subId, c.label, schoolClass?.id, examsList, examDefinitions, allMarks)
           : "";
-        if (mv && mv !== "Ab") {
+        if (mv === "") {
+          allExamsEntered = false;
+        } else if (mv !== "Ab") {
           const n = Number(mv);
           if (Number.isFinite(n)) { rowSum += n; hasNum = true; }
+          else { allExamsEntered = false; }
         }
         return `<td class="mcell">${escapeHtml(mv)}</td>`;
       }).join("");
-      const totVal = hasNum ? formatNumVal(rowSum) : "";
+      const totVal = (allExamsEntered && hasNum) ? formatNumVal(rowSum) : "";
 
       rowsHtml += `
         <tr style="height:${rowH}pt;">
