@@ -1,0 +1,926 @@
+import { escapeHtml, showToast, logWebActivity } from "./vidyatrack-core.js";
+
+/**
+ * Shared Web implementation of Android's "परीक्षा अंक सूची डिज़ाइनर व एडिट"
+ * (ExamMarksListDesignerDialog + PdfGenerator.generateExamMarksListPdf).
+ * Used in:
+ *  - docs/classes.html (Standard User 3-dot class menu)
+ *  - docs/exams.html   (Teacher Login Marks Entry setup when a class is selected)
+ */
+
+function isFirstTest(l) {
+  return l.includes("first") || l.includes("1st") || l.startsWith("ist") || l.includes("प्रथम") || l.includes("ut 1") || l.includes("ut-1");
+}
+function isSecondTest(l) {
+  return l.includes("second") || l.includes("2nd") || l.startsWith("iind") || l.includes("द्वितीय") || l.includes("ut 2") || l.includes("ut-2");
+}
+function isHalfYearly(l) {
+  return l.includes("half") || l === "hy" || l.includes("अर्ध") || l.includes("अर्द्ध") || l.includes("mid");
+}
+function isThirdTest(l) {
+  return l.includes("third") || l.includes("3rd") || l.startsWith("iiird") || l.includes("तृतीय") || l.includes("ut 3") || l.includes("ut-3");
+}
+function isAnnual(l) {
+  return (l.includes("annual") || l.includes("yearly") || l.includes("final") || l.includes("वार्षिक")) && !l.includes("pre") && !l.includes("प्री");
+}
+
+function extractClassNumber(cls) {
+  const raw = String(cls?.className || cls?.displayName || "").trim().toLowerCase();
+  const numMatch = raw.match(/\d+/);
+  if (numMatch) return Number(numMatch[0]);
+  const map = {
+    first: 1, one: 1, i: 1,
+    second: 2, two: 2, ii: 2,
+    third: 3, three: 3, iii: 3,
+    fourth: 4, four: 4, iv: 4,
+    fifth: 5, five: 5, v: 5,
+    sixth: 6, six: 6, vi: 6,
+    seventh: 7, seven: 7, vii: 7,
+    eighth: 8, eight: 8, viii: 8,
+    ninth: 9, nine: 9, ix: 9,
+    tenth: 10, ten: 10, x: 10,
+    eleventh: 11, eleven: 11, xi: 11,
+    twelfth: 12, twelve: 12, xii: 12
+  };
+  for (const [k, v] of Object.entries(map)) {
+    if (new RegExp(`\\b${k}\\b`).test(raw)) return v;
+  }
+  return 0;
+}
+
+export function getClassDisplayLabel(cls) {
+  if (!cls) return "";
+  const base = String(cls.className || `Class ${cls.id}`).trim();
+  const sec = cls.section ? ` (${cls.section})` : "";
+  const st = cls.stream && cls.stream !== "General" ? ` • ${cls.stream}` : "";
+  return `${base}${sec}${st}`;
+}
+
+function resolveInitialColumnLabels(cls, examDefinitions = [], classExams = []) {
+  const classNum = extractClassNumber(cls);
+  const classDigit = classNum > 0 ? String(classNum) : "";
+  const classNameLower = String(cls?.className || "").trim().toLowerCase();
+  const applicable = [];
+
+  (classExams || []).forEach((ex) => {
+    const nm = String(ex?.examName || "").trim();
+    if (nm) applicable.push(nm);
+  });
+
+  (examDefinitions || []).forEach((def) => {
+    const nm = String(def?.examName || "").trim();
+    if (!nm) return;
+    const rawTargets = String(def?.targetClassesJson || def?.targetClasses || "").trim();
+    let matches = true;
+    if (rawTargets) {
+      const tokens = rawTargets.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+      matches = (classDigit && tokens.includes(classDigit)) ||
+        (classNum > 0 && tokens.includes(String(classNum))) ||
+        tokens.includes(classNameLower);
+    }
+    if (!matches) return;
+    const lower = nm.toLowerCase();
+    const isTerm = isFirstTest(lower) || isSecondTest(lower) || isThirdTest(lower);
+    if (classNum >= 0 && classNum <= 2 && isTerm && !rawTargets) return;
+    applicable.push(nm);
+  });
+
+  if (applicable.length === 0) {
+    return classNum >= 0 && classNum <= 2
+      ? ["", "", "HY", "", "Annual"]
+      : ["Ist", "IInd", "HY", "IIIrd", "Annual"];
+  }
+
+  let has1 = false, has2 = false, hasHy = false, has3 = false, hasAnn = false;
+  applicable.forEach((raw) => {
+    const l = raw.toLowerCase();
+    if (isFirstTest(l) || l.includes("प्रथम मूल्यांकन")) has1 = true;
+    else if (isSecondTest(l) || l.includes("द्वितीय मूल्यांकन")) has2 = true;
+    else if (isHalfYearly(l)) hasHy = true;
+    else if (isThirdTest(l) || l.includes("तृतीय मूल्यांकन")) has3 = true;
+    else if (isAnnual(l)) hasAnn = true;
+  });
+
+  return [
+    has1 ? "Ist" : "",
+    has2 ? "IInd" : "",
+    hasHy ? "HY" : "",
+    has3 ? "IIIrd" : "",
+    hasAnn ? "Annual" : ""
+  ];
+}
+
+function matchExamForColTitle(colTitle, examsList = [], examDefinitions = [], classId = 0, subjectId = 0) {
+  const clean = String(colTitle || "").trim().toLowerCase();
+  if (!clean) return null;
+  const matcher = (name) => {
+    const dn = String(name || "").trim().toLowerCase();
+    if (!dn) return false;
+    if (dn === clean || dn.includes(clean) || clean.includes(dn)) return true;
+    if (isFirstTest(clean) && isFirstTest(dn)) return true;
+    if (isSecondTest(clean) && isSecondTest(dn)) return true;
+    if (isHalfYearly(clean) && isHalfYearly(dn)) return true;
+    if (isThirdTest(clean) && isThirdTest(dn)) return true;
+    if (isAnnual(clean) && isAnnual(dn)) return true;
+    return false;
+  };
+  if (subjectId > 0) {
+    const exactEx = (examsList || []).find(
+      (e) => Number(e.classId) === Number(classId) && Number(e.subjectId) === Number(subjectId) && matcher(e.examName)
+    );
+    if (exactEx) return exactEx;
+  }
+  const classEx = (examsList || []).find(
+    (e) => Number(e.classId) === Number(classId) && matcher(e.examName)
+  );
+  if (classEx) return classEx;
+  return (examDefinitions || []).find((d) => matcher(d.examName)) || null;
+}
+
+function resolveAutoMaxForCol(colTitle, classId, subjectObj, examsList = [], examDefinitions = []) {
+  if (!colTitle || !subjectObj) return "";
+  const match = matchExamForColTitle(colTitle, examsList, examDefinitions, classId, Number(subjectObj.id));
+  const rawMax = match?.maxMarks ?? match?.defaultMaxMarks ?? "";
+  if (rawMax === "" || rawMax == null) return "";
+  const n = Number(rawMax);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  return n % 1 === 0 ? String(Math.round(n)) : n.toFixed(1);
+}
+
+function resolveStudentMarkForCol(studentId, subjectId, colTitle, classId, examsList = [], examDefinitions = [], allMarks = []) {
+  if (!subjectId || !colTitle) return "";
+  const match = matchExamForColTitle(colTitle, examsList, examDefinitions, classId, subjectId);
+  const examId = Number(match?.id || 0);
+  if (!examId) return "";
+  const m = (allMarks || []).find(
+    (rec) => Number(rec.studentId) === Number(studentId) &&
+      Number(rec.subjectId) === Number(subjectId) &&
+      Number(rec.examId) === examId
+  );
+  if (!m) return "";
+  if (m.isAbsent) return "Ab";
+  const val = Number(m.marksObtained);
+  if (!Number.isFinite(val)) return "";
+  return val % 1 === 0 ? String(Math.round(val)) : String(val);
+}
+
+function formatNumVal(v) {
+  return v % 1 === 0 ? String(Math.round(v)) : v.toFixed(1);
+}
+
+function sortStudentsNaturally(students = []) {
+  return [...students].sort((a, b) => {
+    const rA = Number.parseInt(String(a.rollNo || "").trim(), 10);
+    const rB = Number.parseInt(String(b.rollNo || "").trim(), 10);
+    const hasRA = Number.isFinite(rA) && rA > 0;
+    const hasRB = Number.isFinite(rB) && rB > 0;
+    if (hasRA && hasRB && rA !== rB) return rA - rB;
+    if (hasRA !== hasRB) return hasRA ? -1 : 1;
+    const adA = Number.parseInt(String(a.admissionNo || "").trim(), 10);
+    const adB = Number.parseInt(String(b.admissionNo || "").trim(), 10);
+    const hasAdA = Number.isFinite(adA) && adA > 0;
+    const hasAdB = Number.isFinite(adB) && adB > 0;
+    if (hasAdA && hasAdB && adA !== adB) return adA - adB;
+    return String(a.fullName || "").trim().localeCompare(String(b.fullName || "").trim());
+  });
+}
+
+function buildDuplicateNameSet(students = []) {
+  const counts = new Map();
+  students.forEach((s) => {
+    const k = String(s.fullName || "").trim().toLowerCase();
+    if (!k) return;
+    counts.set(k, (counts.get(k) || 0) + 1);
+  });
+  const dup = new Set();
+  counts.forEach((c, k) => { if (c > 1) dup.add(k); });
+  return dup;
+}
+
+function formatStudentName(stu, dupSet, singleCol = false) {
+  const name = String(stu?.fullName || "").trim();
+  if (!singleCol && dupSet.has(name.toLowerCase())) {
+    let f = String(stu?.fatherName || "").trim();
+    const prefixes = ["shri ", "sh. ", "sh ", "mr. ", "mr ", "late ", "डॉ. ", "श्री "];
+    for (const p of prefixes) {
+      if (f.toLowerCase().startsWith(p)) { f = f.slice(p.length).trim(); break; }
+    }
+    const ch = f.match(/[A-Za-z\u0900-\u097F]/);
+    if (ch) return `${name} ${ch[0].toUpperCase()}.`;
+  }
+  return name;
+}
+
+function buildMarksListPrintableHtml({
+  schoolClass,
+  students = [],
+  blankOnly = false,
+  config,
+  examsList = [],
+  examDefinitions = [],
+  allMarks = []
+}) {
+  const sortedStudents = blankOnly ? [] : sortStudentsNaturally(students);
+  const dupSet = buildDuplicateNameSet(sortedStudents);
+  const activeCols = [];
+  const rawTitles = config.testColumnCount === 4
+    ? [config.test1Label, config.test2Label, config.halfYearlyLabel, config.test3Label]
+    : [config.test1Label, config.test2Label, config.halfYearlyLabel, config.test3Label, config.test5Label];
+  const rawMaxes = config.testColumnCount === 4
+    ? [config.col1MaxMarks, config.col2MaxMarks, config.col3MaxMarks, config.col4MaxMarks]
+    : [config.col1MaxMarks, config.col2MaxMarks, config.col3MaxMarks, config.col4MaxMarks, config.col5MaxMarks];
+  const autoMaxes = config.autoMaxes || [];
+
+  rawTitles.forEach((t, idx) => {
+    const label = String(t || "").trim();
+    if (!label) return;
+    const effMax = String(rawMaxes[idx] || "").trim() || (config.autoMaxMarksFromSubject ? String(autoMaxes[idx] || "").trim() : "");
+    activeCols.push({ label, max: effMax });
+  });
+
+  const numericMaxes = activeCols.map((c) => Number(c.max)).filter((n) => Number.isFinite(n) && n > 0);
+  const totalMaxStr = numericMaxes.length > 0 ? formatNumVal(numericMaxes.reduce((a, b) => a + b, 0)) : "";
+
+  const isSingle = Boolean(config.isSingleColumn);
+  const rowsPerCol = Math.max(5, Math.min(200, Number(config.rowsPerColumn || 30)));
+  const blankTotal = Math.max(1, Math.min(500, Number(config.blankRowsCount || 63)));
+  const rowH = Math.max(16, Math.min(34, Number(config.rowHeight || 22)));
+  const fontPt = Math.max(6, Math.min(13, Number(config.fontSize || 8.5)));
+  const creditScale = Number(config.creditScale || 0.85);
+  const creditOpacity = Number(config.creditOpacity || 0.85);
+  const subId = Number(config.selectedSubjectId || 0);
+
+  let totalRows = 0;
+  if (blankOnly) {
+    totalRows = blankTotal;
+  } else if (config.fillRemainingRowsWithBlanks) {
+    const pageCap = isSingle ? rowsPerCol : (rowsPerCol + 33);
+    const pages = Math.max(1, Math.ceil(sortedStudents.length / pageCap));
+    totalRows = pages * pageCap;
+  } else {
+    totalRows = Math.max(1, sortedStudents.length);
+  }
+
+  const renderTable = (startIdx, count) => {
+    if (count <= 0) return "";
+    const colHeaderHtml = activeCols.map((c) =>
+      `<th class="mcol">${escapeHtml(c.label)}${c.max ? `<div class="max-sub">(${escapeHtml(c.max)})</div>` : ""}</th>`
+    ).join("");
+    const totalTh = `<th class="mcol tot">Total${totalMaxStr ? `<div class="max-sub">(${escapeHtml(totalMaxStr)})</div>` : ""}</th>`;
+
+    let rowsHtml = "";
+    for (let i = 0; i < count; i++) {
+      const globalIdx = startIdx + i;
+      const sr = globalIdx + 1;
+      const stu = !blankOnly && globalIdx < sortedStudents.length ? sortedStudents[globalIdx] : null;
+      const nameTxt = stu ? escapeHtml(formatStudentName(stu, dupSet, isSingle)) : "&nbsp;";
+      const fatherSub = stu && isSingle && stu.fatherName
+        ? `<div class="father-sub">S/D of ${escapeHtml(stu.fatherName)}</div>`
+        : "";
+      const rollTxt = stu && stu.rollNo ? escapeHtml(stu.rollNo) : "";
+
+      let rowSum = 0;
+      let hasNum = false;
+      const marksTds = activeCols.map((c) => {
+        const mv = (stu && subId > 0)
+          ? resolveStudentMarkForCol(stu.id, subId, c.label, schoolClass?.id, examsList, examDefinitions, allMarks)
+          : "";
+        if (mv && mv !== "Ab") {
+          const n = Number(mv);
+          if (Number.isFinite(n)) { rowSum += n; hasNum = true; }
+        }
+        return `<td class="mcell">${escapeHtml(mv)}</td>`;
+      }).join("");
+      const totVal = hasNum ? formatNumVal(rowSum) : "";
+
+      rowsHtml += `
+        <tr style="height:${rowH}pt;">
+          <td class="sr">${sr}</td>
+          ${isSingle ? `<td class="roll">${rollTxt}</td>` : ""}
+          <td class="nm">${nameTxt}${fatherSub}</td>
+          ${marksTds}
+          <td class="mcell tot-cell">${escapeHtml(totVal)}</td>
+        </tr>
+      `;
+    }
+    return `
+      <table class="ml-table">
+        <thead>
+          <tr>
+            <th class="sr">S.N.</th>
+            ${isSingle ? `<th class="roll">Roll</th>` : ""}
+            <th class="nm">Student Name</th>
+            ${colHeaderHtml}
+            ${totalTh}
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+  };
+
+  const pagesHtml = [];
+  if (isSingle) {
+    const pages = Math.max(1, Math.ceil(totalRows / rowsPerCol));
+    for (let p = 0; p < pages; p++) {
+      const start = p * rowsPerCol;
+      const cnt = Math.min(rowsPerCol, totalRows - start);
+      pagesHtml.push(`<div class="page-sheet">${renderHeaderHtml(config, p + 1, pages)}${renderTable(start, cnt)}${renderFooterHtml(config, creditScale, creditOpacity)}</div>`);
+    }
+  } else {
+    const leftCap = rowsPerCol;
+    const rightCap = 33;
+    const pageCap = leftCap + rightCap;
+    const pages = Math.max(1, Math.ceil(totalRows / pageCap));
+    for (let p = 0; p < pages; p++) {
+      const pageStart = p * pageCap;
+      const remaining = totalRows - pageStart;
+      const leftCount = Math.min(leftCap, remaining);
+      const rightCount = Math.max(0, Math.min(rightCap, remaining - leftCap));
+      pagesHtml.push(`
+        <div class="page-sheet">
+          ${renderHeaderHtml(config, p + 1, pages)}
+          <div class="two-col-grid">
+            <div class="col-half">${renderTable(pageStart, leftCount)}</div>
+            <div class="col-half">${rightCount > 0 ? renderTable(pageStart + leftCap, rightCount) : ""}</div>
+          </div>
+          ${renderFooterHtml(config, creditScale, creditOpacity)}
+        </div>
+      `);
+    }
+  }
+
+  return `<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(config.documentTitle || "EXAM MARKS LIST")} — ${escapeHtml(config.classLabel || "")}</title>
+  <style>
+    @page { size: A4 portrait; margin: 7mm 7mm 8mm 7mm; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; background: #e2e8f0; color: #000000;
+      font-family: "Noto Sans Devanagari", "Segoe UI", Arial, sans-serif;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }
+    .page-sheet {
+      background: #ffffff;
+      width: 210mm;
+      min-height: 292mm;
+      margin: 8px auto;
+      padding: 6mm 7mm 5mm 7mm;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 2px 12px rgba(15,23,42,0.16);
+      page-break-after: always;
+    }
+    .page-sheet:last-child { page-break-after: auto; }
+    .ml-header {
+      text-align: center;
+      border-bottom: 1.5px solid #000;
+      padding-bottom: 4px;
+      margin-bottom: 5px;
+    }
+    .ml-school {
+      margin: 0; font-size: 13.5pt; font-weight: 900; letter-spacing: 0.2px; text-transform: uppercase;
+    }
+    .ml-addr {
+      margin: 1px 0 0; font-size: 8pt; color: #222;
+    }
+    .ml-title-pill {
+      display: inline-block; margin-top: 3px; padding: 1.5px 12px;
+      border: 1.2px solid #000; border-radius: 3px; font-size: 9.5pt; font-weight: 900; letter-spacing: 0.4px;
+    }
+    .ml-meta-row {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 4px; font-size: 8.5pt; font-weight: 800;
+    }
+    .two-col-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: 1; align-items: start;
+    }
+    .col-half { min-width: 0; }
+    .ml-table {
+      width: 100%; border-collapse: collapse; table-layout: fixed;
+      font-size: ${fontPt}pt;
+    }
+    .ml-table th, .ml-table td {
+      border: 0.8px solid #000; padding: 1px 2.5px; vertical-align: middle; line-height: 1.12;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+    .ml-table th {
+      background: #f1f5f9; font-weight: 900; text-align: center; font-size: ${Math.max(6.2, fontPt - 0.8)}pt;
+      padding: 2.5px 1.5px;
+    }
+    .max-sub { font-size: ${Math.max(5.5, fontPt - 1.5)}pt; font-weight: 700; color: #111; }
+    .ml-table .sr { width: ${isSingle ? "30px" : "22px"}; text-align: center; font-weight: 700; }
+    .ml-table .roll { width: 42px; text-align: center; font-weight: 700; }
+    .ml-table .nm { text-align: left; font-weight: 700; white-space: nowrap; }
+    .father-sub { font-size: ${Math.max(6, fontPt - 1.6)}pt; font-weight: 500; color: #333; }
+    .ml-table .mcol, .ml-table .mcell { width: ${isSingle ? "54px" : "30px"}; text-align: center; }
+    .ml-table .tot, .ml-table .tot-cell { width: ${isSingle ? "58px" : "33px"}; font-weight: 800; background: #f8fafc; }
+    .ml-footer {
+      margin-top: auto; padding-top: 10px;
+    }
+    .ml-sign-row {
+      display: flex; justify-content: space-between; align-items: flex-end;
+      font-size: 8.8pt; font-weight: 800; padding: 0 4px;
+    }
+    .ml-credit {
+      text-align: center; margin-top: 4px;
+      font-size: ${Math.round(7.5 * creditScale * 10) / 10}pt;
+      opacity: ${creditOpacity};
+      color: #334155; font-weight: 600;
+    }
+    @media print {
+      html, body { background: #ffffff; }
+      .page-sheet { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>${pagesHtml.join("")}</body>
+</html>`;
+}
+
+function renderHeaderHtml(config, pageNo, totalPages) {
+  return `
+    <div class="ml-header">
+      <h1 class="ml-school">${escapeHtml(String(config.schoolName || "SCHOOL NAME").toUpperCase())}</h1>
+      ${config.schoolAddress ? `<div class="ml-addr">${escapeHtml(config.schoolAddress)}</div>` : ""}
+      <div class="ml-title-pill">${escapeHtml(config.documentTitle || "EXAM MARKS LIST")}${totalPages > 1 ? ` (Page ${pageNo}/${totalPages})` : ""}</div>
+      <div class="ml-meta-row">
+        <span>${escapeHtml(config.subjectLabel || "SUBJECT: __________________")}</span>
+        <span>${escapeHtml(config.classLabel || "")}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderFooterHtml(config) {
+  return `
+    <div class="ml-footer">
+      <div class="ml-sign-row">
+        <span>${escapeHtml(config.footerDateLabel || "Date: ___ ___ ______")}</span>
+        <span>${escapeHtml(config.footerSignLabel || "Signature Subject Teacher")}</span>
+      </div>
+      <div class="ml-credit">Generated by VidyaTrack School Portal</div>
+    </div>
+  `;
+}
+
+export function openMarksListPreviewAndShare({ docHtml, title, subtitle = "", session = null }) {
+  document.getElementById("vtPdfPreviewModalOverlay")?.remove();
+  const overlay = document.createElement("div");
+  overlay.id = "vtPdfPreviewModalOverlay";
+  overlay.style.cssText = "position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,0.74);display:flex;align-items:center;justify-content:center;padding:10px;";
+  overlay.innerHTML = `
+    <div style="background:#ffffff;border-radius:16px;width:min(1040px,98vw);height:min(92vh,880px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.35);">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;background:#123666;color:#ffffff;">
+        <div style="font-weight:800;font-size:14.5px;min-width:0;flex:1 1 200px;">📄 ${escapeHtml(title)}${subtitle ? ` — ${escapeHtml(subtitle)}` : ""}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button type="button" id="vtMlPrintBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#16a34a;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:42px;">🖨️ प्रिंट / PDF सेव</button>
+          <button type="button" id="vtMlShareBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#0284c7;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:42px;">📤 शेयर करें</button>
+          <button type="button" id="vtMlCloseBtn" style="border:1px solid rgba(255,255,255,0.45);border-radius:9px;padding:8px 12px;background:rgba(255,255,255,0.14);color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:42px;">✕ बंद करें</button>
+        </div>
+      </div>
+      <iframe id="vtMlPreviewIframe" title="${escapeHtml(title)}" style="flex:1;width:100%;border:0;background:#e2e8f0;"></iframe>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  const frame = overlay.querySelector("#vtMlPreviewIframe");
+  const doc = frame?.contentWindow?.document;
+  if (doc) { doc.open(); doc.write(docHtml); doc.close(); }
+
+  const close = () => overlay.remove();
+  overlay.querySelector("#vtMlCloseBtn")?.addEventListener("click", close);
+  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) close(); });
+
+  overlay.querySelector("#vtMlPrintBtn")?.addEventListener("click", () => {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (_) {
+      window.print();
+    }
+    if (session) {
+      logWebActivity(session, "PRINT_EXAM_MARKS_LIST", `${title} प्रिंट/PDF सेव किया गया`, subtitle || title).catch(() => {});
+    }
+  });
+
+  overlay.querySelector("#vtMlShareBtn")?.addEventListener("click", async () => {
+    const safeName = `${String(title || "Exam_Marks_List").replace(/[^a-zA-Z0-9\u0900-\u097F_-]+/g, "_").slice(0, 52)}.html`;
+    try {
+      const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
+      const file = new File([blob], safeName, { type: "text/html" });
+      if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        await navigator.share({ title, text: subtitle || title, files: [file] });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title, text: `${title}${subtitle ? ` — ${subtitle}` : ""}` });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = safeName; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast("अंक सूची शेयर करने हेतु डाउनलोड हो गई। PDF बनाने के लिए 'प्रिंट / PDF सेव' उपयोग करें।");
+    } catch (err) {
+      if (err?.name !== "AbortError") {
+        showToast("शेयर करने के लिए 'प्रिंट / PDF सेव' से Save as PDF चुनें।");
+      }
+    }
+  });
+}
+
+export function openQuickExamMarksListPdf({
+  session,
+  schoolClass,
+  students = [],
+  classSubjects = [],
+  examsList = [],
+  examDefinitions = [],
+  allMarks = [],
+  selectedSubjectId = null
+}) {
+  const classAddedExams = (examsList || []).filter((e) => Number(e.classId) === Number(schoolClass?.id));
+  const initLabels = resolveInitialColumnLabels(schoolClass, examDefinitions, classAddedExams);
+  const subObj = selectedSubjectId ? classSubjects.find((s) => Number(s.id) === Number(selectedSubjectId)) : null;
+  const clsDisp = getClassDisplayLabel(schoolClass);
+  const autoMaxes = initLabels.map((lbl) => resolveAutoMaxForCol(lbl, schoolClass?.id, subObj, examsList, examDefinitions));
+  const config = {
+    schoolName: session?.schoolName || "SCHOOL NAME",
+    schoolAddress: session?.schoolAddress || "",
+    documentTitle: "EXAM MARKS LIST",
+    subjectLabel: subObj ? `SUBJECT: ${String(subObj.subjectName || "").toUpperCase()}` : "SUBJECT: __________________",
+    classLabel: `Class ${clsDisp}`,
+    testColumnCount: 5,
+    test1Label: initLabels[0],
+    test2Label: initLabels[1],
+    halfYearlyLabel: initLabels[2],
+    test3Label: initLabels[3],
+    test5Label: initLabels[4],
+    col1MaxMarks: "",
+    col2MaxMarks: "",
+    col3MaxMarks: "",
+    col4MaxMarks: "",
+    col5MaxMarks: "",
+    autoMaxMarksFromSubject: true,
+    autoMaxes,
+    footerDateLabel: "Date: ___ ___ ______",
+    footerSignLabel: "Signature Subject Teacher",
+    isSingleColumn: false,
+    rowsPerColumn: 30,
+    rowHeight: 22,
+    fontSize: 8.5,
+    blankRowsCount: 63,
+    fillRemainingRowsWithBlanks: false,
+    creditScale: 0.85,
+    creditOpacity: 0.85,
+    selectedSubjectId: subObj ? Number(subObj.id) : 0
+  };
+  const docHtml = buildMarksListPrintableHtml({ schoolClass, students, blankOnly: false, config, examsList, examDefinitions, allMarks });
+  openMarksListPreviewAndShare({ docHtml, title: `Exam Marks List — ${clsDisp}`, subtitle: `${students.length} छात्र`, session });
+}
+
+export function openExamMarksListDesigner({
+  session,
+  schoolClass,
+  students = [],
+  classSubjects = [],
+  examsList = [],
+  examDefinitions = [],
+  allMarks = [],
+  preselectedSubjectId = null
+}) {
+  if (!schoolClass) return;
+  document.getElementById("vtExamMarksDesignerOverlay")?.remove();
+
+  const activeStudents = (students || []).filter((s) => s.isActive !== false);
+  const classAddedExams = (examsList || []).filter((e) => Number(e.classId) === Number(schoolClass.id));
+  const initLabels = resolveInitialColumnLabels(schoolClass, examDefinitions, classAddedExams);
+  const clsDisp = getClassDisplayLabel(schoolClass);
+
+  const state = {
+    selectedSubjectId: preselectedSubjectId && classSubjects.some((s) => Number(s.id) === Number(preselectedSubjectId))
+      ? Number(preselectedSubjectId)
+      : 0,
+    autoMaxMarksFromSubject: true,
+    isSingleColumn: false,
+    fillRemainingRowsWithBlanks: false,
+    rowsPerColumn: 30,
+    rowHeight: 22,
+    fontSize: 8.5,
+    blankRowsCount: 63,
+    schoolName: session?.schoolName || "NEW ADARSH VIDYA MANDIR SENIOR SECONDARY SCHOOL",
+    schoolAddress: session?.schoolAddress || "",
+    documentTitle: "EXAM MARKS LIST",
+    subjectLabel: "SUBJECT: __________________",
+    classLabel: `Class ${clsDisp}`,
+    testColumnCount: 5,
+    test1Label: initLabels[0],
+    test2Label: initLabels[1],
+    halfYearlyLabel: initLabels[2],
+    test3Label: initLabels[3],
+    test5Label: initLabels[4],
+    col1MaxMarks: "",
+    col2MaxMarks: "",
+    col3MaxMarks: "",
+    col4MaxMarks: "",
+    col5MaxMarks: "",
+    footerDateLabel: "Date: ___ ___ ______",
+    footerSignLabel: "Signature Subject Teacher",
+    creditScale: 0.85,
+    creditOpacity: 0.85
+  };
+
+  if (state.selectedSubjectId > 0) {
+    const sObj = classSubjects.find((s) => Number(s.id) === state.selectedSubjectId);
+    if (sObj) state.subjectLabel = `SUBJECT: ${String(sObj.subjectName || "").toUpperCase()}`;
+  }
+
+  const overlay = document.createElement("div");
+  overlay.id = "vtExamMarksDesignerOverlay";
+  overlay.style.cssText = "position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.68);display:flex;align-items:center;justify-content:center;padding:10px;";
+
+  overlay.innerHTML = `
+    <div style="background:#ffffff;color:#0f172a;border-radius:18px;width:min(640px,97vw);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,0.32);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;background:#dbeafe;color:#1e3a8a;border-bottom:1px solid #93c5fd;">
+        <div>
+          <div style="font-size:15.5px;font-weight:900;">⚙️ परीक्षा अंक सूची डिज़ाइनर व एडिट</div>
+          <div style="font-size:12px;font-weight:700;color:#1e40af;">कक्षा ${escapeHtml(clsDisp)} • ${activeStudents.length} छात्र</div>
+        </div>
+        <button type="button" id="mldCloseX" aria-label="बंद करें" style="min-width:44px;min-height:44px;border-radius:10px;border:1px solid #93c5fd;background:#eff6ff;color:#1e3a8a;font-weight:900;font-size:16px;cursor:pointer;">✕</button>
+      </div>
+      <div id="mldBody" style="flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:11px;font-size:13px;">
+        <!-- 1. Subject -->
+        <div class="mld-sec">
+          <div class="mld-sec-title">1. विषय का चयन (Select Subject for Marks)</div>
+          <select id="mldSubjectSel" style="width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid #cbd5e1;font-weight:700;">
+            <option value="0">--- कोई नहीं (Empty Columns) ---</option>
+            ${classSubjects.map((s) => `<option value="${s.id}" ${Number(s.id) === state.selectedSubjectId ? "selected" : ""}>${escapeHtml(s.subjectName)}</option>`).join("")}
+          </select>
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;cursor:pointer;">
+            <span style="font-size:12.5px;font-weight:700;color:#1e293b;">विषय अनुसार ऑटो अधिकतम अंक (Auto Max Marks)</span>
+            <input type="checkbox" id="mldAutoMaxChk" checked style="width:18px;height:18px;accent-color:#1a4d8f;" />
+          </label>
+          <div id="mldAutoMaxPreview" style="margin-top:6px;padding:7px 10px;border-radius:8px;background:#f1f5f9;font-size:12px;font-weight:700;color:#334155;"></div>
+        </div>
+
+        <!-- 2. Page Layout -->
+        <div class="mld-sec">
+          <div class="mld-sec-title">2. पृष्ठ लेआउट (Page Layout)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" id="mldLayout2Btn" class="mld-chip active">दो-कॉलम (A4 30+33)</button>
+            <button type="button" id="mldLayout1Btn" class="mld-chip">सिंगल कॉलम (Full A4)</button>
+          </div>
+        </div>
+
+        <!-- 3. Student Rows -->
+        <div class="mld-sec">
+          <div class="mld-sec-title">3. विद्यार्थी पंक्तियाँ व कॉलम सेटअप</div>
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;cursor:pointer;">
+            <span style="font-size:12.5px;font-weight:700;">केवल नामांकित छात्र (${activeStudents.length} छात्र)</span>
+            <input type="checkbox" id="mldEnrolledOnlyChk" checked style="width:18px;height:18px;accent-color:#1a4d8f;" />
+          </label>
+          <label style="font-size:12px;font-weight:700;color:#334155;">कॉलम में पंक्तियों की संख्या (मानक: 30–33)</label>
+          <input type="number" id="mldRowsPerColInp" min="5" max="200" value="30" style="width:100%;min-height:42px;margin-top:4px;" />
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+            ${[30, 31, 32, 33, 34, 35, 36, 37].map((n) => `<button type="button" class="mld-mini-chip mld-rpc-chip" data-n="${n}">${n}</button>`).join("")}
+          </div>
+        </div>
+
+        <!-- 4. Table Size & Font -->
+        <div class="mld-sec">
+          <div class="mld-sec-title">4. सारणी आकार (Table &amp; Font Size)</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;">पंक्ति की ऊंचाई: <span id="mldRowHLbl">22</span> pt</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;">
+            <button type="button" class="mld-chip mld-rh-chip" data-h="19">19pt कॉम्पैक्ट</button>
+            <button type="button" class="mld-chip active mld-rh-chip" data-h="22">22pt सामान्य</button>
+            <button type="button" class="mld-chip mld-rh-chip" data-h="26">26pt बड़ी</button>
+          </div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;">फ़ॉन्ट साइज़: <span id="mldFontLbl">8.5</span> pt</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+            <button type="button" class="mld-chip mld-fs-chip" data-fs="7.5">7.5pt छोटा</button>
+            <button type="button" class="mld-chip active mld-fs-chip" data-fs="8.5">8.5pt मध्यम</button>
+            <button type="button" class="mld-chip mld-fs-chip" data-fs="9.5">9.5pt बड़ा</button>
+          </div>
+        </div>
+
+        <!-- 5. Blank Rows -->
+        <div class="mld-sec">
+          <div class="mld-sec-title">5. खाली शीट पंक्तियों की संख्या (Blank Sheet Rows)</div>
+          <input type="number" id="mldBlankRowsInp" min="1" max="500" value="63" style="width:100%;min-height:42px;" />
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+            ${[30, 31, 32, 33, 34, 35, 36, 37, 63, 100].map((n) => `<button type="button" class="mld-mini-chip mld-br-chip" data-n="${n}">${n}</button>`).join("")}
+          </div>
+        </div>
+
+        <!-- 6. Labels, Exam Columns & Max Marks -->
+        <div class="mld-sec">
+          <div class="mld-sec-title">6. पाठ्य, परीक्षा कॉलम व अधिकतम अंक (Labels &amp; Max Marks)</div>
+          <div style="display:grid;gap:7px;">
+            <input type="text" id="mldSchoolNameInp" placeholder="विद्यालय का नाम" value="${escapeHtml(state.schoolName)}" />
+            <input type="text" id="mldDocTitleInp" placeholder="शीर्षक बॉक्स" value="${escapeHtml(state.documentTitle)}" />
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+              <input type="text" id="mldSubjectLabelInp" placeholder="विषय लेबल" value="${escapeHtml(state.subjectLabel)}" />
+              <input type="text" id="mldClassLabelInp" placeholder="कक्षा लेबल" value="${escapeHtml(state.classLabel)}" />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
+              <button type="button" id="mldCol4Btn" class="mld-chip">4 कॉलम (Ist - IIIrd)</button>
+              <button type="button" id="mldCol5Btn" class="mld-chip active">5 कॉलम (Ist - Annual)</button>
+            </div>
+            <div style="font-size:11.5px;color:#475569;font-weight:600;">खाली शीर्षक वाला कॉलम PDF में नहीं दिखेगा।</div>
+            <div id="mldColsGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;"></div>
+            <div id="mldTotalMaxBanner" style="padding:8px 10px;border-radius:9px;background:#fef3c7;border:1px solid #fcd34d;font-size:12.5px;font-weight:800;color:#78350f;display:flex;justify-content:space-between;">
+              <span>PDF में Total (योग) Max Marks:</span>
+              <span id="mldTotalMaxVal">खाली (Blank)</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:2px;">
+              <input type="text" id="mldDateInp" placeholder="दिनांक लेबल" value="${escapeHtml(state.footerDateLabel)}" />
+              <input type="text" id="mldSignInp" placeholder="हस्ताक्षर लेबल" value="${escapeHtml(state.footerSignLabel)}" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 7. Bottom Credit -->
+        <div class="mld-sec">
+          <div class="mld-sec-title">7. बॉटम क्रेडिट सेटिंग्स (Bottom Credit)</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;">क्रेडिट साइज़: <span id="mldScaleLbl">85</span>%</div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:8px;">
+            ${[[0.7, "छोटा (70%)"], [0.85, "मानक (85%)"], [1.0, "बड़ा (100%)"], [1.2, "अतिरिक्त (120%)"]].map(([v, l]) => `<button type="button" class="mld-chip mld-sc-chip ${v === 0.85 ? "active" : ""}" data-sc="${v}">${l}</button>`).join("")}
+          </div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:4px;">क्रेडिट ओपेसिटी: <span id="mldOpLbl">85</span>%</div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;">
+            ${[[0.35, "हल्का (35%)"], [0.6, "मध्यम (60%)"], [0.85, "सामान्य (85%)"], [1.0, "गहरा (100%)"]].map(([v, l]) => `<button type="button" class="mld-chip mld-op-chip ${v === 0.85 ? "active" : ""}" data-op="${v}">${l}</button>`).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div style="padding:10px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;flex-direction:column;gap:6px;">
+        <div style="display:grid;grid-template-columns:1fr 1.25fr;gap:8px;">
+          <button type="button" id="mldBlankPdfBtn" class="btn btn-outline" style="min-height:46px;font-weight:800;">🖨️ खाली शीट</button>
+          <button type="button" id="mldGeneratePdfBtn" class="btn btn-primary" style="min-height:46px;font-weight:800;">📥 Marks List PDF</button>
+        </div>
+        <button type="button" id="mldCancelBtn" class="btn btn-soft btn-sm" style="min-height:40px;font-weight:700;">रद्द करें</button>
+      </div>
+    </div>
+    <style>
+      #vtExamMarksDesignerOverlay .mld-sec { background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px; }
+      #vtExamMarksDesignerOverlay .mld-sec-title { font-size:13px; font-weight:900; color:#1d4ed8; margin-bottom:7px; }
+      #vtExamMarksDesignerOverlay .mld-chip { min-height:40px; border-radius:9px; border:1.2px solid #cbd5e1; background:#ffffff; color:#0f172a; font-size:12px; font-weight:700; cursor:pointer; padding:6px 8px; }
+      #vtExamMarksDesignerOverlay .mld-chip.active { background:#1a4d8f; color:#ffffff; border-color:#123666; }
+      #vtExamMarksDesignerOverlay .mld-mini-chip { min-height:36px; min-width:38px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-size:12px; font-weight:700; cursor:pointer; padding:4px 8px; }
+      #vtExamMarksDesignerOverlay .mld-mini-chip:hover { border-color:#1a4d8f; background:#eff6ff; }
+    </style>
+  `;
+  document.body.appendChild(overlay);
+
+  const q = (sel) => overlay.querySelector(sel);
+  const close = () => overlay.remove();
+  q("#mldCloseX").addEventListener("click", close);
+  q("#mldCancelBtn").addEventListener("click", close);
+  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) close(); });
+
+  const getAutoMaxes = () => {
+    const sObj = classSubjects.find((s) => Number(s.id) === Number(state.selectedSubjectId));
+    const labels = [state.test1Label, state.test2Label, state.halfYearlyLabel, state.test3Label, state.test5Label];
+    return labels.map((l) => (l && sObj && state.autoMaxMarksFromSubject)
+      ? resolveAutoMaxForCol(l, schoolClass.id, sObj, examsList, examDefinitions)
+      : "");
+  };
+
+  const refreshAutoPreview = () => {
+    const autoMaxes = getAutoMaxes();
+    const sObj = classSubjects.find((s) => Number(s.id) === Number(state.selectedSubjectId));
+    const labels = state.testColumnCount === 4
+      ? [state.test1Label, state.test2Label, state.halfYearlyLabel, state.test3Label]
+      : [state.test1Label, state.test2Label, state.halfYearlyLabel, state.test3Label, state.test5Label];
+    const manuals = state.testColumnCount === 4
+      ? [state.col1MaxMarks, state.col2MaxMarks, state.col3MaxMarks, state.col4MaxMarks]
+      : [state.col1MaxMarks, state.col2MaxMarks, state.col3MaxMarks, state.col4MaxMarks, state.col5MaxMarks];
+
+    const previewEl = q("#mldAutoMaxPreview");
+    if (!sObj) {
+      previewEl.textContent = "कोई विषय नहीं चुना गया — PDF में Max Marks खाली रहेंगे (या नीचे Section 6 में मैन्युअल भरें)।";
+    } else if (!state.autoMaxMarksFromSubject) {
+      previewEl.textContent = "ऑटो Max Marks बंद है।";
+    } else {
+      const pairs = labels.map((l, i) => String(l || "").trim() ? `${l.trim()}: ${autoMaxes[i] || "—"}` : null).filter(Boolean);
+      previewEl.textContent = pairs.length ? `विषय ऑटो Max → ${pairs.join(" • ")}` : "कोई सक्रिय परीक्षा कॉलम नहीं";
+    }
+
+    const nums = manuals.map((m, i) => {
+      if (!String(labels[i] || "").trim()) return NaN;
+      const eff = String(m || "").trim() || (state.autoMaxMarksFromSubject ? autoMaxes[i] : "");
+      return eff !== "" ? Number(eff) : NaN;
+    }).filter((n) => Number.isFinite(n) && n > 0);
+    q("#mldTotalMaxVal").textContent = nums.length ? formatNumVal(nums.reduce((a, b) => a + b, 0)) : "खाली (Blank)";
+  };
+
+  const renderColsGrid = () => {
+    const autoMaxes = getAutoMaxes();
+    const defs = [
+      { idx: 1, badge: "Col 1", tk: "test1Label", mk: "col1MaxMarks" },
+      { idx: 2, badge: "Col 2", tk: "test2Label", mk: "col2MaxMarks" },
+      { idx: 3, badge: "Col 3 (HY)", tk: "halfYearlyLabel", mk: "col3MaxMarks" },
+      { idx: 4, badge: "Col 4", tk: "test3Label", mk: "col4MaxMarks" },
+      { idx: 5, badge: "Col 5", tk: "test5Label", mk: "col5MaxMarks" }
+    ].slice(0, state.testColumnCount);
+
+    const grid = q("#mldColsGrid");
+    grid.innerHTML = defs.map((d) => {
+      const title = state[d.tk] || "";
+      const active = Boolean(title.trim());
+      const hint = !active ? "—" : (autoMaxes[d.idx - 1] ? `ऑटो: ${autoMaxes[d.idx - 1]}` : "खाली");
+      return `
+        <div style="border:1px solid ${active ? "#93c5fd" : "#cbd5e1"};background:${active ? "#fff" : "#f1f5f9"};border-radius:9px;padding:7px;display:grid;gap:5px;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;color:${active ? "#1d4ed8" : "#64748b"};">
+            <span>${d.badge}</span><span>${active ? "PDF में ✓" : "छूटेगा"}</span>
+          </div>
+          <input type="text" class="mld-col-title" data-tk="${d.tk}" value="${escapeHtml(title)}" placeholder="शीर्षक" style="padding:5px 7px;font-size:12px;" />
+          <input type="text" inputmode="decimal" class="mld-col-max" data-mk="${d.mk}" value="${escapeHtml(state[d.mk] || "")}" placeholder="${escapeHtml(hint)}" style="padding:5px 7px;font-size:12px;" />
+        </div>
+      `;
+    }).join("");
+
+    grid.querySelectorAll(".mld-col-title").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        state[inp.dataset.tk] = inp.value;
+        refreshAutoPreview();
+      });
+    });
+    grid.querySelectorAll(".mld-col-max").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        state[inp.dataset.mk] = inp.value.replace(/[^0-9.]/g, "").slice(0, 6);
+        refreshAutoPreview();
+      });
+    });
+    refreshAutoPreview();
+  };
+
+  q("#mldSubjectSel").addEventListener("change", (e) => {
+    state.selectedSubjectId = Number(e.target.value || 0);
+    const sObj = classSubjects.find((s) => Number(s.id) === state.selectedSubjectId);
+    state.subjectLabel = sObj ? `SUBJECT: ${String(sObj.subjectName || "").toUpperCase()}` : "SUBJECT: __________________";
+    q("#mldSubjectLabelInp").value = state.subjectLabel;
+    renderColsGrid();
+  });
+  q("#mldAutoMaxChk").addEventListener("change", (e) => { state.autoMaxMarksFromSubject = e.target.checked; renderColsGrid(); });
+  q("#mldLayout2Btn").addEventListener("click", () => { state.isSingleColumn = false; q("#mldLayout2Btn").classList.add("active"); q("#mldLayout1Btn").classList.remove("active"); });
+  q("#mldLayout1Btn").addEventListener("click", () => { state.isSingleColumn = true; q("#mldLayout1Btn").classList.add("active"); q("#mldLayout2Btn").classList.remove("active"); });
+  q("#mldEnrolledOnlyChk").addEventListener("change", (e) => { state.fillRemainingRowsWithBlanks = !e.target.checked; });
+  q("#mldRowsPerColInp").addEventListener("input", (e) => { state.rowsPerColumn = Math.max(5, Math.min(200, Number(e.target.value || 30))); });
+  overlay.querySelectorAll(".mld-rpc-chip").forEach((b) => b.addEventListener("click", () => { state.rowsPerColumn = Number(b.dataset.n); q("#mldRowsPerColInp").value = b.dataset.n; }));
+  overlay.querySelectorAll(".mld-rh-chip").forEach((b) => b.addEventListener("click", () => {
+    state.rowHeight = Number(b.dataset.h); q("#mldRowHLbl").textContent = b.dataset.h;
+    overlay.querySelectorAll(".mld-rh-chip").forEach((x) => x.classList.toggle("active", x === b));
+  }));
+  overlay.querySelectorAll(".mld-fs-chip").forEach((b) => b.addEventListener("click", () => {
+    state.fontSize = Number(b.dataset.fs); q("#mldFontLbl").textContent = b.dataset.fs;
+    overlay.querySelectorAll(".mld-fs-chip").forEach((x) => x.classList.toggle("active", x === b));
+  }));
+  q("#mldBlankRowsInp").addEventListener("input", (e) => { state.blankRowsCount = Math.max(1, Math.min(500, Number(e.target.value || 63))); });
+  overlay.querySelectorAll(".mld-br-chip").forEach((b) => b.addEventListener("click", () => { state.blankRowsCount = Number(b.dataset.n); q("#mldBlankRowsInp").value = b.dataset.n; }));
+  q("#mldSchoolNameInp").addEventListener("input", (e) => { state.schoolName = e.target.value; });
+  q("#mldDocTitleInp").addEventListener("input", (e) => { state.documentTitle = e.target.value; });
+  q("#mldSubjectLabelInp").addEventListener("input", (e) => { state.subjectLabel = e.target.value; });
+  q("#mldClassLabelInp").addEventListener("input", (e) => { state.classLabel = e.target.value; });
+  q("#mldDateInp").addEventListener("input", (e) => { state.footerDateLabel = e.target.value; });
+  q("#mldSignInp").addEventListener("input", (e) => { state.footerSignLabel = e.target.value; });
+  q("#mldCol4Btn").addEventListener("click", () => { state.testColumnCount = 4; q("#mldCol4Btn").classList.add("active"); q("#mldCol5Btn").classList.remove("active"); renderColsGrid(); });
+  q("#mldCol5Btn").addEventListener("click", () => { state.testColumnCount = 5; q("#mldCol5Btn").classList.add("active"); q("#mldCol4Btn").classList.remove("active"); renderColsGrid(); });
+  overlay.querySelectorAll(".mld-sc-chip").forEach((b) => b.addEventListener("click", () => {
+    state.creditScale = Number(b.dataset.sc); q("#mldScaleLbl").textContent = String(Math.round(state.creditScale * 100));
+    overlay.querySelectorAll(".mld-sc-chip").forEach((x) => x.classList.toggle("active", x === b));
+  }));
+  overlay.querySelectorAll(".mld-op-chip").forEach((b) => b.addEventListener("click", () => {
+    state.creditOpacity = Number(b.dataset.op); q("#mldOpLbl").textContent = String(Math.round(state.creditOpacity * 100));
+    overlay.querySelectorAll(".mld-op-chip").forEach((x) => x.classList.toggle("active", x === b));
+  }));
+
+  const generate = (blankOnly) => {
+    const cfg = { ...state, autoMaxes: getAutoMaxes() };
+    close();
+    const docHtml = buildMarksListPrintableHtml({
+      schoolClass,
+      students: activeStudents,
+      blankOnly,
+      config: cfg,
+      examsList,
+      examDefinitions,
+      allMarks
+    });
+    const title = blankOnly ? `Exam Marks List (Blank) — ${clsDisp}` : `Exam Marks List — ${clsDisp}`;
+    openMarksListPreviewAndShare({
+      docHtml,
+      title,
+      subtitle: blankOnly ? `${cfg.blankRowsCount} रिक्त पंक्तियाँ` : `${activeStudents.length} छात्र`,
+      session
+    });
+  };
+
+  q("#mldBlankPdfBtn").addEventListener("click", () => generate(true));
+  q("#mldGeneratePdfBtn").addEventListener("click", () => generate(false));
+
+  renderColsGrid();
+}
