@@ -59,6 +59,27 @@
         grid-template-columns: 1fr 110px auto;
       }
     }
+    .cls-kebab-wrap { position: relative; display: inline-flex; align-items: center; }
+    .cls-kebab-btn {
+      min-width: 40px; min-height: 40px; border-radius: 10px;
+      border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a;
+      font-size: 20px; font-weight: 900; line-height: 1; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .cls-kebab-btn:hover { background: #eff6ff; border-color: #1a4d8f; color: #1a4d8f; }
+    .cls-kebab-menu {
+      position: absolute; top: 44px; right: 0; z-index: 90; min-width: 245px;
+      background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18); padding: 6px;
+      display: none; flex-direction: column; gap: 3px;
+    }
+    .cls-kebab-menu.open { display: flex; }
+    .cls-kebab-item {
+      width: 100%; min-height: 42px; text-align: left; padding: 8px 11px;
+      border: none; border-radius: 9px; background: transparent; color: #0f172a;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .cls-kebab-item:hover { background: #eff6ff; color: #1d4ed8; }
   </style>
 </head>
 <body>
@@ -142,16 +163,27 @@
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
+    import {
+      openExamMarksListDesigner,
+      openQuickExamMarksListPdf
+    } from "./assets/exam-marks-list-designer.js";
 
     const session = await requireWebAuth(["STANDARD_USER", "TEACHER"]);
     if (session) {
       const canManageFees = session.role === "STANDARD_USER" || session.role === "ADMIN" || Boolean(session.isAdminModeOn);
       renderAppOnlyNoticeBox(document.getElementById("appOnlyMount"), [
-        "नई कक्षा बनाना, सेक्शन प्रमोट करना, परीक्षा अंक सूची डिज़ाइनर PDF व स्ट्रीम सेटअप Android App में उपलब्ध हैं। वर्तमान सत्र का कक्षा-वार फीस स्ट्रक्चर अब Web व App दोनों से एडिट व लागू किया जा सकता है।"
+        "नई कक्षा बनाना, सेक्शन प्रमोट करना व स्ट्रीम सेटअप Android App में उपलब्ध हैं। वर्तमान सत्र का कक्षा-वार फीस स्ट्रक्चर और 'परीक्षा अंक सूची डिज़ाइनर व एडिट' PDF अब Web व App दोनों में उपलब्ध हैं।"
       ]);
 
       let sortedClassesState = [];
       let feeStructuresState = [];
+      let activeStudentsState = [];
+      let subjectsState = [];
+      document.addEventListener("click", (ev) => {
+        if (!ev.target.closest(".cls-kebab-wrap")) {
+          document.querySelectorAll(".cls-kebab-menu.open").forEach((m) => m.classList.remove("open"));
+        }
+      });
 
       const modal = document.getElementById("feeStructureModal");
       const openModal = () => {
@@ -300,6 +332,8 @@
           const sorted = [...classes].sort((a, b) => Number(a.displayOrder ?? a.orderIndex ?? a.id) - Number(b.displayOrder ?? b.orderIndex ?? b.id));
           sortedClassesState = sorted;
           feeStructuresState = feeStructures || [];
+          activeStudentsState = activeStu;
+          subjectsState = subjects || [];
           renderTopFeeStructureCard();
 
           const mount = document.getElementById("classesMount");
@@ -322,9 +356,18 @@
               <div class="card" style="background:var(--surface-alt);margin-bottom:10px;">
                 <div class="card-title" style="margin-bottom:6px;">
                   <span>📘 ${escapeHtml(c.className || `Class ${cid}`)}${c.section ? ` (${escapeHtml(c.section)})` : ""}${c.stream && c.stream !== "General" ? ` • ${escapeHtml(c.stream)}` : ""}</span>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                     ${effFee > 0 ? `<span class="badge badge-info">₹${Math.round(effFee).toLocaleString("en-IN")}/वार्षिक</span>` : ""}
                     <span class="badge badge-primary">${cStu.length} विद्यार्थी</span>
+                    ${canManageFees ? `
+                      <div class="cls-kebab-wrap">
+                        <button type="button" class="cls-kebab-btn" data-kebab-toggle="${cid}" aria-label="कक्षा मेन्यू" title="कक्षा विकल्प">⋮</button>
+                        <div class="cls-kebab-menu" id="clsKebabMenu-${cid}">
+                          <button type="button" class="cls-kebab-item" data-quick-ml="${cid}">📋 परीक्षा अंक सूची PDF</button>
+                          <button type="button" class="cls-kebab-item" data-design-ml="${cid}">⚙️ परीक्षा अंक सूची डिज़ाइनर व एडिट</button>
+                        </div>
+                      </div>
+                    ` : ""}
                   </div>
                 </div>
                 <div style="font-size:13px;color:var(--text-muted);margin-bottom:8px;">
@@ -348,6 +391,55 @@
               </div>
             `;
           }).join("");
+
+          if (canManageFees) {
+            const openClassMarksList = async (cid, mode) => {
+              const clsObj = sortedClassesState.find((x) => Number(x.id) === Number(cid));
+              if (!clsObj) return;
+              document.querySelectorAll(".cls-kebab-menu.open").forEach((m) => m.classList.remove("open"));
+              showToast("परीक्षा डेटा लोड हो रहा है...");
+              try {
+                const [examsRaw, examDefsRaw, marksRaw] = await Promise.all([
+                  fetchSchoolEntity(session, "exams", false).catch(() => []),
+                  fetchSchoolEntity(session, "exam_definitions", false).catch(() => []),
+                  fetchSchoolEntity(session, "exam_marks", false).catch(() => [])
+                ]);
+                const cStu = activeStudentsState.filter((s) => Number(s.classId) === Number(cid));
+                const cSubj = subjectsState.filter((sb) => Number(sb.classId) === Number(cid));
+                const activeSessId = Number(session.activeSessionId || 0);
+                const filterSess = (r) => !activeSessId || Number(r?.sessionId || 0) === 0 || Number(r?.sessionId || 0) === activeSessId;
+                const payload = {
+                  session,
+                  schoolClass: clsObj,
+                  students: cStu,
+                  classSubjects: cSubj,
+                  examsList: (examsRaw || []).filter(filterSess),
+                  examDefinitions: (examDefsRaw || []).filter(filterSess),
+                  allMarks: marksRaw || []
+                };
+                if (mode === "designer") openExamMarksListDesigner(payload);
+                else openQuickExamMarksListPdf(payload);
+              } catch (e) {
+                showToast(`अंक सूची लोड त्रुटि: ${e.message}`, "error");
+              }
+            };
+            mount.querySelectorAll("[data-kebab-toggle]").forEach((btn) => {
+              btn.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                const cid = btn.getAttribute("data-kebab-toggle");
+                const target = document.getElementById(`clsKebabMenu-${cid}`);
+                const willOpen = !target?.classList.contains("open");
+                document.querySelectorAll(".cls-kebab-menu.open").forEach((m) => m.classList.remove("open"));
+                if (willOpen && target) target.classList.add("open");
+              });
+            });
+            mount.querySelectorAll("[data-quick-ml]").forEach((btn) => {
+              btn.addEventListener("click", () => openClassMarksList(Number(btn.getAttribute("data-quick-ml")), "quick"));
+            });
+            mount.querySelectorAll("[data-design-ml]").forEach((btn) => {
+              btn.addEventListener("click", () => openClassMarksList(Number(btn.getAttribute("data-design-ml")), "designer"));
+            });
+          }
         } catch (err) {
           document.getElementById("classesMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
