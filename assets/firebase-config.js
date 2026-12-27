@@ -46,5 +46,5 @@ export const RAJASTHAN_2011_GEOJSON_BASE =
 export const RAJASTHAN_2011_TREE_API =
   "https://api.github.com/repos/itsmeramtheboss/Rajasthan/git/trees/main?recursive=1";
 
-export const FALLBACK_APK_VERSION = "v2.8.190";
-export const FALLBACK_APK_CODE = 451;
+export const FALLBACK_APK_VERSION = "v2.8.193";
+export const FALLBACK_APK_CODE = 454;
