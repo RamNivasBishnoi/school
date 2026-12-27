@@ -6,115 +6,718 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="VidyaTrack">
-  <meta name="theme-color" content="#1a4d8f">
+  <meta name="theme-color" id="vtThemeMeta" content="#dd6e1e">
   <title>VidyaTrack Web — लॉगिन</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./assets/styles.css">
+  <style>
+    /* Scoped App-Parity Login Styles (only affects docs/index.html) */
+    body.vt-login-page {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: #ffffff;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+    body.vt-login-page.vt-step2-active {
+      background: linear-gradient(180deg, #dce9fb 0%, #f1f6fd 42%, #ffffff 100%);
+    }
+    .vt-auth-root {
+      position: relative;
+      min-height: 100vh;
+      min-height: 100dvh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ========== STEP 1: Google / Email Auth (matches GoogleEmailAuthScreen.kt) ========== */
+    .vt-auth-step1 {
+      width: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .vt-auth-banner {
+      position: relative;
+      width: 100%;
+      background: #dd6e1e;
+      padding-top: env(safe-area-inset-top, 0px);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .vt-auth-banner-inner {
+      position: relative;
+      width: 100%;
+      max-width: 680px;
+      height: 224px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #dd6e1e;
+    }
+    .vt-auth-banner-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 42%;
+      display: block;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .vt-auth-lang-float {
+      position: absolute;
+      top: calc(10px + env(safe-area-inset-top, 0px));
+      right: 12px;
+      z-index: 10;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      background: rgba(15, 23, 42, 0.48);
+      backdrop-filter: blur(6px);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .vt-auth-lang-float:hover { background: rgba(15, 23, 42, 0.65); }
+    .vt-auth-lang-float.on-light {
+      background: rgba(255, 255, 255, 0.92);
+      color: #0f2d59;
+      border-color: #cbd5e1;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+    .vt-auth-sheet-lip {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 28px;
+      background: #ffffff;
+      border-radius: 32px 32px 0 0;
+      z-index: 2;
+    }
+    .vt-auth-sheet {
+      flex: 1 0 auto;
+      width: 100%;
+      background: #ffffff;
+      padding: 4px 20px calc(38px + env(safe-area-inset-bottom, 0px)) 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .vt-auth-inner {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .vt-brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 2px 0;
+    }
+    .vt-logo-ring-sm {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(221, 110, 30, 0.5);
+      background: #ffffff;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .vt-logo-ring-sm img,
+    .vt-logo-ring-lg img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .vt-brand-text-wrap {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .vt-brand-title-sm {
+      margin: 0;
+      font-size: 19px;
+      line-height: 1.2;
+      font-weight: 800;
+      color: #0f2d59;
+      word-break: break-word;
+    }
+    .vt-brand-sub-sm {
+      margin: 0;
+      font-size: 12.5px;
+      color: #475569;
+    }
+    .vt-section-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .vt-section-heading-orange {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #c2590e;
+    }
+    .vt-text-link-btn {
+      background: transparent;
+      border: none;
+      color: #1d4ed8;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 6px 8px;
+      min-height: 44px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .vt-text-link-btn:hover { background: #eff6ff; }
+    .vt-field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .vt-field-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #1e293b;
+    }
+    .vt-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .vt-input-icon {
+      position: absolute;
+      left: 12px;
+      font-size: 16px;
+      color: #475569;
+      pointer-events: none;
+      z-index: 2;
+      line-height: 1;
+    }
+    .vt-input {
+      width: 100%;
+      min-height: 48px;
+      padding: 11px 14px 11px 38px;
+      border: 1.5px solid #94a3b8;
+      border-radius: 12px;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .vt-input.has-eye { padding-right: 46px; }
+    .vt-input:focus {
+      border-color: #dd6e1e;
+      box-shadow: 0 0 0 3px rgba(221, 110, 30, 0.16);
+    }
+    .vt-step2-card .vt-input:focus,
+    .vt-step2-card .vt-select:focus {
+      border-color: #1a4d8f;
+      box-shadow: 0 0 0 3px rgba(26, 77, 143, 0.16);
+    }
+    .vt-input.is-error {
+      border-color: #dc2626;
+      box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+    }
+    .vt-select {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 12px;
+      border: 1.5px solid #94a3b8;
+      border-radius: 12px;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 14.5px;
+      outline: none;
+    }
+    .vt-field-err {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #b91c1c;
+      margin: 2px 0 0 2px;
+    }
+    .vt-pw-wrap { width: 100%; }
+    .vt-pw-wrap .vt-pw-eye {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .vt-reset-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 2px;
+    }
+    .vt-remember-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13px;
+      color: #1e293b;
+      cursor: pointer;
+      user-select: none;
+      min-height: 40px;
+    }
+    .vt-remember-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: #dd6e1e;
+      flex-shrink: 0;
+    }
+    .vt-step2-card .vt-remember-row input[type="checkbox"] {
+      accent-color: #1a4d8f;
+    }
+    .vt-btn-orange {
+      width: 100%;
+      min-height: 52px;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 14px;
+      background: #dd6e1e;
+      color: #ffffff;
+      font-size: 14.5px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 3px 10px rgba(221, 110, 30, 0.28);
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .vt-btn-orange:hover:not(:disabled) { background: #c55d12; }
+    .vt-btn-orange:disabled {
+      background: #e2e8f0;
+      color: #64748b;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+    .vt-btn-primary-blue {
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 12px;
+      background: #1a4d8f;
+      color: #ffffff;
+      font-size: 14.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 3px 10px rgba(26, 77, 143, 0.24);
+      transition: background 0.15s ease;
+    }
+    .vt-btn-primary-blue:hover:not(:disabled) { background: #123666; }
+    .vt-btn-primary-blue:disabled {
+      background: #cbd5e1;
+      color: #475569;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+    .vt-or-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 600;
+      margin: 2px 0;
+    }
+    .vt-or-divider::before,
+    .vt-or-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: #cbd5e1;
+    }
+    .vt-btn-google {
+      width: 100%;
+      min-height: 50px;
+      padding: 10px 16px;
+      border-radius: 14px;
+      border: 1.5px solid #94a3b8;
+      background: #ffffff;
+      color: #1d4ed8;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .vt-btn-google:hover { background: #f8fafc; border-color: #1d4ed8; }
+    .vt-g-badge {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .vt-board-card {
+      margin-top: 6px;
+      width: 100%;
+      min-height: 60px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: #e8f1fd;
+      border: 1px solid rgba(26, 77, 143, 0.25);
+      color: #0f2d59;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    .vt-board-card:hover { background: #dbeafe; transform: translateY(-1px); }
+    .vt-board-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #1a4d8f;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+    .vt-board-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .vt-board-title {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #0f2d59;
+    }
+    .vt-board-sub {
+      font-size: 11.5px;
+      color: #334155;
+    }
+    .vt-board-arrow {
+      font-size: 19px;
+      font-weight: 800;
+      color: #1a4d8f;
+      flex-shrink: 0;
+    }
+
+    /* ========== STEP 2: School Username / Mobile Login (matches LoginScreen.kt) ========== */
+    .vt-auth-step2 {
+      min-height: 100vh;
+      min-height: 100dvh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(38px + env(safe-area-inset-bottom, 0px)) 20px;
+      position: relative;
+    }
+    .vt-step2-stack {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .vt-logo-ring-lg {
+      width: 86px;
+      height: 86px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid rgba(26, 77, 143, 0.35);
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .vt-step2-title {
+      margin: 14px 0 0 0;
+      font-size: 23px;
+      font-weight: 800;
+      line-height: 1.25;
+      color: #0f172a;
+      text-align: center;
+      word-break: break-word;
+    }
+    .vt-step2-sub {
+      margin: 4px 0 22px 0;
+      font-size: 14px;
+      color: #475569;
+      text-align: center;
+    }
+    .vt-step2-card {
+      width: 100%;
+      background: #ffffff;
+      border-radius: 24px;
+      padding: 22px 20px;
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.09);
+      border: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .vt-step2-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .vt-step2-hdr-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #1a4d8f;
+    }
+    .vt-signed-email {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #1a4d8f;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 10px;
+      padding: 7px 10px;
+      word-break: break-all;
+    }
+    .vt-step2-role-note {
+      font-size: 12px;
+      color: #334155;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 8px 10px;
+      line-height: 1.4;
+    }
+
+    /* Subtle bottom-right version badge on both login steps */
+    .vt-corner-ver {
+      position: fixed;
+      right: 14px;
+      bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+      color: #475569;
+      background: rgba(255, 255, 255, 0.85);
+      padding: 1px 6px;
+      border-radius: 6px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .vt-status-host .alert-box { margin: 0; font-size: 12.5px; }
+
+    @media (max-width: 420px) {
+      .vt-auth-banner-inner { height: 196px; }
+      .vt-auth-sheet { padding-left: 16px; padding-right: 16px; }
+      .vt-step2-card { padding: 18px 16px; }
+    }
+    @media (min-width: 720px) {
+      .vt-auth-banner-inner { height: 245px; }
+      .vt-brand-title-sm { font-size: 20px; }
+    }
+  </style>
 </head>
-<body>
-  <main class="login-shell">
-    <div class="login-card">
-      <div style="display:flex;justify-content:flex-end;margin-bottom:4px;">
-        <button type="button" id="loginLangToggleBtn" data-vt-lang-toggle="1" class="btn btn-outline btn-sm" style="min-height:34px;padding:4px 10px;font-size:12px;font-weight:800;">🌐 English</button>
-      </div>
-      <div class="brand-crest">🏫</div>
-      <h1 style="text-align:center;margin:0;font-size:21px;color:#123666;display:flex;align-items:baseline;justify-content:center;gap:6px;flex-wrap:wrap;">
-        <span>VidyaTrack Web Portal</span>
-        <span id="webPortalVersionBadge" style="font-size:12px;font-weight:700;letter-spacing:0.2px;color:#475569;line-height:1.2;">v2.8.193</span>
-      </h1>
-      <p style="text-align:center;margin:4px 0 0 0;font-size:13px;color:#475569;">
-        iPhone, iPad व ब्राउज़र के लिए ऑनलाइन स्कूल पोर्टल
-      </p>
+<body class="vt-login-page">
+  <main class="vt-auth-root">
+    <!-- Floating Language Toggle (adapts color for Step 1 orange header vs Step 2 light gradient) -->
+    <button type="button" id="loginLangToggleBtn" data-vt-lang-toggle="1" class="vt-auth-lang-float">🌐 English</button>
 
-      <div class="step-pills">
-        <div class="step-pill active" id="pillStep1">1. Email / Google</div>
-        <div class="step-pill" id="pillStep2">2. स्कूल यूज़र लॉगिन</div>
+    <!-- STEP 1: Firebase Email / Google Authentication (Matches Android GoogleEmailAuthScreen) -->
+    <section id="step1Section" class="vt-auth-step1">
+      <div class="vt-auth-banner">
+        <div class="vt-auth-banner-inner">
+          <img src="./assets/img_auth_kids_pencil.jpg" alt="School children riding pencil illustration" class="vt-auth-banner-img">
+        </div>
+        <div class="vt-auth-sheet-lip" aria-hidden="true"></div>
       </div>
 
-      <div id="statusMsg"></div>
-
-      <!-- STEP 1: Firebase Email / Google Authentication -->
-      <section id="step1Section">
-        <button type="button" class="btn btn-outline btn-block" id="googleSignInBtn" style="margin-bottom:10px;">
-          🔵 Google से साइन-इन करें (Google Sign-In)
-        </button>
-
-        <div class="divider-text">या ईमेल व पासवर्ड से साइन-इन करें (iPhone के लिए सर्वोत्तम)</div>
-
-        <form id="emailAuthForm" style="display:flex;flex-direction:column;gap:10px;">
-          <div class="form-group">
-            <label for="fbEmail">ईमेल पता (Email)</label>
-            <input type="email" id="fbEmail" required autocomplete="email" placeholder="example@gmail.com">
-          </div>
-          <div class="form-group">
-            <label for="fbPass">पासवर्ड (Password)</label>
-            <div class="vt-pw-wrap">
-              <input type="password" id="fbPass" required autocomplete="current-password" placeholder="कम से कम 6 अक्षर">
-              <button type="button" class="vt-pw-eye" data-pw-target="fbPass" aria-label="पासवर्ड दिखाएं/छुपाएं">👁️</button>
+      <div class="vt-auth-sheet">
+        <div class="vt-auth-inner">
+          <!-- Compact Brand Logo + School/App Name -->
+          <div class="vt-brand-row">
+            <div class="vt-logo-ring-sm">
+              <img id="step1LogoImg" src="./assets/app_logo.webp" alt="Vidya Track Logo">
+            </div>
+            <div class="vt-brand-text-wrap">
+              <h1 id="step1BrandTitle" class="vt-brand-title-sm">Vidya Track</h1>
+              <p id="step1BrandSub" class="vt-brand-sub-sm">Google या Email द्वारा साइन इन करें</p>
             </div>
           </div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#1e293b;cursor:pointer;user-select:none;">
-            <input type="checkbox" id="rememberEmailChk" checked style="width:17px;height:17px;accent-color:#1a4d8f;" />
-            <span>ईमेल पता ब्राउज़र में सेव रखें (Remember Email)</span>
-          </label>
-          <button type="submit" class="btn btn-primary btn-block" id="emailLoginBtn">ईमेल से साइन-इन करें</button>
-          <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
-            <button type="button" class="btn btn-soft btn-sm" id="emailSignUpBtn" style="flex:1;">नया ईमेल खाता बनाएं</button>
-            <button type="button" class="btn btn-soft btn-sm" id="emailResetBtn" style="flex:1;">पासवर्ड रीसेट</button>
-          </div>
-        </form>
-      </section>
 
-      <!-- STEP 2: VidyaTrack Username / Mobile & Password Login -->
-      <section id="step2Section" style="display:none;">
-        <div class="alert-box alert-success" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <div>
-            <strong>✅ क्लाउड साइन-इन सफल</strong><br>
-            <span id="signedInEmailText" style="font-size:12.5px;"></span>
+          <div class="vt-section-header-row">
+            <h2 id="step1ModeHeading" class="vt-section-heading-orange">क्लाउड साइन-इन</h2>
+            <button type="button" id="toggleSignUpModeBtn" class="vt-text-link-btn">नया खाता बनाएँ</button>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="changeCloudAuthBtn">ईमेल बदलें</button>
-        </div>
 
-        <form id="schoolLoginForm" style="display:flex;flex-direction:column;gap:11px;">
-          <div class="form-group">
-            <label for="vtUsername">यूज़रनेम या मोबाइल नंबर (Admin / Teacher Mobile / Parent Mobile)</label>
-            <input type="text" id="vtUsername" required autocomplete="username" placeholder="जैसे: userone, TCH101 या 10 अंकों का अध्यापक/अभिभावक मोबाइल">
+          <div id="statusMsgHost1" class="vt-status-host">
+            <div id="statusMsg"></div>
           </div>
-          <div class="form-group">
-            <label for="vtPassword">स्कूल पासवर्ड</label>
-            <div class="vt-pw-wrap">
-              <input type="password" id="vtPassword" required autocomplete="current-password" placeholder="अपना स्कूल पासवर्ड दर्ज करें">
-              <button type="button" class="vt-pw-eye" data-pw-target="vtPassword" aria-label="पासवर्ड दिखाएं/छुपाएं">👁️</button>
+
+          <form id="emailAuthForm" novalidate style="display:flex;flex-direction:column;gap:12px;">
+            <div class="vt-field-group">
+              <label for="fbEmail" class="vt-field-label">ईमेल एड्रेस (Email Address)</label>
+              <div class="vt-input-wrap">
+                <span class="vt-input-icon" aria-hidden="true">✉️</span>
+                <input type="email" id="fbEmail" class="vt-input" required autocomplete="email" placeholder="admin@school.com">
+              </div>
+              <div id="emailFormatError" class="vt-field-err" style="display:none;">कृपया सही ईमेल फॉर्मेट दर्ज करें (उदा. name@gmail.com)</div>
             </div>
-          </div>
-          <div class="form-group" id="schoolSelectGroup" style="display:none;">
-            <label for="vtSchoolCode">विद्यालय चुनें (Multiple Schools)</label>
-            <select id="vtSchoolCode"></select>
-          </div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#1e293b;cursor:pointer;user-select:none;">
-            <input type="checkbox" id="rememberSchoolLoginChk" checked style="width:17px;height:17px;accent-color:#1a4d8f;" />
-            <span>लॉगिन सेव रखें (अगली बार सीधे पोर्टल खुलेगा)</span>
-          </label>
-          <button type="submit" class="btn btn-primary btn-block" id="schoolLoginBtn">पोर्टल में प्रवेश करें →</button>
-          <button type="button" class="btn btn-soft btn-block btn-sm" id="openSchoolRecoveryBtn" style="min-height:40px;">🔑 स्कूल पासवर्ड भूल गए? (Password Recovery)</button>
-        </form>
 
-        <div class="alert-box alert-info" style="margin-top:12px;margin-bottom:0;font-size:12.5px;">
-          <strong>नोट:</strong> Web Version में <strong>Admin, Teacher (कोड या मोबाइल नं. से) और Parents</strong> लॉगिन कर सकते हैं।
+            <div class="vt-field-group">
+              <label for="fbPass" class="vt-field-label">पासवर्ड (Password)</label>
+              <div class="vt-pw-wrap vt-input-wrap">
+                <span class="vt-input-icon" aria-hidden="true">🔒</span>
+                <input type="password" id="fbPass" class="vt-input has-eye" required autocomplete="current-password" placeholder="कम से कम 6 अक्षर">
+                <button type="button" class="vt-pw-eye" data-pw-target="fbPass" aria-label="पासवर्ड दिखाएं/छुपाएं">👁️</button>
+              </div>
+              <div class="vt-reset-row" id="emailResetRow">
+                <button type="button" id="emailResetBtn" class="vt-text-link-btn" style="min-height:40px;padding:4px 6px;">पासवर्ड भूल गए? रीसेट करें</button>
+              </div>
+            </div>
+
+            <label class="vt-remember-row">
+              <input type="checkbox" id="rememberEmailChk" checked />
+              <span>ईमेल पता ब्राउज़र में सेव रखें (Remember Email)</span>
+            </label>
+
+            <button type="submit" class="vt-btn-orange" id="emailLoginBtn" disabled>
+              <span id="emailLoginBtnText">SIGN IN • ईमेल से साइन इन करें</span>
+            </button>
+            <!-- Kept hidden to preserve compatibility with any external selectors -->
+            <button type="button" id="emailSignUpBtn" style="display:none;" aria-hidden="true">नया ईमेल खाता बनाएं</button>
+          </form>
+
+          <div class="vt-or-divider">या</div>
+
+          <button type="button" class="vt-btn-google" id="googleSignInBtn">
+            <span class="vt-g-badge" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </span>
+            <span>Google से साइन इन करें</span>
+          </button>
+
+          <!-- Direct Board Exam Results Card -->
+          <a id="directBoardLink" href="#" target="_blank" rel="noopener" class="vt-board-card">
+            <span class="vt-board-icon" aria-hidden="true">🎓</span>
+            <span class="vt-board-meta">
+              <span class="vt-board-title">Board Exam Results देखें</span>
+              <span class="vt-board-sub">बिना लॉगिन सीधे बोर्ड की आधिकारिक साइट खोलें</span>
+            </span>
+            <span class="vt-board-arrow" aria-hidden="true">→</span>
+          </a>
+
+          <div id="iosTipBox" style="display:none;margin-top:4px;" class="alert-box alert-info">
+            <strong>🍎 iPhone टिप:</strong> Safari में नीचे <strong>Share (⬆️) → Add to Home Screen</strong> चुनें ताकि यह Web Portal ऐप आइकन की तरह सीधे खुले।
+          </div>
         </div>
-      </section>
-
-      <div class="divider-text">सीधा बोर्ड रिज़ल्ट देखें (लॉगिन के बिना भी)</div>
-      <a id="directBoardLink" href="#" target="_blank" rel="noopener" class="btn btn-accent btn-block">
-        🌐 RBSE बोर्ड रिज़ल्ट वेब पेज खोलें ↗
-      </a>
-
-      <div id="iosTipBox" style="display:none;margin-top:12px;" class="alert-box alert-info">
-        <strong>🍎 iPhone टिप:</strong> Safari में नीचे <strong>Share (⬆️) → Add to Home Screen</strong> चुनें ताकि यह Web Portal ऐप आइकन की तरह सीधे खुले।
       </div>
+    </section>
 
-      <div id="loginAppOnlyNotice"></div>
-    </div>
+    <!-- STEP 2: VidyaTrack School Username / Mobile & Password Login (Matches Android LoginScreen) -->
+    <section id="step2Section" class="vt-auth-step2" style="display:none;">
+      <div class="vt-step2-stack">
+        <div class="vt-logo-ring-lg">
+          <img id="step2LogoImg" src="./assets/app_logo.webp" alt="Vidya Track Logo">
+        </div>
+        <h1 id="step2BrandTitle" class="vt-step2-title">Vidya Track</h1>
+        <p class="vt-step2-sub">यूजर / बस लॉगिन</p>
+
+        <div class="vt-step2-card">
+          <div class="vt-step2-hdr">
+            <h2 class="vt-step2-hdr-title">खाते में प्रवेश करें</h2>
+            <button type="button" class="vt-text-link-btn" id="changeCloudAuthBtn" style="font-size:12px;">← साइन-इन बदलें</button>
+          </div>
+
+          <div class="vt-signed-email">लॉग इन ईमेल: <strong id="signedInEmailText"></strong></div>
+
+          <div id="statusMsgHost2" class="vt-status-host"></div>
+
+          <form id="schoolLoginForm" style="display:flex;flex-direction:column;gap:13px;">
+            <div class="vt-field-group">
+              <label for="vtUsername" class="vt-field-label">यूज़रनेम या मोबाइल नंबर</label>
+              <div class="vt-input-wrap">
+                <span class="vt-input-icon" aria-hidden="true">👤</span>
+                <input type="text" id="vtUsername" class="vt-input" required autocomplete="username" placeholder="जैसे: userone, TCH101 या 10 अंकों का मोबाइल">
+              </div>
+            </div>
+
+            <div class="vt-field-group">
+              <label for="vtPassword" class="vt-field-label">स्कूल पासवर्ड</label>
+              <div class="vt-pw-wrap vt-input-wrap">
+                <span class="vt-input-icon" aria-hidden="true">🔒</span>
+                <input type="password" id="vtPassword" class="vt-input has-eye" required autocomplete="current-password" placeholder="अपना स्कूल पासवर्ड दर्ज करें">
+                <button type="button" class="vt-pw-eye" data-pw-target="vtPassword" aria-label="पासवर्ड दिखाएं/छुपाएं">👁️</button>
+              </div>
+            </div>
+
+            <div class="vt-field-group" id="schoolSelectGroup" style="display:none;">
+              <label for="vtSchoolCode" class="vt-field-label">विद्यालय चुनें (Multiple Schools)</label>
+              <select id="vtSchoolCode" class="vt-select"></select>
+            </div>
+
+            <label class="vt-remember-row" style="align-items:flex-start;padding-top:2px;">
+              <input type="checkbox" id="rememberSchoolLoginChk" checked style="margin-top:3px;" />
+              <span style="display:flex;flex-direction:column;gap:1px;">
+                <span style="font-weight:700;font-size:13px;color:#0f172a;">लॉगिन याद रखें</span>
+                <span style="font-size:11.5px;color:#475569;">बार-बार पासवर्ड डालने की आवश्यकता नहीं होगी</span>
+              </span>
+            </label>
+
+            <button type="submit" class="vt-btn-primary-blue" id="schoolLoginBtn">पोर्टल में प्रवेश करें →</button>
+
+            <button type="button" class="vt-text-link-btn" id="openSchoolRecoveryBtn" style="justify-content:center;min-height:44px;width:100%;">🔑 स्कूल पासवर्ड भूल गए?</button>
+          </form>
+
+          <div class="vt-step2-role-note">
+            <strong>नोट:</strong> Web Version में <strong>Admin, Teacher (कोड या मोबाइल नं. से) और Parents</strong> लॉगिन कर सकते हैं।
+          </div>
+        </div>
+
+        <a id="directBoardLinkStep2" href="#" target="_blank" rel="noopener" class="vt-text-link-btn" style="margin-top:14px;font-size:12.5px;">
+          🌐 RBSE बोर्ड रिज़ल्ट देखें ↗
+        </a>
+      </div>
+    </section>
+
+    <span id="webPortalVersionBadge" class="vt-corner-ver">v2.8.194</span>
   </main>
 
   <!-- Email Password Reset Modal (App wording + Unregistered Email -> Create Account link) -->
@@ -272,7 +875,6 @@
       maybeShowAndroidApkPopup,
       ensureMandatoryPasswordChangeModal,
       attachPasswordEyeToggles,
-      renderAppOnlyNoticeBox,
       isIosDevice,
       isStandaloneInstalled,
       escapeHtml,
@@ -296,29 +898,112 @@
     attachPasswordEyeToggles(document);
 
     const statusEl = document.getElementById("statusMsg");
+    const statusHost1 = document.getElementById("statusMsgHost1");
+    const statusHost2 = document.getElementById("statusMsgHost2");
     const step1El = document.getElementById("step1Section");
     const step2El = document.getElementById("step2Section");
-    const pill1 = document.getElementById("pillStep1");
-    const pill2 = document.getElementById("pillStep2");
     const emailTextEl = document.getElementById("signedInEmailText");
     const schoolSelectGroup = document.getElementById("schoolSelectGroup");
     const schoolSelect = document.getElementById("vtSchoolCode");
     const rememberEmailChk = document.getElementById("rememberEmailChk");
     const rememberSchoolLoginChk = document.getElementById("rememberSchoolLoginChk");
+    const themeMeta = document.getElementById("vtThemeMeta");
+    const fbEmailEl = document.getElementById("fbEmail");
+    const fbPassEl = document.getElementById("fbPass");
+    const emailFormatErrEl = document.getElementById("emailFormatError");
+    const emailLoginBtn = document.getElementById("emailLoginBtn");
+    const emailLoginBtnText = document.getElementById("emailLoginBtnText");
+    const emailResetRow = document.getElementById("emailResetRow");
+    const step1ModeHeading = document.getElementById("step1ModeHeading");
+    const step1BrandSub = document.getElementById("step1BrandSub");
+    const toggleSignUpModeBtn = document.getElementById("toggleSignUpModeBtn");
+
+    // Exact Android AppIconManager school-code -> logo & label mapping
+    const SCHOOL_BRAND_MAP = {
+      "1140452": { logo: "./assets/app_logo_one.webp", name: "New Adarsh School" },
+      "1140252": { logo: "./assets/app_logo_two.webp", name: "Kheteshwar School" },
+      "1140343": { logo: "./assets/app_logo_three.webp", name: "Sarvodaya School" },
+      "1140344": { logo: "./assets/app_logo_four.webp", name: "Jeevan Jyoti School" },
+      "1140345": { logo: "./assets/app_logo_five.webp", name: "App Name Five" },
+      "1140346": { logo: "./assets/app_logo_six.webp", name: "App Name Six" },
+      "1140347": { logo: "./assets/app_logo_seven.webp", name: "App Name Seven" }
+    };
+    const DEFAULT_SCHOOL_BRAND = { logo: "./assets/app_logo.webp", name: "Vidya Track" };
+    function resolveBrandForSchoolCode(code) {
+      const clean = String(code || "").trim();
+      return SCHOOL_BRAND_MAP[clean] || DEFAULT_SCHOOL_BRAND;
+    }
+    function applyBrandBranding(code, overrideName = "") {
+      const brand = resolveBrandForSchoolCode(code);
+      const displayName = String(overrideName || "").trim() || brand.name;
+      const s1Img = document.getElementById("step1LogoImg");
+      const s2Img = document.getElementById("step2LogoImg");
+      const s1Title = document.getElementById("step1BrandTitle");
+      const s2Title = document.getElementById("step2BrandTitle");
+      if (s1Img) { s1Img.src = brand.logo; s1Img.alt = `${displayName} Logo`; }
+      if (s2Img) { s2Img.src = brand.logo; s2Img.alt = `${displayName} Logo`; }
+      if (s1Title) s1Title.textContent = displayName;
+      if (s2Title) s2Title.textContent = displayName;
+    }
+
+    // Live Email validation + Sign-In / Sign-Up mode toggle (mirrors GoogleEmailAuthScreen.kt)
+    let isSignUpMode = false;
+    let isEmailAuthLoading = false;
+    const isValidEmailFmt = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || "").trim());
+
+    function refreshEmailFormState() {
+      const trimmedEmail = String(fbEmailEl?.value || "").trim();
+      const emailOk = trimmedEmail.length > 0 && isValidEmailFmt(trimmedEmail);
+      const showFmtErr = trimmedEmail.length > 0 && !emailOk;
+      if (fbEmailEl) fbEmailEl.classList.toggle("is-error", showFmtErr);
+      if (emailFormatErrEl) emailFormatErrEl.style.display = showFmtErr ? "block" : "none";
+      const passVal = String(fbPassEl?.value || "");
+      const passOk = passVal.length > 0;
+      if (emailLoginBtn) {
+        emailLoginBtn.disabled = isEmailAuthLoading || !emailOk || !passOk;
+      }
+      if (emailLoginBtnText) {
+        if (isEmailAuthLoading) {
+          emailLoginBtnText.textContent = "प्रक्रिया जारी है...";
+        } else {
+          emailLoginBtnText.textContent = isSignUpMode
+            ? "खाता पंजीकृत करें (Sign Up)"
+            : "SIGN IN • ईमेल से साइन इन करें";
+        }
+      }
+    }
+
+    function setSignUpMode(nextMode, clearMsg = true) {
+      isSignUpMode = Boolean(nextMode);
+      if (step1ModeHeading) step1ModeHeading.textContent = isSignUpMode ? "खाता पंजीकरण" : "क्लाउड साइन-इन";
+      if (step1BrandSub) step1BrandSub.textContent = isSignUpMode ? "नया क्लाउड खाता बनाएँ" : "Google या Email द्वारा साइन इन करें";
+      if (toggleSignUpModeBtn) toggleSignUpModeBtn.textContent = isSignUpMode ? "साइन इन पर जाएँ" : "नया खाता बनाएँ";
+      if (emailResetRow) emailResetRow.style.display = isSignUpMode ? "none" : "flex";
+      if (fbPassEl) fbPassEl.setAttribute("autocomplete", isSignUpMode ? "new-password" : "current-password");
+      if (clearMsg) showStatus("", "info");
+      refreshEmailFormState();
+    }
+
+    toggleSignUpModeBtn?.addEventListener("click", () => setSignUpMode(!isSignUpMode, true));
+    fbEmailEl?.addEventListener("input", refreshEmailFormState);
+    fbPassEl?.addEventListener("input", refreshEmailFormState);
 
     // Pre-fill saved browser login preferences (never stores passwords or admin tokens)
     const savedLoginPref = loadRememberedLogin();
     rememberEmailChk.checked = savedLoginPref.rememberEmail;
     rememberSchoolLoginChk.checked = savedLoginPref.rememberSchoolUser;
     if (savedLoginPref.rememberEmail && savedLoginPref.savedEmail) {
-      document.getElementById("fbEmail").value = savedLoginPref.savedEmail;
+      fbEmailEl.value = savedLoginPref.savedEmail;
     }
     if (savedLoginPref.rememberSchoolUser && savedLoginPref.savedUsername) {
       document.getElementById("vtUsername").value = savedLoginPref.savedUsername;
     }
+    applyBrandBranding(savedLoginPref.savedSchoolCode || "");
+    refreshEmailFormState();
 
     document.getElementById("directBoardLink").href = BOARD_RESULTS_URL;
-    renderAppOnlyNoticeBox(document.getElementById("loginAppOnlyNotice"));
+    const directBoard2 = document.getElementById("directBoardLinkStep2");
+    if (directBoard2) directBoard2.href = BOARD_RESULTS_URL;
 
     if (isIosDevice() && !isStandaloneInstalled()) {
       document.getElementById("iosTipBox").style.display = "block";
@@ -351,16 +1036,15 @@
           "danger"
         );
         document.getElementById("inlineGoSignUpBtn")?.addEventListener("click", () => {
-          const emailInp = document.getElementById("fbEmail");
-          const passInp = document.getElementById("fbPass");
-          emailInp?.scrollIntoView({ behavior: "smooth", block: "center" });
-          passInp?.focus();
-          showStatus("अब नीचे पासवर्ड (कम से कम 6 अक्षर) लिखकर <strong>'नया ईमेल खाता बनाएं'</strong> बटन दबाएं।", "info");
+          setSignUpMode(true, false);
+          fbEmailEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+          fbPassEl?.focus();
+          showStatus("अब नीचे पासवर्ड (कम से कम 6 अक्षर) लिखकर <strong>'खाता पंजीकृत करें (Sign Up)'</strong> बटन दबाएं।", "info");
         });
         return;
       }
       if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
-        showStatus("ईमेल या पासवर्ड गलत है। यदि आप पहली बार इस ईमेल से लॉगिन कर रहे हैं, तो 'नया ईमेल खाता बनाएं' दबाएं।", "danger");
+        showStatus("ईमेल या पासवर्ड गलत है। यदि आप पहली बार इस ईमेल से लॉगिन कर रहे हैं, तो ऊपर 'नया खाता बनाएँ' दबाएं।", "danger");
         return;
       }
       showStatus(escapeHtml(err?.message || "लॉगिन में त्रुटि आई। कृपया पुनः प्रयास करें।"), "danger");
@@ -369,15 +1053,19 @@
     function switchToStep(stepNum, fbUser = null) {
       if (stepNum === 2 && fbUser) {
         step1El.style.display = "none";
-        step2El.style.display = "block";
-        pill1.className = "step-pill done";
-        pill2.className = "step-pill active";
+        step2El.style.display = "flex";
+        document.body.classList.add("vt-step2-active");
+        if (loginLangBtn) loginLangBtn.classList.add("on-light");
+        if (themeMeta) themeMeta.setAttribute("content", "#1a4d8f");
+        if (statusHost2 && statusEl) statusHost2.appendChild(statusEl);
         emailTextEl.textContent = fbUser.email || fbUser.displayName || "Authenticated";
       } else {
-        step1El.style.display = "block";
+        step1El.style.display = "flex";
         step2El.style.display = "none";
-        pill1.className = "step-pill active";
-        pill2.className = "step-pill";
+        document.body.classList.remove("vt-step2-active");
+        if (loginLangBtn) loginLangBtn.classList.remove("on-light");
+        if (themeMeta) themeMeta.setAttribute("content", "#dd6e1e");
+        if (statusHost1 && statusEl) statusHost1.appendChild(statusEl);
       }
     }
 
@@ -428,51 +1116,56 @@
       }
     });
 
-    // Email Sign-In
+    // Email Sign-In / Sign-Up Submit (controlled by isSignUpMode toggle)
     document.getElementById("emailAuthForm").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = document.getElementById("fbEmail").value.trim();
-      const pass = document.getElementById("fbPass").value;
-      const btn = document.getElementById("emailLoginBtn");
-      btn.disabled = true;
-      showStatus("ईमेल सत्यापित हो रहा है...", "info");
+      const email = String(fbEmailEl.value || "").trim();
+      const pass = String(fbPassEl.value || "");
+      if (!isValidEmailFmt(email)) {
+        refreshEmailFormState();
+        showStatus("कृपया सही ईमेल फॉर्मेट दर्ज करें (उदा. name@gmail.com)।", "warn");
+        return;
+      }
+      if (isSignUpMode && pass.length < 6) {
+        showStatus("नया खाता बनाने के लिए कम से कम 6 अक्षरों का पासवर्ड लिखें।", "warn");
+        return;
+      }
+      if (!pass) {
+        refreshEmailFormState();
+        return;
+      }
+      isEmailAuthLoading = true;
+      refreshEmailFormState();
+      showStatus(isSignUpMode ? "नया ईमेल खाता बन रहा है..." : "ईमेल सत्यापित हो रहा है...", "info");
       try {
-        const res = await firebaseEmailSignIn(email, pass);
+        const res = isSignUpMode
+          ? await firebaseEmailSignUp(email, pass)
+          : await firebaseEmailSignIn(email, pass);
         saveRememberedLogin({
           rememberEmail: rememberEmailChk.checked,
           savedEmail: rememberEmailChk.checked ? email : ""
         });
-        await recordWebEmailAndDeviceLog(res?.user?.email || email, "WEB_EMAIL_LOGIN").catch(() => {});
-        showStatus("", "info");
+        await recordWebEmailAndDeviceLog(
+          res?.user?.email || email,
+          isSignUpMode ? "WEB_EMAIL_SIGNUP" : "WEB_EMAIL_LOGIN"
+        ).catch(() => {});
+        showStatus(
+          isSignUpMode ? "ईमेल खाता सफलतापूर्वक बन गया! अब विद्यालय लॉगिन करें।" : "",
+          isSignUpMode ? "success" : "info"
+        );
         switchToStep(2, res.user);
       } catch (err) {
         showFriendlyFirebaseError(err);
       } finally {
-        btn.disabled = false;
+        isEmailAuthLoading = false;
+        refreshEmailFormState();
       }
     });
 
-    // Email Sign-Up
-    document.getElementById("emailSignUpBtn").addEventListener("click", async () => {
-      const email = document.getElementById("fbEmail").value.trim();
-      const pass = document.getElementById("fbPass").value;
-      if (!email || pass.length < 6) {
-        showStatus("नया खाता बनाने के लिए सही ईमेल और कम से कम 6 अक्षरों का पासवर्ड लिखें।", "warn");
-        return;
-      }
-      showStatus("नया ईमेल खाता बन रहा है...", "info");
-      try {
-        const res = await firebaseEmailSignUp(email, pass);
-        saveRememberedLogin({
-          rememberEmail: rememberEmailChk.checked,
-          savedEmail: rememberEmailChk.checked ? email : ""
-        });
-        await recordWebEmailAndDeviceLog(res?.user?.email || email, "WEB_EMAIL_SIGNUP").catch(() => {});
-        showStatus("ईमेल खाता सफलतापूर्वक बन गया! अब Step 2 में स्कूल यूज़रनेम/मोबाइल व पासवर्ड दर्ज करें।", "success");
-        switchToStep(2, res.user);
-      } catch (err) {
-        showFriendlyFirebaseError(err);
-      }
+    // Legacy hidden Sign-Up button handler preserved safely
+    document.getElementById("emailSignUpBtn")?.addEventListener("click", () => {
+      setSignUpMode(true, false);
+      fbPassEl?.focus();
     });
 
     // Password Reset Modal (App wording + Unregistered Email -> Create New Account link)
@@ -480,7 +1173,6 @@
     const resetEmailInput = document.getElementById("resetEmailInput");
     const resetEmailFeedback = document.getElementById("resetEmailFeedback");
     const emailResetSendBtn = document.getElementById("emailResetSendBtn");
-    const isValidEmailFmt = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || "").trim());
 
     const closeEmailResetModal = () => emailResetModal?.classList.remove("open");
     const showResetFeedback = (html, type = "info") => {
@@ -492,23 +1184,17 @@
 
     const switchToNewAccountFlow = (prefillEmail = "") => {
       closeEmailResetModal();
-      const emailInp = document.getElementById("fbEmail");
-      const passInp = document.getElementById("fbPass");
-      if (emailInp && prefillEmail) emailInp.value = prefillEmail;
-      if (passInp) {
-        passInp.value = "";
-        passInp.focus();
+      setSignUpMode(true, false);
+      if (fbEmailEl && prefillEmail) fbEmailEl.value = prefillEmail;
+      if (fbPassEl) {
+        fbPassEl.value = "";
+        fbPassEl.focus();
       }
+      refreshEmailFormState();
       showStatus(
-        "नया खाता बनाने के लिए ऊपर पासवर्ड (कम से कम 6 अक्षर) दर्ज करें और <strong>'नया ईमेल खाता बनाएं'</strong> पर क्लिक करें।",
+        "नया खाता बनाने के लिए पासवर्ड (कम से कम 6 अक्षर) दर्ज करें और <strong>'खाता पंजीकृत करें (Sign Up)'</strong> पर क्लिक करें।",
         "info"
       );
-      const signUpBtn = document.getElementById("emailSignUpBtn");
-      if (signUpBtn) {
-        signUpBtn.style.outline = "2.5px solid #1d4ed8";
-        signUpBtn.style.outlineOffset = "2px";
-        setTimeout(() => { signUpBtn.style.outline = ""; signUpBtn.style.outlineOffset = ""; }, 4500);
-      }
     };
 
     document.getElementById("emailResetBtn").addEventListener("click", () => {
@@ -583,6 +1269,10 @@
     };
     document.getElementById("vtUsername").addEventListener("input", hideSchoolSelect);
     document.getElementById("vtPassword").addEventListener("input", hideSchoolSelect);
+    schoolSelect?.addEventListener("change", () => {
+      const opt = schoolSelect.options[schoolSelect.selectedIndex];
+      applyBrandBranding(schoolSelect.value, opt?.dataset?.schoolName || "");
+    });
 
     // Step 2: School Username / Mobile & Password Login
     document.getElementById("schoolLoginForm").addEventListener("submit", async (e) => {
@@ -598,15 +1288,18 @@
         const result = await authenticateSchoolUser(username, password, chosenSchool, rememberLogin);
         if (result.needsSchoolSelection) {
           schoolSelect.innerHTML = result.choices
-            .map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.schoolName)} (कोड: ${escapeHtml(c.code)})</option>`)
+            .map((c) => `<option value="${escapeHtml(c.code)}" data-school-name="${escapeHtml(c.schoolName || "")}">${escapeHtml(c.schoolName)} (कोड: ${escapeHtml(c.code)})</option>`)
             .join("");
           if (savedLoginPref.savedSchoolCode && result.choices.some((c) => c.code === savedLoginPref.savedSchoolCode)) {
             schoolSelect.value = savedLoginPref.savedSchoolCode;
           }
+          const selOpt = schoolSelect.options[schoolSelect.selectedIndex];
+          applyBrandBranding(schoolSelect.value, selOpt?.dataset?.schoolName || "");
           schoolSelectGroup.style.display = "block";
           showStatus("इस खाते से एक से अधिक विद्यालय जुड़े हैं — कृपया विद्यालय चुनकर दोबारा प्रवेश दबाएं।", "info");
           return;
         }
+        applyBrandBranding(result.session.schoolCodeNumber || chosenSchool, result.session.schoolName || "");
         saveRememberedLogin({
           rememberSchoolUser: rememberLogin,
           savedUsername: rememberLogin ? username : "",
