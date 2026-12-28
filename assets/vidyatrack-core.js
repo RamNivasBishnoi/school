@@ -821,21 +821,68 @@ function isSecondaryRtdbUrl(url) {
   return clean.includes("vidhya-track-app-default-rtdb");
 }
 
-function isManagedDualRtdbUrl(url) {
-  const clean = (url || "").trim().toLowerCase();
-  if (!clean) return true;
-  return isPrimaryRtdbUrl(clean) || isSecondaryRtdbUrl(clean);
+function _defaultDualProjects() {
+  return [
+    { projectId: FIREBASE_CONFIG.projectId, rtdbUrl: PRIMARY_RTDB_URL, webApiKey: "", isCustom: false },
+    { projectId: SECONDARY_FIREBASE_CONFIG.projectId, rtdbUrl: SECONDARY_RTDB_URL, webApiKey: SECONDARY_FIREBASE_CONFIG.apiKey, isCustom: false }
+  ];
+}
+
+function _isValidRtdbHttpsUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || "").trim());
+    const h = u.hostname.toLowerCase();
+    return u.protocol === "https:" && (h.endsWith(".firebasedatabase.app") || h.endsWith(".firebaseio.com")) && (!u.pathname || u.pathname === "/");
+  } catch (_) {
+    return false;
+  }
+}
+
+function _mergeProjectRegistry(rawArr) {
+  const map = new Map();
+  for (const d of _defaultDualProjects()) {
+    map.set(d.projectId.toLowerCase(), d);
+  }
+  if (Array.isArray(rawArr)) {
+    for (const p of rawArr) {
+      const pid = String(p?.projectId || "").trim();
+      const url = String(p?.rtdbUrl || "").trim().replace(/\/+$/, "");
+      if (!pid || !url || map.has(pid.toLowerCase()) || !_isValidRtdbHttpsUrl(url)) continue;
+      map.set(pid.toLowerCase(), {
+        projectId: pid,
+        rtdbUrl: url,
+        webApiKey: String(p?.webApiKey || "").trim(),
+        isCustom: true
+      });
+    }
+  }
+  return Array.from(map.values());
 }
 
 const DUAL_FB_CACHE_KEY = "vt_dual_fb_active_v1";
 const _dualFbState = {
   activeProjectId: FIREBASE_CONFIG.projectId,
   activeRtdbUrl: PRIMARY_RTDB_URL,
+  projects: _defaultDualProjects(),
   switchEpoch: 1,
   lastSwitchedAtMs: 0,
   lastCheckMs: 0,
   loadedLocal: false
 };
+
+function _findManagedProjectByUrl(url) {
+  const clean = String(url || "").trim().replace(/\/+$/, "").toLowerCase();
+  if (!clean) return null;
+  _loadDualFbCacheOnce();
+  return (_dualFbState.projects || []).find((p) => clean.startsWith(String(p.rtdbUrl || "").toLowerCase())) || null;
+}
+
+function isManagedDualRtdbUrl(url) {
+  const clean = (url || "").trim().toLowerCase();
+  if (!clean) return true;
+  if (isPrimaryRtdbUrl(clean) || isSecondaryRtdbUrl(clean)) return true;
+  return Boolean(_findManagedProjectByUrl(clean));
+}
 
 function _loadDualFbCacheOnce() {
   if (_dualFbState.loadedLocal) return;
@@ -844,9 +891,13 @@ function _loadDualFbCacheOnce() {
     const raw = localStorage.getItem(DUAL_FB_CACHE_KEY);
     if (!raw) return;
     const obj = JSON.parse(raw);
-    if (obj && obj.activeProjectId === SECONDARY_FIREBASE_CONFIG.projectId) {
-      _dualFbState.activeProjectId = SECONDARY_FIREBASE_CONFIG.projectId;
-      _dualFbState.activeRtdbUrl = SECONDARY_RTDB_URL;
+    if (!obj || typeof obj !== "object") return;
+    _dualFbState.projects = _mergeProjectRegistry(obj.projects);
+    const activeId = String(obj.activeProjectId || "").trim().toLowerCase();
+    const matched = _dualFbState.projects.find((p) => p.projectId.toLowerCase() === activeId);
+    if (matched) {
+      _dualFbState.activeProjectId = matched.projectId;
+      _dualFbState.activeRtdbUrl = matched.rtdbUrl;
       _dualFbState.switchEpoch = Number(obj.switchEpoch || 1);
       _dualFbState.lastSwitchedAtMs = Number(obj.lastSwitchedAtMs || 0);
     }
@@ -876,13 +927,14 @@ export async function refreshDualFirebaseActiveConfig(force = false) {
   const user = auth.currentUser;
   if (!user) return _dualFbState;
 
-  const readCfg = async (baseUrl, isSecondary) => {
+  const readCfg = async (proj) => {
     try {
-      const tok = isSecondary
-        ? await getCustomRtdbToken(SECONDARY_FIREBASE_CONFIG.apiKey, user.email || "")
-        : await user.getIdToken();
+      const isPrimary = proj.projectId.toLowerCase() === FIREBASE_CONFIG.projectId.toLowerCase();
+      const tok = isPrimary
+        ? await user.getIdToken()
+        : await getCustomRtdbToken(proj.webApiKey || "", user.email || "");
       if (!tok) return null;
-      const res = await fetch(`${baseUrl}/Admin_Settings/dual_firebase_config.json?auth=${encodeURIComponent(tok)}`);
+      const res = await fetch(`${proj.rtdbUrl}/Admin_Settings/dual_firebase_config.json?auth=${encodeURIComponent(tok)}`);
       if (!res.ok) return null;
       const data = await res.json();
       if (!data || typeof data !== "object") return null;
@@ -892,29 +944,29 @@ export async function refreshDualFirebaseActiveConfig(force = false) {
     }
   };
 
-  const [cfgA, cfgB] = await Promise.all([
-    readCfg(PRIMARY_RTDB_URL, false),
-    readCfg(SECONDARY_RTDB_URL, true)
-  ]);
-
-  const candidates = [cfgA, cfgB].filter(Boolean);
+  const candidates = (await Promise.all(_dualFbState.projects.map((p) => readCfg(p)))).filter(Boolean);
   if (candidates.length === 0) return _dualFbState;
 
   candidates.sort((a, b) => {
     const epDiff = Number(b.switchEpoch || 1) - Number(a.switchEpoch || 1);
     if (epDiff !== 0) return epDiff;
+    const updDiff = Number(b.configUpdatedAtMs || 0) - Number(a.configUpdatedAtMs || 0);
+    if (updDiff !== 0) return updDiff;
     return Number(b.lastSwitchedAtMs || 0) - Number(a.lastSwitchedAtMs || 0);
   });
   const best = candidates[0];
-  const isSec = String(best.activeProjectId || "").toLowerCase() === SECONDARY_FIREBASE_CONFIG.projectId.toLowerCase();
-  _dualFbState.activeProjectId = isSec ? SECONDARY_FIREBASE_CONFIG.projectId : FIREBASE_CONFIG.projectId;
-  _dualFbState.activeRtdbUrl = isSec ? SECONDARY_RTDB_URL : PRIMARY_RTDB_URL;
+  _dualFbState.projects = _mergeProjectRegistry(best.projects);
+  const targetId = String(best.activeProjectId || "").trim().toLowerCase();
+  const matched = _dualFbState.projects.find((p) => p.projectId.toLowerCase() === targetId) || _dualFbState.projects[0];
+  _dualFbState.activeProjectId = matched.projectId;
+  _dualFbState.activeRtdbUrl = matched.rtdbUrl;
   _dualFbState.switchEpoch = Number(best.switchEpoch || 1);
   _dualFbState.lastSwitchedAtMs = Number(best.lastSwitchedAtMs || 0);
   try {
     localStorage.setItem(DUAL_FB_CACHE_KEY, JSON.stringify({
       activeProjectId: _dualFbState.activeProjectId,
       activeRtdbUrl: _dualFbState.activeRtdbUrl,
+      projects: _dualFbState.projects,
       switchEpoch: _dualFbState.switchEpoch,
       lastSwitchedAtMs: _dualFbState.lastSwitchedAtMs
     }));
@@ -974,9 +1026,10 @@ export async function getAuthTokenForUrl(targetBaseUrl, webApiKey = "") {
   if (isPrimaryRtdbUrl(targetBaseUrl)) {
     return user.getIdToken();
   }
+  const matchedProj = _findManagedProjectByUrl(targetBaseUrl);
   const effectiveKey = isSecondaryRtdbUrl(targetBaseUrl)
     ? SECONDARY_FIREBASE_CONFIG.apiKey
-    : webApiKey;
+    : (matchedProj?.webApiKey || webApiKey);
   if (effectiveKey) {
     const customTok = await getCustomRtdbToken(effectiveKey, user.email || "");
     if (customTok) return customTok;
@@ -5873,6 +5926,10 @@ export function getWebDayHolidayDetails(isoDate, holidaysList = [], sessionId = 
   const isRolledOver = Boolean(matchedHoliday?.holidayRolledOver);
   const isSundayOpen = isSunday && Boolean(matchedHoliday) && (Boolean(matchedHoliday.isSundayOpen) || Boolean(matchedHoliday.isSchoolOpen));
   const isSchoolOpenHoliday = !isSunday && Boolean(matchedHoliday) && Boolean(matchedHoliday.isSchoolOpen) && !isRolledOver;
+  const allowStudentAttendanceOnHoliday = isSchoolOpenHoliday && Boolean(matchedHoliday?.allowStudentAttendanceOnHoliday);
+  const countAsWorkingDay = isSchoolOpenHoliday && Boolean(matchedHoliday?.countAsWorkingDay);
+  const isWorkingDayOpenHoliday = isSchoolOpenHoliday && !isSundayOpen && countAsWorkingDay;
+  const allowsStudentAttendanceOnOpenHoliday = isSchoolOpenHoliday && !isSundayOpen && (allowStudentAttendanceOnHoliday || countAsWorkingDay);
   const isClosedHolidayOrSunday = (isSunday && !isSundayOpen) || (isHoliday && !isSchoolOpenHoliday && !isSundayOpen);
   const isOpenHolidayOrSunday = isSchoolOpenHoliday || isSundayOpen;
   const displayTitle = String(matchedHoliday?.title || matchedHoliday?.name || "").trim() || (isSunday ? "रविवार" : "अवकाश");
@@ -5884,10 +5941,35 @@ export function getWebDayHolidayDetails(isoDate, holidaysList = [], sessionId = 
     isSchoolOpenHoliday,
     isSundayOpen,
     isRolledOver,
+    allowStudentAttendanceOnHoliday,
+    countAsWorkingDay,
+    isWorkingDayOpenHoliday,
+    allowsStudentAttendanceOnOpenHoliday,
     isClosedHolidayOrSunday,
     isOpenHolidayOrSunday,
     displayTitle
   };
+}
+
+/**
+ * Returns true if current trusted time is strictly after school dismissal time + graceMinutes (default 30).
+ */
+export function isWebAfterSchoolDismissalPlusGrace(schoolTimingNode = null, graceMinutes = 30) {
+  try {
+    const nowDt = getWebTrustedDate(schoolTimingNode) || new Date();
+    const win = computeAttendanceTimeWindow(schoolTimingNode, nowDt);
+    const curMin = nowDt.getHours() * 60 + nowDt.getMinutes();
+    let endMin = Number(win?.schoolEndMinutes);
+    if (!Number.isFinite(endMin) || endMin <= 0) {
+      // Fallback: check common closing minute fields or default 13:30 (810 min)
+      const fallbackStr = String(schoolTimingNode?.summerEndTime || schoolTimingNode?.endTime || schoolTimingNode?.closingTime || "").trim();
+      const m = fallbackStr.match(/(\d{1,2}):(\d{2})/);
+      endMin = m ? (Number(m[1]) * 60 + Number(m[2])) : 810;
+    }
+    return curMin > (endMin + Number(graceMinutes || 0));
+  } catch {
+    return false;
+  }
 }
 
 export function pruneWebUserPresenceSessions(list = [], nowMs = getWebTrustedNowMsAlways()) {
@@ -8955,8 +9037,8 @@ function _resolvePresenceTargetBases(baseUrl) {
   const trimmed = String(baseUrl || "").trim().replace(/\/+$/, "");
   if (!trimmed || isManagedDualRtdbUrl(trimmed)) {
     const active = getActiveDualRtdbUrl();
-    const standby = active === SECONDARY_RTDB_URL ? PRIMARY_RTDB_URL : SECONDARY_RTDB_URL;
-    return active === standby ? [active] : [active, standby];
+    const list = [active, PRIMARY_RTDB_URL, SECONDARY_RTDB_URL];
+    return Array.from(new Set(list.filter(Boolean)));
   }
   return [trimmed];
 }
@@ -8987,7 +9069,8 @@ export async function pushWebTeacherPresence(session, teacherId, isOnline, useKe
   const bodyStr = JSON.stringify(payload);
   await Promise.all(bases.map(async (cleanBase) => {
     try {
-      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : (isPrimaryRtdbUrl(cleanBase) ? "" : (session.webApiKey || ""));
+      const matchedProj = _findManagedProjectByUrl(cleanBase);
+      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : (isPrimaryRtdbUrl(cleanBase) ? "" : (matchedProj?.webApiKey || session.webApiKey || ""));
       const token = await getAuthTokenForUrl(cleanBase, apiKey);
       const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
       const resp = await fetch(url, {
@@ -9198,7 +9281,8 @@ export async function pushWebUserPresence(session, isOnline, useKeepalive = fals
   const bodyStr = JSON.stringify(payload);
   await Promise.all(bases.map(async (cleanBase) => {
     try {
-      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : "";
+      const matchedProj = _findManagedProjectByUrl(cleanBase);
+      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : (matchedProj?.webApiKey || "");
       const token = await getAuthTokenForUrl(cleanBase, apiKey);
       const url = `${cleanBase}/${cleanPath}.json?auth=${encodeURIComponent(token)}`;
       const resp = await fetch(url, {
@@ -9849,8 +9933,9 @@ function renderWebAdminSystemAlert(session, alert) {
 async function checkAdminSystemAlertsForWeb(session) {
   if (!session || _vtSysAlertActiveId) return;
   try {
-    const activeUrl = (typeof _dualFbState !== "undefined" && _dualFbState?.activeRtdbUrl) ? _dualFbState.activeRtdbUrl : PRIMARY_RTDB_URL;
-    const apiKey = activeUrl === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : "";
+    const activeUrl = getActiveDualRtdbUrl();
+    const matchedProj = _findManagedProjectByUrl(activeUrl);
+    const apiKey = activeUrl === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : (matchedProj?.webApiKey || "");
     const map = await rtdbGet(activeUrl, "Admin_Settings/system_alerts", apiKey);
     if (!map || typeof map !== "object") return;
     const nowMs = Date.now();
