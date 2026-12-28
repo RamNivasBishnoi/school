@@ -41,7 +41,7 @@ export const firebaseApp = initializeApp(FIREBASE_CONFIG);
 export const auth = getAuth(firebaseApp);
 
 // Single source of truth for VidyaTrack Web Portal version (increment on every web update)
-export const WEB_PORTAL_VERSION = "2.8.194";
+export const WEB_PORTAL_VERSION = "2.8.195";
 
 // ================= WEB HINDI (hi) / ENGLISH (en) LANGUAGE MANAGER =================
 const VT_WEB_LANG_KEY = "vt_web_lang_v1";
@@ -9349,7 +9349,7 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
             <span>⚙️</span><span>विद्यालय प्रोफ़ाइल व एडमिन मोबाइल</span>
           </a>
         ` : ""}
-        <a href="./userProfile.html#subscription" class="drawer-link">
+        <a href="./userProfile.html#subscription" id="drawerSubscriptionLink" class="drawer-link" style="display:none;">
           <span>💳</span><span>मेरा सब्सक्रिप्शन व प्लान</span>
         </a>
         <a href="${BOARD_RESULTS_URL}" target="_blank" rel="noopener" class="drawer-link">
@@ -9677,6 +9677,14 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
   startWebUserPresence(session);
   checkWebSubscriptionStatus(session).then((subStatus) => {
     if (!subStatus || isMandatoryPasswordChangeActive(session)) return;
+    const drawerSubLink = document.getElementById("drawerSubscriptionLink");
+    if (drawerSubLink) {
+      const expiryMs = Number(subStatus.expiryMs || 0);
+      const remMs = expiryMs - Date.now();
+      const tenDaysMs = 10 * 24 * 60 * 60 * 1000;
+      const showSubLink = Boolean(subStatus.expired) || (expiryMs > 0 && remMs > 0 && remMs < tenDaysMs);
+      drawerSubLink.style.display = showSubLink ? "" : "none";
+    }
     if (subStatus.expired) {
       renderWebSubscriptionExpiredUi(subStatus);
     } else {
