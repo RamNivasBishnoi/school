@@ -54,6 +54,22 @@
               <input type="radio" name="hOpenMode" id="hOptOpen" value="OPEN" />
               <span id="hOptOpenText" style="color:#166534;font-weight:700;">विद्यालय खुला (School Open)</span>
             </label>
+            <div id="hOpenFlagsWrap" style="display:none;margin:6px 0 4px 20px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;">
+              <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;margin-bottom:6px;min-height:34px;">
+                <input type="checkbox" id="hAllowStuAtt" style="margin-top:3px;" />
+                <span>
+                  <strong style="display:block;font-size:12.5px;color:#0f172a;">विद्यार्थी हाजिरी अनुमति (Student Attendance)</strong>
+                  <small style="font-size:11px;color:#475569;">इस खुले अवकाश पर विद्यार्थी उपस्थिति सुरक्षित रूप से दर्ज/अपडेट करें</small>
+                </span>
+              </label>
+              <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;min-height:34px;">
+                <input type="checkbox" id="hCountWorking" style="margin-top:3px;" />
+                <span>
+                  <strong style="display:block;font-size:12.5px;color:#0f172a;">Working Day (कार्यदिवस मानें)</strong>
+                  <small style="font-size:11px;color:#475569;">मासिक सारांश व उपस्थिति रिपोर्ट में कार्यदिवस के रूप में गिनती करें</small>
+                </span>
+              </label>
+            </div>
             <div id="hModeNote" style="font-size:11.5px;color:#475569;margin-top:4px;display:none;"></div>
           </div>
           <div class="form-group">
@@ -110,8 +126,14 @@
       const hOptClosedEl = document.getElementById("hOptClosed");
       const hOptOpenEl = document.getElementById("hOptOpen");
       const hOptOpenTextEl = document.getElementById("hOptOpenText");
+      const hOpenFlagsWrapEl = document.getElementById("hOpenFlagsWrap");
+      const hAllowStuAttEl = document.getElementById("hAllowStuAtt");
+      const hCountWorkingEl = document.getElementById("hCountWorking");
       const hModeNoteEl = document.getElementById("hModeNote");
       const hTitleEl = document.getElementById("hTitle");
+      const hDescEl = document.getElementById("hDesc");
+      const modalTitleEl = modal.querySelector(".modal-header h3");
+      let editingHolidayId = null;
 
       const isSingleSundaySelected = () => {
         const s = hStartEl.value;
@@ -126,6 +148,9 @@
         if (sunOnly) {
           hOptOpenEl.checked = true;
           hOptClosedEl.disabled = true;
+          hAllowStuAttEl.checked = false;
+          hCountWorkingEl.checked = false;
+          hOpenFlagsWrapEl.style.display = "none";
           hOptOpenTextEl.textContent = "विद्यालय खुला (Sunday — केवल अध्यापक हाजिरी)";
           hModeNoteEl.textContent = "नोट: रविवार को केवल 'विद्यालय खुला' विकल्प चुना जा सकता है। विद्यार्थी हाजिरी बंद रहेगी।";
           hModeNoteEl.style.color = "#c2410c";
@@ -135,10 +160,15 @@
           hOptClosedEl.disabled = false;
           hOptOpenTextEl.textContent = "विद्यालय खुला (School Open)";
           if (hOptOpenEl.checked) {
-            hModeNoteEl.textContent = "नोट: इस अवकाश के दिन विद्यालय खुलेगा। अगले सप्ताह की हाजिरी सेव होने पर होमवर्क चेक सुरक्षित रहते हुए अवकाश लागू होगा।";
+            hOpenFlagsWrapEl.style.display = "block";
+            const hasSpecialFlags = hAllowStuAttEl.checked || hCountWorkingEl.checked;
+            hModeNoteEl.textContent = hasSpecialFlags
+              ? "नोट: इन विकल्पों से पुरानी सहेजी गई उपस्थिति सुरक्षित रहेगी और रिपोर्ट/कार्यदिवस तुरंत अपडेट होंगे।"
+              : "नोट: इस अवकाश के दिन विद्यालय खुलेगा। अगले सप्ताह की हाजिरी सेव होने पर होमवर्क चेक सुरक्षित रहते हुए अवकाश लागू होगा।";
             hModeNoteEl.style.color = "#475569";
             hModeNoteEl.style.display = "block";
           } else {
+            hOpenFlagsWrapEl.style.display = "none";
             hModeNoteEl.style.display = "none";
           }
         }
@@ -148,17 +178,47 @@
       hEndEl.addEventListener("change", syncHolidayModeUi);
       hOptClosedEl.addEventListener("change", syncHolidayModeUi);
       hOptOpenEl.addEventListener("change", syncHolidayModeUi);
+      hAllowStuAttEl.addEventListener("change", syncHolidayModeUi);
+      hCountWorkingEl.addEventListener("change", syncHolidayModeUi);
 
-      addBtn.addEventListener("click", () => {
+      const openAddHolidayModal = () => {
+        editingHolidayId = null;
         form.reset();
+        modalTitleEl.textContent = "➕ नया अवकाश जोड़ें";
+        saveBtn.textContent = "💾 सहेजें";
         const today = getWebTrustedTodayIso();
         hStartEl.value = today;
         hEndEl.value = today;
         hOptClosedEl.checked = true;
+        hAllowStuAttEl.checked = false;
+        hCountWorkingEl.checked = false;
         errBox.style.display = "none";
         syncHolidayModeUi();
         modal.classList.add("open");
-      });
+      };
+
+      const openEditHolidayModal = (h) => {
+        editingHolidayId = Number(h.id);
+        form.reset();
+        modalTitleEl.textContent = "✏️ अवकाश संपादित करें";
+        saveBtn.textContent = "💾 अपडेट करें";
+        hTitleEl.value = String(h.title || h.name || "");
+        hStartEl.value = String(h.startDate || h.date || "").slice(0, 10);
+        hEndEl.value = String(h.endDate || h.startDate || h.date || "").slice(0, 10);
+        hDescEl.value = String(h.description || "");
+        if (h.isSchoolOpen || h.isSundayOpen) {
+          hOptOpenEl.checked = true;
+        } else {
+          hOptClosedEl.checked = true;
+        }
+        hAllowStuAttEl.checked = Boolean(h.allowStudentAttendanceOnHoliday);
+        hCountWorkingEl.checked = Boolean(h.countAsWorkingDay);
+        errBox.style.display = "none";
+        syncHolidayModeUi();
+        modal.classList.add("open");
+      };
+
+      addBtn.addEventListener("click", openAddHolidayModal);
 
       let holidaysList = [];
 
@@ -173,11 +233,12 @@
           return;
         }
 
+        const canEdit = session.role === "STANDARD_USER";
         mount.innerHTML = `
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>दिनांक</th><th>अवकाश का नाम</th><th>विवरण</th><th>स्थिति</th></tr>
+                <tr><th>दिनांक</th><th>अवकाश का नाम</th><th>विवरण</th><th>स्थिति</th>${canEdit ? `<th>कार्रवाई</th>` : ""}</tr>
               </thead>
               <tbody>
                 ${sorted.map((h) => {
@@ -191,12 +252,19 @@
                       : h.isSchoolOpen
                         ? `<span class="badge badge-success" style="margin-left:6px;">विद्यालय खुला</span>`
                         : "";
+                  const stuBadge = (!h.isSundayOpen && !h.holidayRolledOver && h.allowStudentAttendanceOnHoliday)
+                    ? `<span class="badge" style="margin-left:6px;background:#e3f2fd;color:#0d47a1;">विद्यार्थी हाजिरी ✓</span>`
+                    : "";
+                  const wdBadge = (!h.isSundayOpen && !h.holidayRolledOver && h.countAsWorkingDay)
+                    ? `<span class="badge" style="margin-left:6px;background:#ede7f6;color:#4527a0;">Working Day ✓</span>`
+                    : "";
                   return `
                     <tr>
                       <td><strong>${escapeHtml(st)}</strong>${en && en !== st ? ` से ${escapeHtml(en)}` : ""}</td>
-                      <td><strong>${escapeHtml(h.title || h.name || "-")}</strong>${modeBadge}</td>
+                      <td><strong>${escapeHtml(h.title || h.name || "-")}</strong>${modeBadge}${stuBadge}${wdBadge}</td>
                       <td>${escapeHtml(h.description || "-")}</td>
                       <td><span class="badge ${isUpcoming ? "badge-success" : "badge-warn"}">${isUpcoming ? "आगामी" : "पूर्ण"}</span></td>
+                      ${canEdit ? `<td><button type="button" class="btn btn-sm btn-soft edit-holiday-btn" data-id="${escapeHtml(h.id)}">✏️ एडिट</button></td>` : ""}
                     </tr>
                   `;
                 }).join("")}
@@ -204,57 +272,79 @@
             </table>
           </div>
         `;
+        if (canEdit) {
+          mount.querySelectorAll(".edit-holiday-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = Number(btn.getAttribute("data-id"));
+              const target = holidaysList.find((x) => Number(x.id) === id);
+              if (target) openEditHolidayModal(target);
+            });
+          });
+        }
       };
 
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         errBox.style.display = "none";
-        const title = document.getElementById("hTitle").value.trim();
-        const startDate = document.getElementById("hStart").value;
-        const endDate = document.getElementById("hEnd").value || startDate;
+        const title = hTitleEl.value.trim();
+        const startDate = hStartEl.value;
+        const endDate = hEndEl.value || startDate;
         if (!title || !startDate) {
           errBox.textContent = "कृपया अवकाश का नाम और दिनांक दर्ज करें।";
           errBox.style.display = "block";
           return;
         }
 
+        const isEdit = editingHolidayId !== null;
         saveBtn.disabled = true;
-        saveBtn.textContent = "सहेजा जा रहा है...";
+        saveBtn.textContent = isEdit ? "अपडेट हो रहा है..." : "सहेजा जा रहा है...";
         try {
-          const targetId = await allocateNextEntityId(session, "maxHolidayId", holidaysList);
-        const sunOnly = isSingleSundaySelected();
-        const isSchoolOpen = sunOnly || hOptOpenEl.checked;
-        const isSundayOpen = sunOnly;
-        const payload = {
-          id: targetId,
-          sessionId: Number(session.activeSessionId || 1),
-          currentSessionId: Number(session.activeSessionId || 1),
-          title: title || (sunOnly ? "रविवार (विद्यालय खुला)" : ""),
-          startDate,
-          endDate,
-          description: document.getElementById("hDesc").value.trim(),
-          isSchoolOpen,
-          isSundayOpen,
-          holidayRolledOver: false,
-          updatedAt: Date.now()
-        };
+          const existing = isEdit ? holidaysList.find((x) => Number(x.id) === editingHolidayId) : null;
+          const targetId = isEdit ? editingHolidayId : await allocateNextEntityId(session, "maxHolidayId", holidaysList);
+          const sunOnly = isSingleSundaySelected();
+          const isSchoolOpen = sunOnly || hOptOpenEl.checked;
+          const isSundayOpen = sunOnly;
+          const allowStudentAttendanceOnHoliday = isSchoolOpen && !isSundayOpen && hAllowStuAttEl.checked;
+          const countAsWorkingDay = isSchoolOpen && !isSundayOpen && hCountWorkingEl.checked;
+          const payload = {
+            ...(existing || {}),
+            id: targetId,
+            sessionId: Number(existing?.sessionId || session.activeSessionId || 1),
+            currentSessionId: Number(existing?.currentSessionId || session.activeSessionId || 1),
+            title: title || (sunOnly ? "रविवार (विद्यालय खुला)" : ""),
+            startDate,
+            endDate,
+            description: hDescEl.value.trim(),
+            isSchoolOpen,
+            isSundayOpen,
+            holidayRolledOver: (allowStudentAttendanceOnHoliday || countAsWorkingDay) ? false : Boolean(existing?.holidayRolledOver),
+            allowStudentAttendanceOnHoliday,
+            countAsWorkingDay,
+            updatedAt: Date.now()
+          };
           await saveSchoolEntityItem(session, "holidays", targetId, payload);
-          holidaysList.push(payload);
+          if (isEdit) {
+            const idx = holidaysList.findIndex((x) => Number(x.id) === targetId);
+            if (idx >= 0) holidaysList[idx] = payload;
+            else holidaysList.push(payload);
+          } else {
+            holidaysList.push(payload);
+          }
           logWebActivity(
             session,
-            "ADD_HOLIDAY",
-            `अवकाश '${title}' (${startDate} से ${endDate}) जोड़ा गया`,
+            isEdit ? "EDIT_HOLIDAY" : "ADD_HOLIDAY",
+            `अवकाश '${title}' (${startDate} से ${endDate}) ${isEdit ? "अपडेट किया गया" : "जोड़ा गया"}`,
             `${title} (${startDate})`
           ).catch(() => {});
           closeModal();
           renderHolidays();
-          showToast("नया अवकाश जुड़ गया ✓");
+          showToast(isEdit ? "अवकाश अपडेट हो गया ✓" : "नया अवकाश जुड़ गया ✓");
         } catch (err) {
           errBox.textContent = err.message || "त्रुटि आई।";
           errBox.style.display = "block";
         } finally {
           saveBtn.disabled = false;
-          saveBtn.textContent = "💾 सहेजें";
+          saveBtn.textContent = isEdit ? "💾 अपडेट करें" : "💾 सहेजें";
         }
       });
 
