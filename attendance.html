@@ -686,18 +686,28 @@
         return st !== "LEFT" && st !== "INACTIVE";
       };
 
-      const buildHolidayMap = () => {
+      const buildHolidayMetaMap = () => {
         const map = new Map();
         holidaysList.forEach((h) => {
           const start = toIsoDate(h.startDate || h.date);
           const end = toIsoDate(h.endDate || h.startDate || h.date);
           const title = String(h.title || h.name || h.holidayName || "अवकाश").trim();
+          const isSchoolOpen = Boolean(h.isSchoolOpen);
+          const isSundayOpen = Boolean(h.isSundayOpen);
           if (!start) return;
           const d = new Date(`${start}T00:00:00`);
           const dEnd = end ? new Date(`${end}T00:00:00`) : d;
           for (let cur = new Date(d), guard = 0; cur <= dEnd && guard < 180; cur.setDate(cur.getDate() + 1), guard++) {
-            map.set(getLocalIsoDate(cur), title);
+            map.set(getLocalIsoDate(cur), { title, isSchoolOpen, isSundayOpen });
           }
+        });
+        return map;
+      };
+
+      const buildHolidayMap = () => {
+        const map = new Map();
+        buildHolidayMetaMap().forEach((meta, iso) => {
+          map.set(iso, meta.title);
         });
         return map;
       };
@@ -785,6 +795,17 @@
             openDayBannerMsg,
             bannerClass: "att-banner-warn",
             message: `🔒 ${openDayBannerMsg} — Sunday को राजकीय अवकाश होता है, विद्यार्थी हाजिरी बंद है।`,
+            dInfo
+          };
+        }
+        if (dInfo.isSchoolOpenHoliday && !isTeacherEntry && !dInfo.isToday) {
+          return {
+            allowed: false,
+            hideSaveActions: true,
+            isClosedList: false,
+            openDayBannerMsg: `अवकाश (${dInfo.displayHolidayTitle || "अवकाश"}) में विद्यालय खुला था — विद्यार्थी उपस्थिति केवल उसी दिन दर्ज की जा सकती है (यह दिन कार्यदिवस व रिपोर्ट गणना में शामिल नहीं होगा)।`,
+            bannerClass: "att-banner-warn",
+            message: `🔒 ${dInfo.displayHolidayTitle || "अवकाश"} के दिन विद्यालय खुला होने पर विद्यार्थी उपस्थिति केवल उसी दिन दर्ज की जा सकती है।`,
             dInfo
           };
         }
@@ -1851,14 +1872,29 @@
         const dispDate = formatDisplayDate(isoDate);
 
         if (scopeVal === "ALL_STUDENTS") {
+          const dayInfo = getDateRestrictionInfo(isoDate);
+          const isNonWorkingDay = dayInfo.isSunday || dayInfo.isHoliday;
+          const holBannerHtml = isNonWorkingDay
+            ? `<div style="margin-bottom:10px;padding:9px 12px;border-radius:8px;background:#fff3e0;border:1px solid #ffb74d;color:#bf360c;font-size:12.5px;font-weight:700;">${escapeHtml(
+                dayInfo.isSchoolOpenHoliday
+                  ? `अवकाश: ${dayInfo.displayHolidayTitle} (विद्यालय खुला) — यह दिन कार्यदिवस व विद्यार्थी उपस्थिति रिपोर्ट/परीक्षा परिणाम गणना में शामिल नहीं है।`
+                  : dayInfo.isSundayOpen
+                    ? "रविवार (विद्यालय खुला) — यह दिन विद्यार्थी कार्यदिवस व रिपोर्ट गणना में शामिल नहीं है।"
+                    : dayInfo.isHoliday
+                      ? `अवकाश: ${dayInfo.displayHolidayTitle} — कार्यदिवस व रिपोर्ट गणना में शामिल नहीं।`
+                      : "रविवार (राजकीय अवकाश) — कार्यदिवस व रिपोर्ट गणना में शामिल नहीं।"
+              )}</div>`
+            : "";
           const activeStudents = studentsList.filter(isActiveStudent);
           const dateMap = new Map();
-          attendanceList.forEach((a) => {
-            const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
-            if (isStu && normalizeDateMatches(a, isoDate)) {
-              dateMap.set(Number(a.targetId ?? a.studentId), normalizeStatus(a));
-            }
-          });
+          if (!isNonWorkingDay) {
+            attendanceList.forEach((a) => {
+              const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+              if (isStu && normalizeDateMatches(a, isoDate)) {
+                dateMap.set(Number(a.targetId ?? a.studentId), normalizeStatus(a));
+              }
+            });
+          }
 
           let totalAll = 0, pAll = 0, aAll = 0, lAll = 0, hdAll = 0;
           const rows = allClassesList.map((c) => {
@@ -1874,17 +1910,17 @@
               else pending++;
             });
             totalAll += stus.length; pAll += p; aAll += a; lAll += l; hdAll += hd;
-            const pct = stus.length > 0 ? Math.round(((p + hd * 0.5) * 100) / stus.length) : 0;
+            const pct = (!isNonWorkingDay && stus.length > 0) ? Math.round(((p + hd * 0.5) * 100) / stus.length) : 0;
             const lbl = `${c.className || `Class ${cid}`}${c.section ? ` (${c.section})` : ""}`;
             return { lbl, total: stus.length, p, a, l, hd, pending, pct };
           });
 
-          const totalPct = totalAll > 0 ? Math.round(((pAll + hdAll * 0.5) * 100) / totalAll) : 0;
+          const totalPct = (!isNonWorkingDay && totalAll > 0) ? Math.round(((pAll + hdAll * 0.5) * 100) / totalAll) : 0;
           kpiEl.innerHTML = `
             <div class="kpi-card"><div class="kpi-label">कुल विद्यार्थी</div><div class="kpi-value">${totalAll}</div></div>
             <div class="kpi-card"><div class="kpi-label">उपस्थित (P)</div><div class="kpi-value" style="color:#065f46;">${pAll}${hdAll > 0 ? ` <small style="font-size:12px;">(+${hdAll} HD)</small>` : ""}</div></div>
             <div class="kpi-card"><div class="kpi-label">अनुपस्थित (A)</div><div class="kpi-value" style="color:#991b1b;">${aAll}</div></div>
-            <div class="kpi-card"><div class="kpi-label">अवकाश (L) / %</div><div class="kpi-value">${lAll} • ${totalPct}%</div></div>
+            <div class="kpi-card"><div class="kpi-label">अवकाश (L) / %</div><div class="kpi-value">${isNonWorkingDay ? "गणना से बाहर" : `${lAll} • ${totalPct}%`}</div></div>
           `;
 
           const coreTable = `
@@ -1926,12 +1962,14 @@
               </tfoot>
             </table>
           `;
-          mount.innerHTML = `<div class="table-wrap">${coreTable}</div>`;
+          mount.innerHTML = `${holBannerHtml}<div class="table-wrap">${coreTable}</div>`;
           latestReportPrint = {
             title: "दैनिक उपस्थिति सारांश रिपोर्ट",
-            subtitle: `दिनांक: ${dispDate} • कुल उपस्थित: ${pAll}/${totalAll} (${totalPct}%)`,
-            metaItems: [`दिनांक: ${dispDate}`, `कुल विद्यार्थी: ${totalAll}`, `उपस्थिति: ${totalPct}%`],
-            bodyHtml: `${coreTable}${PDF_SIGNATURES_HTML}`,
+            subtitle: isNonWorkingDay
+              ? `दिनांक: ${dispDate} • ${dayInfo.isSchoolOpenHoliday ? `${dayInfo.displayHolidayTitle} (विद्यालय खुला — गणना से बाहर)` : (dayInfo.displayHolidayTitle || "अवकाश")}`
+              : `दिनांक: ${dispDate} • कुल उपस्थित: ${pAll}/${totalAll} (${totalPct}%)`,
+            metaItems: [`दिनांक: ${dispDate}`, `कुल विद्यार्थी: ${totalAll}`, isNonWorkingDay ? "स्थिति: गणना से बाहर" : `उपस्थिति: ${totalPct}%`],
+            bodyHtml: `${holBannerHtml}${coreTable}${PDF_SIGNATURES_HTML}`,
             landscape: false,
             extraCss: REPORT_PRINT_CSS,
             activityLabel: `Daily Summary | ${dispDate}`
@@ -1999,6 +2037,19 @@
         }
 
         // Specific Class Daily Report
+        const clsDayInfo = getDateRestrictionInfo(isoDate);
+        const clsIsNonWorking = clsDayInfo.isSunday || clsDayInfo.isHoliday;
+        const clsHolBannerHtml = clsIsNonWorking
+          ? `<div style="margin-bottom:10px;padding:9px 12px;border-radius:8px;background:#fff3e0;border:1px solid #ffb74d;color:#bf360c;font-size:12.5px;font-weight:700;">${escapeHtml(
+              clsDayInfo.isSchoolOpenHoliday
+                ? `अवकाश: ${clsDayInfo.displayHolidayTitle} (विद्यालय खुला) — यह दिन कार्यदिवस व विद्यार्थी उपस्थिति रिपोर्ट/परीक्षा परिणाम गणना में शामिल नहीं है।`
+                : clsDayInfo.isSundayOpen
+                  ? "रविवार (विद्यालय खुला) — यह दिन विद्यार्थी कार्यदिवस व रिपोर्ट गणना में शामिल नहीं है।"
+                  : clsDayInfo.isHoliday
+                    ? `अवकाश: ${clsDayInfo.displayHolidayTitle} — कार्यदिवस व रिपोर्ट गणना में शामिल नहीं।`
+                    : "रविवार (राजकीय अवकाश) — कार्यदिवस व रिपोर्ट गणना में शामिल नहीं।"
+            )}</div>`
+          : "";
         const cid = Number(scopeVal.replace("CLASS:", "") || 0);
         const clsObj = allClassesList.find((c) => Number(c.id) === cid);
         const clsName = clsObj ? `${clsObj.className || `Class ${cid}`}${clsObj.section ? ` (${clsObj.section})` : ""}` : `Class #${cid}`;
@@ -2007,12 +2058,14 @@
           .sort((a, b) => Number(a.rollNo || 999999) - Number(b.rollNo || 999999) || String(a.fullName || "").localeCompare(String(b.fullName || "")));
 
         const dateMap = new Map();
-        attendanceList.forEach((a) => {
-          const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
-          if (isStu && normalizeDateMatches(a, isoDate)) {
-            dateMap.set(Number(a.targetId ?? a.studentId), a);
-          }
-        });
+        if (!clsIsNonWorking) {
+          attendanceList.forEach((a) => {
+            const isStu = !a.targetType || String(a.targetType).toUpperCase() === "STUDENT";
+            if (isStu && normalizeDateMatches(a, isoDate)) {
+              dateMap.set(Number(a.targetId ?? a.studentId), a);
+            }
+          });
+        }
 
         let p = 0, a = 0, l = 0, hd = 0;
         const rowsHtml = stus.map((stu) => {
@@ -2022,23 +2075,26 @@
           else if (st === "ABSENT") a++;
           else if (st === "LEAVE") l++;
           else if (st === "HALF_DAY") hd++;
-          const badgeCls = st === "PRESENT" ? "badge-success" : st === "ABSENT" ? "badge-danger" : st === "LEAVE" ? "badge-primary" : "badge-warn";
+          const badgeCls = clsIsNonWorking ? "badge-warn" : (st === "PRESENT" ? "badge-success" : st === "ABSENT" ? "badge-danger" : st === "LEAVE" ? "badge-primary" : "badge-warn");
+          const statusTxt = clsIsNonWorking
+            ? (clsDayInfo.isSchoolOpenHoliday ? `${clsDayInfo.displayHolidayTitle} (विद्यालय खुला)` : (clsDayInfo.displayHolidayTitle || "अवकाश"))
+            : hindiStatusLabel(st, rec);
           return `
             <tr>
               <td class="center"><strong>${escapeHtml(stu.rollNo || "-")}</strong></td>
               <td><strong>${escapeHtml(stu.fullName || "-")}</strong><br><small style="color:var(--text-muted);">${escapeHtml(stu.fatherName || "")}</small></td>
               <td class="center">${escapeHtml(stu.admissionNo || "-")}</td>
-              <td><span class="badge ${badgeCls}">${escapeHtml(hindiStatusLabel(st, rec))}</span></td>
+              <td><span class="badge ${badgeCls}">${escapeHtml(statusTxt)}</span></td>
             </tr>
           `;
         }).join("");
 
-        const pct = stus.length > 0 ? Math.round(((p + hd * 0.5) * 100) / stus.length) : 0;
+        const pct = (!clsIsNonWorking && stus.length > 0) ? Math.round(((p + hd * 0.5) * 100) / stus.length) : 0;
         kpiEl.innerHTML = `
           <div class="kpi-card"><div class="kpi-label">कुल विद्यार्थी</div><div class="kpi-value">${stus.length}</div></div>
           <div class="kpi-card"><div class="kpi-label">उपस्थित (P)</div><div class="kpi-value" style="color:#065f46;">${p}${hd > 0 ? ` <small style="font-size:12px;">(+${hd} HD)</small>` : ""}</div></div>
           <div class="kpi-card"><div class="kpi-label">अनुपस्थित (A)</div><div class="kpi-value" style="color:#991b1b;">${a}</div></div>
-          <div class="kpi-card"><div class="kpi-label">अवकाश (L) / %</div><div class="kpi-value">${l} • ${pct}%</div></div>
+          <div class="kpi-card"><div class="kpi-label">अवकाश (L) / %</div><div class="kpi-value">${clsIsNonWorking ? "गणना से बाहर" : `${l} • ${pct}%`}</div></div>
         `;
 
         const coreTable = `
@@ -2047,12 +2103,14 @@
             <tbody>${rowsHtml || `<tr><td colspan="4">कोई विद्यार्थी नहीं</td></tr>`}</tbody>
           </table>
         `;
-        mount.innerHTML = `<div class="table-wrap">${coreTable}</div>`;
+        mount.innerHTML = `${clsHolBannerHtml}<div class="table-wrap">${coreTable}</div>`;
         latestReportPrint = {
           title: `दैनिक उपस्थिति रिपोर्ट — ${clsName}`,
-          subtitle: `दिनांक: ${dispDate} • उपस्थित: ${p}/${stus.length} (${pct}%)`,
+          subtitle: clsIsNonWorking
+            ? `दिनांक: ${dispDate} • ${clsDayInfo.isSchoolOpenHoliday ? `${clsDayInfo.displayHolidayTitle} (विद्यालय खुला — गणना से बाहर)` : (clsDayInfo.displayHolidayTitle || "अवकाश")}`
+            : `दिनांक: ${dispDate} • उपस्थित: ${p}/${stus.length} (${pct}%)`,
           metaItems: [`कक्षा: ${clsName}`, `दिनांक: ${dispDate}`, `कुल छात्र: ${stus.length}`],
-          bodyHtml: `${coreTable}${PDF_SIGNATURES_HTML}`,
+          bodyHtml: `${clsHolBannerHtml}${coreTable}${PDF_SIGNATURES_HTML}`,
           landscape: false,
           extraCss: REPORT_PRINT_CSS,
           activityLabel: `Daily ${clsName} | ${dispDate}`
@@ -2113,7 +2171,9 @@
         const month = Number(moStr);
         const reportMonthIdx = year * 12 + (month - 1);
         const daysInMonth = new Date(year, month, 0).getDate();
-        const holidayMap = buildHolidayMap();
+        const holidayMetaMap = buildHolidayMetaMap();
+        const holidayMap = new Map();
+        holidayMetaMap.forEach((meta, iso) => holidayMap.set(iso, meta.title));
         const monthLabel = `${MONTH_NAMES_HI[month - 1] || moStr} - ${year}`;
 
         const isTeacherScope = scopeVal === "ALL_TEACHERS" || scopeVal === "SELF_TEACHER";
@@ -2224,8 +2284,13 @@
           const rDay = Number(iso.slice(8, 10));
           const mIdx = rYear * 12 + (rMonth - 1);
 
-          // Store selected month cells for day-by-day grid with exact M1/M2 orientation
-          if (mIdx === reportMonthIdx && rDay >= 1 && rDay <= daysInMonth) {
+          const dt = new Date(rYear, rMonth - 1, rDay);
+          const isSunDate = !Number.isNaN(dt.getTime()) && dt.getDay() === 0;
+          const isHolDate = holidayMap.has(iso);
+
+          // Store selected month cells for day-by-day grid with exact M1/M2 orientation.
+          // For STUDENTS: exclude Sundays & ALL holidays (including school-open-on-holiday) so they never inflate P/A/L/HD/%.
+          if (mIdx === reportMonthIdx && rDay >= 1 && rDay <= daysInMonth && (isTeacherScope || (!isSunDate && !isHolDate))) {
             const st = normalizeStatus(a);
             if (st) {
               const pair = extractMeetingPair(a);
@@ -2235,9 +2300,8 @@
 
           // Exclude future months, Sundays, and Holidays from Working Days & Average Attendance
           if (mIdx > reportMonthIdx) return;
-          const dt = new Date(rYear, rMonth - 1, rDay);
-          if (Number.isNaN(dt.getTime()) || dt.getDay() === 0) return;
-          if (holidayMap.has(iso)) return;
+          if (Number.isNaN(dt.getTime()) || isSunDate) return;
+          if (isHolDate) return;
 
           const mt = computeRecordMeetings(a);
           if (mIdx === reportMonthIdx) {
@@ -2265,15 +2329,24 @@
         const avgTotal = wdTotal > 0 ? attDaysTotal / wdTotal : 0;
 
         const dayMeta = [];
+        const monthHolidayNotes = [];
         let calendarWorkingDays = 0;
         const perDayPresentCounts = new Array(daysInMonth).fill(0);
         for (let d = 1; d <= daysInMonth; d++) {
           const dIso = `${ym}-${String(d).padStart(2, "0")}`;
           const isSun = new Date(year, month - 1, d).getDay() === 0;
-          const holTitle = holidayMap.get(dIso) || "";
+          const hMeta = holidayMetaMap.get(dIso) || null;
+          const holTitle = hMeta?.title || "";
+          const isOpenNonSunHol = Boolean(hMeta && hMeta.isSchoolOpen && !isSun);
+          const holDisplayLabel = holTitle
+            ? (isOpenNonSunHol && !holTitle.includes("विद्यालय खुला") ? `${holTitle} (विद्यालय खुला)` : holTitle)
+            : "";
           const isHol = Boolean(holTitle);
           if (!isSun && !isHol) calendarWorkingDays++;
-          dayMeta.push({ d, dIso, isSun, isHol, holTitle });
+          if (isHol) {
+            monthHolidayNotes.push(`${String(d).padStart(2, "0")} ${holDisplayLabel}`);
+          }
+          dayMeta.push({ d, dIso, isSun, isHol, holTitle: holDisplayLabel, isOpenNonSunHol });
         }
 
         let grandP = 0, grandA = 0, grandL = 0, grandHd = 0, grandMarked = 0;
@@ -2442,10 +2515,15 @@
           </div>
         `;
 
+        const monthHolidaysBarHtml = (!isTeacherScope && monthHolidayNotes.length > 0)
+          ? `<div style="font-size:11px;font-weight:700;color:#bf360c;background:#fff3e0;border:1px solid #ffcc80;border-radius:6px;padding:5px 8px;margin-bottom:6px;">इस माह के अवकाश (कार्यदिवस/हाजिरी गणना में शामिल नहीं): ${escapeHtml(monthHolidayNotes.join(" • "))}</div>`
+          : "";
+
         const legendHtml = `
           <div class="pdf-legend" style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">
             संकेत: <strong style="color:#065f46;">1|2</strong> = उपस्थित मीटिंग क्रमांक &nbsp;|&nbsp; <strong style="color:#9a3412;">5|A</strong> = हाफ-डे &nbsp;|&nbsp; <strong style="color:#991b1b;">A</strong> = अनुपस्थित &nbsp;|&nbsp; <strong style="color:#1d4ed8;">L</strong> = अवकाश &nbsp;|&nbsp; <strong style="color:#92400e;">S</strong> = रविवार &nbsp;|&nbsp; <strong style="color:#5b21b6;">H</strong> = घोषित अवकाश &nbsp;|&nbsp; <strong>गत P</strong> = गत माह उपस्थित दिवस &nbsp;|&nbsp; <strong>कुल P</strong> = कुल सत्र उपस्थित दिवस
           </div>
+          ${monthHolidaysBarHtml}
         `;
 
         const footerCells = dayMeta.map((dm, dIdx) => {
