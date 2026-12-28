@@ -257,6 +257,66 @@ function isGirlStudent(stu) {
     g.includes("लड़की") || g.includes("बालिका") || g.includes("छात्रा") || g.includes("महिला") || g.includes("स्त्री");
 }
 
+const LAST_LAYOUT_STORAGE_PREFIX = "vt_last_marks_list_layout_v1_";
+
+function parseSelectedRowsSet(spec) {
+  const raw = String(spec || "").trim();
+  if (!raw) return null; // null = all rows
+  const set = new Set();
+  raw.split(/[\s,;]+/).forEach((tok) => {
+    if (!tok) return;
+    const rangeMatch = tok.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (rangeMatch) {
+      const a = Number(rangeMatch[1]);
+      const b = Number(rangeMatch[2]);
+      if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) {
+        const lo = Math.min(a, b);
+        const hi = Math.max(a, b);
+        for (let i = lo; i <= Math.min(hi, 1000); i++) set.add(i);
+      }
+      return;
+    }
+    const n = Number(tok);
+    if (Number.isFinite(n) && n > 0) set.add(Math.floor(n));
+  });
+  return set.size > 0 ? set : null;
+}
+
+function saveLastMarksListLayout(classId, state) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const payload = {
+      isSingleColumn: Boolean(state.isSingleColumn),
+      rowsPerColumn: Number(state.rowsPerColumn || 30),
+      rowHeight: Number(state.rowHeight || 22),
+      fontSize: Number(state.fontSize || 8.5),
+      testColumnCount: state.testColumnCount === 4 ? 4 : 5,
+      test1Label: String(state.test1Label || ""),
+      test2Label: String(state.test2Label || ""),
+      halfYearlyLabel: String(state.halfYearlyLabel || ""),
+      test3Label: String(state.test3Label || ""),
+      test5Label: String(state.test5Label || ""),
+      fillRemainingRowsWithBlanks: Boolean(state.fillRemainingRowsWithBlanks),
+      blankRowsCount: Number(state.blankRowsCount || 63),
+      selectedSubjectId: Number(state.selectedSubjectId || 0),
+      savedAt: Date.now()
+    };
+    localStorage.setItem(`${LAST_LAYOUT_STORAGE_PREFIX}${classId || "default"}`, JSON.stringify(payload));
+  } catch (_) {}
+}
+
+function loadLastMarksListLayout(classId) {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(`${LAST_LAYOUT_STORAGE_PREFIX}${classId || "default"}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function buildMarksListPrintableHtml({
   schoolClass,
   students = [],
@@ -281,7 +341,7 @@ function buildMarksListPrintableHtml({
     const label = String(t || "").trim();
     if (!label) return;
     const effMax = String(rawMaxes[idx] || "").trim() || (config.autoMaxMarksFromSubject ? String(autoMaxes[idx] || "").trim() : "");
-    activeCols.push({ label, max: effMax });
+    activeCols.push({ label, max: effMax, slotIdx: idx });
   });
 
   const numericMaxes = activeCols.map((c) => Number(c.max)).filter((n) => Number.isFinite(n) && n > 0);
@@ -295,6 +355,22 @@ function buildMarksListPrintableHtml({
   const creditScale = Number(config.creditScale || 0.85);
   const creditOpacity = Number(config.creditOpacity || 0.85);
   const subId = Number(config.selectedSubjectId || 0);
+
+  // Overprint / Overlay layer controls (all default to full print when overlayMode is false)
+  const overlayOn = Boolean(config.overlayMode);
+  const printPageHeader = overlayOn ? config.printPageHeader !== false : true;
+  const printTableBorders = overlayOn ? config.printTableBorders !== false : true;
+  const printTableHeaders = overlayOn ? config.printTableHeaders !== false : true;
+  const printSerialAndRoll = overlayOn ? config.printSerialAndRoll !== false : true;
+  const printStudentNames = overlayOn ? config.printStudentNames !== false : true;
+  const printMarks = overlayOn ? config.printMarks !== false : true;
+  const printTotalColumn = overlayOn ? config.printTotalColumn !== false : true;
+  const printFooter = overlayOn ? config.printFooter !== false : true;
+  const examColMask = Array.isArray(config.printExamColMask) ? config.printExamColMask : [true, true, true, true, true];
+  const whiteoutOn = overlayOn && Boolean(config.whiteoutUpdatedCells);
+  const rowsFilterSet = overlayOn ? parseSelectedRowsSet(config.selectedRowsFilter) : null;
+  const offsetXMm = overlayOn ? Math.max(-15, Math.min(15, Number(config.overlayOffsetXMm || 0))) : 0;
+  const offsetYMm = overlayOn ? Math.max(-15, Math.min(15, Number(config.overlayOffsetYMm || 0))) : 0;
 
   let totalRows = 0;
   if (blankOnly) {
@@ -318,13 +394,20 @@ function buildMarksListPrintableHtml({
     for (let i = 0; i < count; i++) {
       const globalIdx = startIdx + i;
       const sr = globalIdx + 1;
+      const rowAllowed = !rowsFilterSet || rowsFilterSet.has(sr);
       const stu = !blankOnly && globalIdx < sortedStudents.length ? sortedStudents[globalIdx] : null;
-      const nameTxt = stu ? escapeHtml(formatStudentName(stu, dupSet, isSingle)) : "&nbsp;";
+      const showSrRoll = rowAllowed && printSerialAndRoll;
+      const showName = rowAllowed && printStudentNames;
+
+      const nameTxt = (stu && showName) ? escapeHtml(formatStudentName(stu, dupSet, isSingle)) : "&nbsp;";
       const relPrefix = stu ? (isGirlStudent(stu) ? "D/o" : "S/o") : "S/o";
-      const fatherSub = stu && isSingle && stu.fatherName
+      const fatherSub = (stu && showName && isSingle && stu.fatherName)
         ? `<div class="father-sub">${relPrefix} ${escapeHtml(stu.fatherName)}</div>`
         : "";
-      const rollTxt = stu && stu.rollNo ? escapeHtml(stu.rollNo) : "";
+      const rollTxt = (stu && showSrRoll && stu.rollNo) ? escapeHtml(stu.rollNo) : "";
+      const srTxt = showSrRoll ? String(sr) : "";
+
+      const woCls = (active) => (whiteoutOn && active ? " wo-cell" : "");
 
       let rowSum = 0;
       let hasNum = false;
@@ -340,23 +423,27 @@ function buildMarksListPrintableHtml({
           if (Number.isFinite(n)) { rowSum += n; hasNum = true; }
           else { allExamsEntered = false; }
         }
-        return `<td class="mcell">${escapeHtml(mv)}</td>`;
+        const colSelected = examColMask[c.slotIdx] !== false;
+        const showThisMark = rowAllowed && printMarks && colSelected;
+        const cellVal = showThisMark ? mv : "";
+        return `<td class="mcell${woCls(showThisMark && cellVal !== "")}">${escapeHtml(cellVal)}</td>`;
       }).join("");
-      const totVal = (allExamsEntered && hasNum) ? formatNumVal(rowSum) : "";
+      const showTotalCell = rowAllowed && printMarks && printTotalColumn;
+      const totVal = (showTotalCell && allExamsEntered && hasNum) ? formatNumVal(rowSum) : "";
 
       rowsHtml += `
         <tr style="height:${rowH}pt;">
-          <td class="sr">${sr}</td>
-          ${isSingle ? `<td class="roll">${rollTxt}</td>` : ""}
-          <td class="nm">${nameTxt}${fatherSub}</td>
+          <td class="sr${woCls(showSrRoll && srTxt !== "")}">${escapeHtml(srTxt)}</td>
+          ${isSingle ? `<td class="roll${woCls(showSrRoll && rollTxt !== "")}">${rollTxt}</td>` : ""}
+          <td class="nm${woCls(showName && stu)}">${nameTxt}${fatherSub}</td>
           ${marksTds}
-          <td class="mcell tot-cell">${escapeHtml(totVal)}</td>
+          <td class="mcell tot-cell${woCls(showTotalCell && totVal !== "")}">${escapeHtml(totVal)}</td>
         </tr>
       `;
     }
     return `
-      <table class="ml-table">
-        <thead>
+      <table class="ml-table${printTableBorders ? "" : " no-borders"}">
+        <thead class="${printTableHeaders ? "" : "hidden-layer"}">
           <tr>
             <th class="sr">S.N.</th>
             ${isSingle ? `<th class="roll">Roll</th>` : ""}
@@ -370,13 +457,19 @@ function buildMarksListPrintableHtml({
     `;
   };
 
+  const hdrHtml = `<div class="${printPageHeader ? "" : "hidden-layer"}">${renderHeaderHtml(config)}</div>`;
+  const ftrHtml = `<div class="${printFooter ? "" : "hidden-layer"}">${renderFooterHtml(config)}</div>`;
+  const shiftStyle = (offsetXMm !== 0 || offsetYMm !== 0)
+    ? `transform: translate(${offsetXMm}mm, ${offsetYMm}mm);`
+    : "";
+
   const pagesHtml = [];
   if (isSingle) {
     const pages = Math.max(1, Math.ceil(totalRows / rowsPerCol));
     for (let p = 0; p < pages; p++) {
       const start = p * rowsPerCol;
       const cnt = Math.min(rowsPerCol, totalRows - start);
-      pagesHtml.push(`<div class="page-sheet">${renderHeaderHtml(config, p + 1, pages)}${renderTable(start, cnt)}${renderFooterHtml(config, creditScale, creditOpacity)}</div>`);
+      pagesHtml.push(`<div class="page-sheet"><div class="sheet-inner" style="${shiftStyle}">${hdrHtml}${renderTable(start, cnt)}${ftrHtml}</div></div>`);
     }
   } else {
     const leftCap = rowsPerCol;
@@ -390,12 +483,14 @@ function buildMarksListPrintableHtml({
       const rightCount = Math.max(0, Math.min(rightCap, remaining - leftCap));
       pagesHtml.push(`
         <div class="page-sheet">
-          ${renderHeaderHtml(config, p + 1, pages)}
-          <div class="two-col-grid">
-            <div class="col-half">${renderTable(pageStart, leftCount)}</div>
-            <div class="col-half">${rightCount > 0 ? renderTable(pageStart + leftCap, rightCount) : ""}</div>
+          <div class="sheet-inner" style="${shiftStyle}">
+            ${hdrHtml}
+            <div class="two-col-grid">
+              <div class="col-half">${renderTable(pageStart, leftCount)}</div>
+              <div class="col-half">${rightCount > 0 ? renderTable(pageStart + leftCap, rightCount) : ""}</div>
+            </div>
+            ${ftrHtml}
           </div>
-          ${renderFooterHtml(config, creditScale, creditOpacity)}
         </div>
       `);
     }
@@ -468,7 +563,11 @@ function buildMarksListPrintableHtml({
     .ml-table .nm { text-align: left; font-weight: 700; white-space: nowrap; }
     .father-sub { font-size: ${Math.max(6, fontPt - 1.6)}pt; font-weight: 500; color: #333; }
     .ml-table .mcol, .ml-table .mcell { width: ${isSingle ? "54px" : "30px"}; text-align: center; }
-    .ml-table .tot, .ml-table .tot-cell { width: ${isSingle ? "58px" : "33px"}; font-weight: 800; background: #f8fafc; }
+    .ml-table .tot, .ml-table .tot-cell { width: ${isSingle ? "58px" : "33px"}; font-weight: 800; background: ${printTableBorders ? "#f8fafc" : "transparent"}; }
+    .sheet-inner { display: flex; flex-direction: column; flex: 1; }
+    .hidden-layer { visibility: hidden; }
+    .ml-table.no-borders th, .ml-table.no-borders td { border-color: transparent !important; background: transparent !important; }
+    .ml-table td.wo-cell { background: #ffffff !important; box-shadow: inset 0 0 0 1px #ffffff; }
     .ml-footer {
       margin-top: auto; padding-top: 10px;
     }
@@ -695,8 +794,24 @@ export function openExamMarksListDesigner({
     footerDateLabel: "Date: ___ ___ ______",
     footerSignLabel: "Signature Subject Teacher",
     creditScale: 0.85,
-    creditOpacity: 0.85
+    creditOpacity: 0.85,
+    // Overprint / Overlay mode (default OFF — normal full print)
+    overlayMode: false,
+    printPageHeader: true,
+    printTableBorders: true,
+    printTableHeaders: true,
+    printSerialAndRoll: true,
+    printStudentNames: true,
+    printMarks: true,
+    printTotalColumn: true,
+    printExamColMask: [true, true, true, true, true],
+    printFooter: true,
+    whiteoutUpdatedCells: false,
+    selectedRowsFilter: "",
+    overlayOffsetXMm: 0,
+    overlayOffsetYMm: 0
   };
+  const lastLayoutSnapshot = loadLastMarksListLayout(schoolClass?.id);
 
   if (state.selectedSubjectId > 0) {
     const sObj = classSubjects.find((s) => Number(s.id) === state.selectedSubjectId);
@@ -819,6 +934,70 @@ export function openExamMarksListDesigner({
             ${[[0.35, "हल्का (35%)"], [0.6, "मध्यम (60%)"], [0.85, "सामान्य (85%)"], [1.0, "गहरा (100%)"]].map(([v, l]) => `<button type="button" class="mld-chip mld-op-chip ${v === 0.85 ? "active" : ""}" data-op="${v}">${l}</button>`).join("")}
           </div>
         </div>
+        <!-- 8. Overprint / Update on Existing Print -->
+        <div class="mld-sec" id="mldOverlaySection" style="border-color:#93c5fd;background:#eff6ff;">
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;">
+            <div>
+              <div class="mld-sec-title" style="margin-bottom:2px;">8. पहले प्रिंट पर ओवरप्रिंट / अपडेट प्रिंट</div>
+              <div style="font-size:11.5px;color:#334155;font-weight:600;">पुराने प्रिंट के खाली सेल में नए अंक या गलत डेटा के ऊपर अपडेट प्रिंट करें</div>
+            </div>
+            <input type="checkbox" id="mldOverlayModeChk" style="width:20px;height:20px;accent-color:#1a4d8f;flex-shrink:0;" />
+          </label>
+          <div id="mldOverlayControls" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed #93c5fd;flex-direction:column;gap:9px;">
+            <div style="padding:8px 10px;border-radius:9px;background:#fef3c7;border:1px solid #f59e0b;color:#78350f;font-size:11.5px;font-weight:700;line-height:1.45;">
+              ⚠️ <strong>सही मिलान हेतु ज़रूरी:</strong> पिछले प्रिंट जैसा ही <strong>Page Layout</strong> (सिंगल/दो कॉलम), <strong>कॉलम में पंक्तियों की संख्या</strong>, <strong>Row Height</strong>, <strong>Font Size</strong> और <strong>सक्रिय परीक्षा कॉलम</strong> समान रखें। पहले एक साधारण कागज़ पर टेस्ट प्रिंट करके मिलान कर लें।
+            </div>
+            ${lastLayoutSnapshot ? `
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border-radius:8px;background:#ffffff;border:1px solid #bfdbfe;font-size:11.5px;color:#1e3a8a;font-weight:700;">
+                <span>📌 पिछला प्रिंट: ${lastLayoutSnapshot.isSingleColumn ? "सिंगल कॉलम" : "दो-कॉलम"} • ${lastLayoutSnapshot.rowsPerColumn} पंक्तियाँ • ${lastLayoutSnapshot.rowHeight}pt • ${lastLayoutSnapshot.fontSize}pt</span>
+                <button type="button" id="mldApplyLastLayoutBtn" class="mld-mini-chip" style="background:#dbeafe;color:#1e3a8a;border-color:#60a5fa;font-weight:800;">पिछले जैसा करें</button>
+              </div>
+            ` : ""}
+            <div>
+              <div style="font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:5px;">त्वरित विकल्प (Quick Presets):</div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+                <button type="button" class="mld-chip mld-ov-preset" data-preset="all">सब कुछ</button>
+                <button type="button" class="mld-chip mld-ov-preset" data-preset="marks_only">केवल अंक</button>
+                <button type="button" class="mld-chip mld-ov-preset" data-preset="names_marks">नाम + अंक</button>
+              </div>
+            </div>
+            <div>
+              <div style="font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:5px;">इस प्रिंट में क्या छापें (Print Layers):</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;font-weight:700;">
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrHdr" checked /> स्कूल हेडर / शीर्षक</label>
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrBorders" checked /> टेबल बॉर्डर / लाइनें</label>
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrTh" checked /> कॉलम हेडर व Max</label>
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrSrRoll" checked /> क्र.सं. व रोल नं.</label>
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrNames" checked /> विद्यार्थी व पिता का नाम</label>
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrFooter" checked /> फ़ुटर (Date/Sign)</label>
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrMarks" checked /> परीक्षा अंक (सभी चुने)</label>
+                <label class="mld-layer-chk"><input type="checkbox" id="mldPrTotal" checked /> Total (योग) कॉलम</label>
+              </div>
+            </div>
+            <div id="mldExamColMaskWrap">
+              <div style="font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:5px;">कौन-से परीक्षा कॉलम के अंक छापें:</div>
+              <div id="mldExamColMaskGrid" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+            </div>
+            <div style="display:grid;gap:6px;">
+              <label style="font-size:11.5px;font-weight:800;color:#1e3a8a;">केवल चुनी हुई पंक्तियाँ अपडेट करें (वैकल्पिक — S.N., जैसे: 2, 5-8):</label>
+              <input type="text" id="mldRowsFilterInp" placeholder="खाली = सभी पंक्तियाँ (उदाहरण: 3, 7-10)" style="width:100%;min-height:40px;padding:6px 9px;border-radius:8px;border:1px solid #93c5fd;font-weight:700;" />
+            </div>
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 9px;border-radius:8px;background:#ffffff;border:1px solid #cbd5e1;cursor:pointer;">
+              <span style="font-size:12px;font-weight:700;color:#0f172a;">सफ़ेद बैकग्राउंड मास्क (गलत छपे अंक/नाम ढकने हेतु)</span>
+              <input type="checkbox" id="mldWhiteoutChk" style="width:18px;height:18px;accent-color:#1a4d8f;flex-shrink:0;" />
+            </label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <label style="font-size:11.5px;font-weight:800;color:#1e3a8a;">क्षैतिज खिसकाव X (mm)</label>
+                <input type="number" id="mldOffXInp" step="0.5" min="-15" max="15" value="0" style="width:100%;min-height:40px;padding:5px 8px;border-radius:8px;border:1px solid #93c5fd;font-weight:700;" />
+              </div>
+              <div>
+                <label style="font-size:11.5px;font-weight:800;color:#1e3a8a;">लंबवत खिसकाव Y (mm)</label>
+                <input type="number" id="mldOffYInp" step="0.5" min="-15" max="15" value="0" style="width:100%;min-height:40px;padding:5px 8px;border-radius:8px;border:1px solid #93c5fd;font-weight:700;" />
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div style="padding:10px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;flex-direction:column;gap:6px;">
@@ -836,6 +1015,8 @@ export function openExamMarksListDesigner({
       #vtExamMarksDesignerOverlay .mld-chip.active { background:#1a4d8f; color:#ffffff; border-color:#123666; }
       #vtExamMarksDesignerOverlay .mld-mini-chip { min-height:36px; min-width:38px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-size:12px; font-weight:700; cursor:pointer; padding:4px 8px; }
       #vtExamMarksDesignerOverlay .mld-mini-chip:hover { border-color:#1a4d8f; background:#eff6ff; }
+      #vtExamMarksDesignerOverlay .mld-layer-chk { display:flex; align-items:center; gap:6px; padding:6px 8px; border-radius:8px; background:#ffffff; border:1px solid #bfdbfe; color:#0f172a; cursor:pointer; min-height:38px; }
+      #vtExamMarksDesignerOverlay .mld-layer-chk input { width:16px; height:16px; accent-color:#1a4d8f; flex-shrink:0; }
     </style>
   `;
   document.body.appendChild(overlay);
@@ -912,6 +1093,7 @@ export function openExamMarksListDesigner({
       inp.addEventListener("input", () => {
         state[inp.dataset.tk] = inp.value;
         refreshAutoPreview();
+        if (state.overlayMode) renderOverlayExamMaskGrid();
       });
     });
     grid.querySelectorAll(".mld-col-max").forEach((inp) => {
@@ -921,6 +1103,7 @@ export function openExamMarksListDesigner({
       });
     });
     refreshAutoPreview();
+    if (state.overlayMode) renderOverlayExamMaskGrid();
   };
 
   q("#mldSubjectSel").addEventListener("change", (e) => {
@@ -963,8 +1146,114 @@ export function openExamMarksListDesigner({
     overlay.querySelectorAll(".mld-op-chip").forEach((x) => x.classList.toggle("active", x === b));
   }));
 
+  const renderOverlayExamMaskGrid = () => {
+    const grid = q("#mldExamColMaskGrid");
+    if (!grid) return;
+    const labels = state.testColumnCount === 4
+      ? [state.test1Label, state.test2Label, state.halfYearlyLabel, state.test3Label]
+      : [state.test1Label, state.test2Label, state.halfYearlyLabel, state.test3Label, state.test5Label];
+    const items = labels
+      .map((lbl, idx) => ({ lbl: String(lbl || "").trim(), idx }))
+      .filter((x) => x.lbl.length > 0);
+    if (!items.length) {
+      grid.innerHTML = `<span style="font-size:11.5px;color:#475569;">कोई सक्रिय परीक्षा कॉलम नहीं</span>`;
+      return;
+    }
+    grid.innerHTML = items.map((x) => {
+      const checked = state.printExamColMask[x.idx] !== false;
+      return `<label class="mld-layer-chk" style="padding:5px 9px;font-size:12px;"><input type="checkbox" class="mld-ec-mask" data-idx="${x.idx}" ${checked ? "checked" : ""} /> ${escapeHtml(x.lbl)}</label>`;
+    }).join("");
+    grid.querySelectorAll(".mld-ec-mask").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        state.printExamColMask[Number(chk.dataset.idx)] = chk.checked;
+      });
+    });
+  };
+
+  const syncOverlayCheckboxesFromState = () => {
+    q("#mldPrHdr").checked = state.printPageHeader;
+    q("#mldPrBorders").checked = state.printTableBorders;
+    q("#mldPrTh").checked = state.printTableHeaders;
+    q("#mldPrSrRoll").checked = state.printSerialAndRoll;
+    q("#mldPrNames").checked = state.printStudentNames;
+    q("#mldPrMarks").checked = state.printMarks;
+    q("#mldPrTotal").checked = state.printTotalColumn;
+    q("#mldPrFooter").checked = state.printFooter;
+    q("#mldWhiteoutChk").checked = state.whiteoutUpdatedCells;
+    renderOverlayExamMaskGrid();
+  };
+
+  q("#mldOverlayModeChk")?.addEventListener("change", (e) => {
+    state.overlayMode = e.target.checked;
+    const ctrl = q("#mldOverlayControls");
+    if (ctrl) ctrl.style.display = state.overlayMode ? "flex" : "none";
+    if (state.overlayMode) renderOverlayExamMaskGrid();
+  });
+  q("#mldApplyLastLayoutBtn")?.addEventListener("click", () => {
+    if (!lastLayoutSnapshot) return;
+    state.isSingleColumn = Boolean(lastLayoutSnapshot.isSingleColumn);
+    q("#mldLayout1Btn").classList.toggle("active", state.isSingleColumn);
+    q("#mldLayout2Btn").classList.toggle("active", !state.isSingleColumn);
+    state.rowsPerColumn = Number(lastLayoutSnapshot.rowsPerColumn || 30);
+    q("#mldRowsPerColInp").value = String(state.rowsPerColumn);
+    state.rowHeight = Number(lastLayoutSnapshot.rowHeight || 22);
+    q("#mldRowHLbl").textContent = String(state.rowHeight);
+    overlay.querySelectorAll(".mld-rh-chip").forEach((x) => x.classList.toggle("active", Number(x.dataset.h) === state.rowHeight));
+    state.fontSize = Number(lastLayoutSnapshot.fontSize || 8.5);
+    q("#mldFontLbl").textContent = String(state.fontSize);
+    overlay.querySelectorAll(".mld-fs-chip").forEach((x) => x.classList.toggle("active", Number(x.dataset.fs) === state.fontSize));
+    state.testColumnCount = lastLayoutSnapshot.testColumnCount === 4 ? 4 : 5;
+    q("#mldCol4Btn").classList.toggle("active", state.testColumnCount === 4);
+    q("#mldCol5Btn").classList.toggle("active", state.testColumnCount === 5);
+    state.test1Label = lastLayoutSnapshot.test1Label || "";
+    state.test2Label = lastLayoutSnapshot.test2Label || "";
+    state.halfYearlyLabel = lastLayoutSnapshot.halfYearlyLabel || "";
+    state.test3Label = lastLayoutSnapshot.test3Label || "";
+    state.test5Label = lastLayoutSnapshot.test5Label || "";
+    state.fillRemainingRowsWithBlanks = Boolean(lastLayoutSnapshot.fillRemainingRowsWithBlanks);
+    q("#mldEnrolledOnlyChk").checked = !state.fillRemainingRowsWithBlanks;
+    state.blankRowsCount = Number(lastLayoutSnapshot.blankRowsCount || 63);
+    q("#mldBlankRowsInp").value = String(state.blankRowsCount);
+    renderColsGrid();
+    renderOverlayExamMaskGrid();
+    showToast("पिछले प्रिंट का लेआउट, पंक्ति संख्या और कॉलम सेटिंग्स लागू हो गईं ✓");
+  });
+  overlay.querySelectorAll(".mld-ov-preset").forEach((btn) => btn.addEventListener("click", () => {
+    const p = btn.dataset.preset;
+    if (p === "all") {
+      state.printPageHeader = true; state.printTableBorders = true; state.printTableHeaders = true;
+      state.printSerialAndRoll = true; state.printStudentNames = true; state.printMarks = true;
+      state.printTotalColumn = true; state.printFooter = true;
+      state.printExamColMask = [true, true, true, true, true];
+    } else if (p === "marks_only") {
+      state.printPageHeader = false; state.printTableBorders = false; state.printTableHeaders = false;
+      state.printSerialAndRoll = false; state.printStudentNames = false; state.printMarks = true;
+      state.printTotalColumn = true; state.printFooter = false;
+      state.printExamColMask = [true, true, true, true, true];
+    } else if (p === "names_marks") {
+      state.printPageHeader = false; state.printTableBorders = false; state.printTableHeaders = false;
+      state.printSerialAndRoll = true; state.printStudentNames = true; state.printMarks = true;
+      state.printTotalColumn = true; state.printFooter = false;
+      state.printExamColMask = [true, true, true, true, true];
+    }
+    syncOverlayCheckboxesFromState();
+  }));
+  q("#mldPrHdr")?.addEventListener("change", (e) => { state.printPageHeader = e.target.checked; });
+  q("#mldPrBorders")?.addEventListener("change", (e) => { state.printTableBorders = e.target.checked; });
+  q("#mldPrTh")?.addEventListener("change", (e) => { state.printTableHeaders = e.target.checked; });
+  q("#mldPrSrRoll")?.addEventListener("change", (e) => { state.printSerialAndRoll = e.target.checked; });
+  q("#mldPrNames")?.addEventListener("change", (e) => { state.printStudentNames = e.target.checked; });
+  q("#mldPrMarks")?.addEventListener("change", (e) => { state.printMarks = e.target.checked; });
+  q("#mldPrTotal")?.addEventListener("change", (e) => { state.printTotalColumn = e.target.checked; });
+  q("#mldPrFooter")?.addEventListener("change", (e) => { state.printFooter = e.target.checked; });
+  q("#mldWhiteoutChk")?.addEventListener("change", (e) => { state.whiteoutUpdatedCells = e.target.checked; });
+  q("#mldRowsFilterInp")?.addEventListener("input", (e) => { state.selectedRowsFilter = e.target.value; });
+  q("#mldOffXInp")?.addEventListener("input", (e) => { state.overlayOffsetXMm = Math.max(-15, Math.min(15, Number(e.target.value || 0))); });
+  q("#mldOffYInp")?.addEventListener("input", (e) => { state.overlayOffsetYMm = Math.max(-15, Math.min(15, Number(e.target.value || 0))); });
+
   const generate = (blankOnly) => {
-    const cfg = { ...state, autoMaxes: getAutoMaxes() };
+    saveLastMarksListLayout(schoolClass?.id, state);
+    const cfg = { ...state, printExamColMask: [...state.printExamColMask], autoMaxes: getAutoMaxes() };
     close();
     const docHtml = buildMarksListPrintableHtml({
       schoolClass,
@@ -975,7 +1264,8 @@ export function openExamMarksListDesigner({
       examDefinitions,
       allMarks
     });
-    const title = blankOnly ? `Exam Marks List (Blank) — ${clsDisp}` : `Exam Marks List — ${clsDisp}`;
+    const suffix = cfg.overlayMode ? " (Overprint)" : "";
+    const title = blankOnly ? `Exam Marks List (Blank)${suffix} — ${clsDisp}` : `Exam Marks List${suffix} — ${clsDisp}`;
     openMarksListPreviewAndShare({
       docHtml,
       title,
