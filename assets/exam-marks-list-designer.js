@@ -368,6 +368,13 @@ function buildMarksListPrintableHtml({
   const printFooter = overlayOn ? config.printFooter !== false : true;
   const examColMask = Array.isArray(config.printExamColMask) ? config.printExamColMask : [true, true, true, true, true];
   const whiteoutOn = overlayOn && Boolean(config.whiteoutUpdatedCells);
+  const cellEnabledMap = overlayOn && config.overlayCellEnabledMap && typeof config.overlayCellEnabledMap === "object"
+    ? config.overlayCellEnabledMap : {};
+  const cellWhiteoutSet = new Set(
+    overlayOn && Array.isArray(config.overlayWhiteoutCells) ? config.overlayWhiteoutCells : []
+  );
+  const isCellEnabled = (key, defOn) => (Object.prototype.hasOwnProperty.call(cellEnabledMap, key) ? Boolean(cellEnabledMap[key]) : Boolean(defOn));
+  const isCellWo = (key, active) => (whiteoutOn && active) || cellWhiteoutSet.has(key);
   const rowsFilterSet = overlayOn ? parseSelectedRowsSet(config.selectedRowsFilter) : null;
   const offsetXMm = overlayOn ? Math.max(-15, Math.min(15, Number(config.overlayOffsetXMm || 0))) : 0;
   const offsetYMm = overlayOn ? Math.max(-15, Math.min(15, Number(config.overlayOffsetYMm || 0))) : 0;
@@ -385,10 +392,23 @@ function buildMarksListPrintableHtml({
 
   const renderTable = (startIdx, count) => {
     if (count <= 0) return "";
-    const colHeaderHtml = activeCols.map((c) =>
-      `<th class="mcol">${escapeHtml(c.label)}${c.max ? `<div class="max-sub">(${escapeHtml(c.max)})</div>` : ""}</th>`
-    ).join("");
-    const totalTh = `<th class="mcol tot">Total${totalMaxStr ? `<div class="max-sub">(${escapeHtml(totalMaxStr)})</div>` : ""}</th>`;
+    const thCls = (key, defOn) => {
+      const on = isCellEnabled(key, defOn);
+      return `${on ? "" : "hidden-layer"}${on && isCellWo(key, on) ? " wo-cell" : ""}`;
+    };
+    const colHeaderHtml = activeCols.map((c) => {
+      const hKey = `hdr:col:${c.slotIdx}`;
+      const mKey = `max:col:${c.slotIdx}`;
+      const defColOn = printTableHeaders && printMarks && examColMask[c.slotIdx] !== false;
+      const hOn = isCellEnabled(hKey, defColOn);
+      const mOn = isCellEnabled(mKey, defColOn);
+      const hCls = `${hOn ? "" : "hidden-layer"}${hOn && isCellWo(hKey, hOn) ? " wo-cell" : ""}`;
+      const mCls = `${mOn ? "" : "hidden-layer"}${mOn && isCellWo(mKey, mOn) ? " wo-cell" : ""}`;
+      return `<th class="mcol ${hCls}">${escapeHtml(c.label)}${c.max ? `<div class="max-sub ${mCls}">(${escapeHtml(c.max)})</div>` : ""}</th>`;
+    }).join("");
+    const totHOn = isCellEnabled("hdr:total", printTableHeaders && printTotalColumn);
+    const totMOn = isCellEnabled("max:total", printTableHeaders && printTotalColumn);
+    const totalTh = `<th class="mcol tot ${totHOn ? "" : "hidden-layer"}${totHOn && isCellWo("hdr:total", totHOn) ? " wo-cell" : ""}">Total${totalMaxStr ? `<div class="max-sub ${totMOn ? "" : "hidden-layer"}${totMOn && isCellWo("max:total", totMOn) ? " wo-cell" : ""}">(${escapeHtml(totalMaxStr)})</div>` : ""}</th>`;
 
     let rowsHtml = "";
     for (let i = 0; i < count; i++) {
@@ -396,18 +416,23 @@ function buildMarksListPrintableHtml({
       const sr = globalIdx + 1;
       const rowAllowed = !rowsFilterSet || rowsFilterSet.has(sr);
       const stu = !blankOnly && globalIdx < sortedStudents.length ? sortedStudents[globalIdx] : null;
-      const showSrRoll = rowAllowed && printSerialAndRoll;
-      const showName = rowAllowed && printStudentNames;
+      const srKey = `cell:${sr}:sr`;
+      const rollKey = `cell:${sr}:roll`;
+      const nameKey = `cell:${sr}:name`;
+      const totKey = `cell:${sr}:total`;
+      const showSr = isCellEnabled(srKey, rowAllowed && printSerialAndRoll);
+      const showRoll = isCellEnabled(rollKey, rowAllowed && printSerialAndRoll);
+      const showName = isCellEnabled(nameKey, rowAllowed && printStudentNames);
 
       const nameTxt = (stu && showName) ? escapeHtml(formatStudentName(stu, dupSet, isSingle)) : "&nbsp;";
       const relPrefix = stu ? (isGirlStudent(stu) ? "D/o" : "S/o") : "S/o";
       const fatherSub = (stu && showName && isSingle && stu.fatherName)
         ? `<div class="father-sub">${relPrefix} ${escapeHtml(stu.fatherName)}</div>`
         : "";
-      const rollTxt = (stu && showSrRoll && stu.rollNo) ? escapeHtml(stu.rollNo) : "";
-      const srTxt = showSrRoll ? String(sr) : "";
+      const rollTxt = (stu && showRoll && stu.rollNo) ? escapeHtml(stu.rollNo) : "";
+      const srTxt = showSr ? String(sr) : "";
 
-      const woCls = (active) => (whiteoutOn && active ? " wo-cell" : "");
+      const woCls = (key, active) => (isCellWo(key, active) ? " wo-cell" : "");
 
       let rowSum = 0;
       let hasNum = false;
@@ -423,31 +448,32 @@ function buildMarksListPrintableHtml({
           if (Number.isFinite(n)) { rowSum += n; hasNum = true; }
           else { allExamsEntered = false; }
         }
+        const ck = `cell:${sr}:col:${c.slotIdx}`;
         const colSelected = examColMask[c.slotIdx] !== false;
-        const showThisMark = rowAllowed && printMarks && colSelected;
+        const showThisMark = isCellEnabled(ck, rowAllowed && printMarks && colSelected);
         const cellVal = showThisMark ? mv : "";
-        return `<td class="mcell${woCls(showThisMark && cellVal !== "")}">${escapeHtml(cellVal)}</td>`;
+        return `<td class="mcell${woCls(ck, showThisMark && cellVal !== "")}">${escapeHtml(cellVal)}</td>`;
       }).join("");
-      const showTotalCell = rowAllowed && printMarks && printTotalColumn;
+      const showTotalCell = isCellEnabled(totKey, rowAllowed && printMarks && printTotalColumn);
       const totVal = (showTotalCell && allExamsEntered && hasNum) ? formatNumVal(rowSum) : "";
 
       rowsHtml += `
         <tr style="height:${rowH}pt;">
-          <td class="sr${woCls(showSrRoll && srTxt !== "")}">${escapeHtml(srTxt)}</td>
-          ${isSingle ? `<td class="roll${woCls(showSrRoll && rollTxt !== "")}">${rollTxt}</td>` : ""}
-          <td class="nm${woCls(showName && stu)}">${nameTxt}${fatherSub}</td>
+          <td class="sr${woCls(srKey, showSr && srTxt !== "")}">${escapeHtml(srTxt)}</td>
+          ${isSingle ? `<td class="roll${woCls(rollKey, showRoll && rollTxt !== "")}">${rollTxt}</td>` : ""}
+          <td class="nm${woCls(nameKey, showName && stu)}">${nameTxt}${fatherSub}</td>
           ${marksTds}
-          <td class="mcell tot-cell${woCls(showTotalCell && totVal !== "")}">${escapeHtml(totVal)}</td>
+          <td class="mcell tot-cell${woCls(totKey, showTotalCell && totVal !== "")}">${escapeHtml(totVal)}</td>
         </tr>
       `;
     }
     return `
       <table class="ml-table${printTableBorders ? "" : " no-borders"}">
-        <thead class="${printTableHeaders ? "" : "hidden-layer"}">
+        <thead>
           <tr>
-            <th class="sr">S.N.</th>
-            ${isSingle ? `<th class="roll">Roll</th>` : ""}
-            <th class="nm">Student Name</th>
+            <th class="sr ${thCls("hdr:sr", printTableHeaders)}">S.N.</th>
+            ${isSingle ? `<th class="roll ${thCls("hdr:roll", printTableHeaders)}">Roll</th>` : ""}
+            <th class="nm ${thCls("hdr:name", printTableHeaders)}">Student Name</th>
             ${colHeaderHtml}
             ${totalTh}
           </tr>
@@ -567,7 +593,7 @@ function buildMarksListPrintableHtml({
     .sheet-inner { display: flex; flex-direction: column; flex: 1; }
     .hidden-layer { visibility: hidden; }
     .ml-table.no-borders th, .ml-table.no-borders td { border-color: transparent !important; background: transparent !important; }
-    .ml-table td.wo-cell { background: #ffffff !important; box-shadow: inset 0 0 0 1px #ffffff; }
+    .ml-table th.wo-cell, .ml-table td.wo-cell, .max-sub.wo-cell { background: #ffffff !important; box-shadow: inset 0 0 0 1px #ffffff; }
     .ml-footer {
       margin-top: auto; padding-top: 10px;
     }
@@ -631,7 +657,7 @@ function renderFooterHtml(config) {
   `;
 }
 
-export function openMarksListPreviewAndShare({ docHtml, title, subtitle = "", session = null }) {
+export function openMarksListPreviewAndShare({ docHtml, title, subtitle = "", session = null, onClose = null }) {
   document.getElementById("vtPdfPreviewModalOverlay")?.remove();
   const overlay = document.createElement("div");
   overlay.id = "vtPdfPreviewModalOverlay";
@@ -643,7 +669,7 @@ export function openMarksListPreviewAndShare({ docHtml, title, subtitle = "", se
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           <button type="button" id="vtMlPrintBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#16a34a;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:42px;">🖨️ प्रिंट / PDF सेव</button>
           <button type="button" id="vtMlShareBtn" style="border:none;border-radius:9px;padding:8px 13px;background:#0284c7;color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:42px;">📤 शेयर करें</button>
-          <button type="button" id="vtMlCloseBtn" style="border:1px solid rgba(255,255,255,0.45);border-radius:9px;padding:8px 12px;background:rgba(255,255,255,0.14);color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:42px;">✕ बंद करें</button>
+          <button type="button" id="vtMlCloseBtn" style="border:1px solid rgba(255,255,255,0.45);border-radius:9px;padding:8px 12px;background:rgba(255,255,255,0.14);color:#ffffff;font-weight:800;font-size:12.5px;cursor:pointer;min-height:42px;">← वापस / बंद</button>
         </div>
       </div>
       <iframe id="vtMlPreviewIframe" title="${escapeHtml(title)}" style="flex:1;width:100%;border:0;background:#e2e8f0;"></iframe>
@@ -654,9 +680,31 @@ export function openMarksListPreviewAndShare({ docHtml, title, subtitle = "", se
   const doc = frame?.contentWindow?.document;
   if (doc) { doc.open(); doc.write(docHtml); doc.close(); }
 
-  const close = () => overlay.remove();
-  overlay.querySelector("#vtMlCloseBtn")?.addEventListener("click", close);
-  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) close(); });
+  let closed = false;
+  let pushedHistory = false;
+  const cleanupAndRestore = (fromPopState = false) => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("popstate", onPopState);
+    overlay.remove();
+    if (typeof onClose === "function") onClose();
+    if (!fromPopState && pushedHistory && window.history?.state?.vtMarksPdfPreview) {
+      try { window.history.back(); } catch (_) {}
+    }
+  };
+  const onPopState = () => {
+    if (!closed) cleanupAndRestore(true);
+  };
+  try {
+    if (window.history && typeof window.history.pushState === "function") {
+      window.history.pushState({ vtMarksPdfPreview: true }, "");
+      pushedHistory = true;
+      window.addEventListener("popstate", onPopState);
+    }
+  } catch (_) {}
+
+  overlay.querySelector("#vtMlCloseBtn")?.addEventListener("click", () => cleanupAndRestore(false));
+  overlay.addEventListener("click", (ev) => { if (ev.target === overlay) cleanupAndRestore(false); });
 
   overlay.querySelector("#vtMlPrintBtn")?.addEventListener("click", () => {
     try {
@@ -809,7 +857,10 @@ export function openExamMarksListDesigner({
     whiteoutUpdatedCells: false,
     selectedRowsFilter: "",
     overlayOffsetXMm: 0,
-    overlayOffsetYMm: 0
+    overlayOffsetYMm: 0,
+    overlayCellEnabledMap: {},
+    overlayWhiteoutCells: [],
+    previewWhiteoutTapMode: false
   };
   const lastLayoutSnapshot = loadLastMarksListLayout(schoolClass?.id);
 
@@ -961,8 +1012,20 @@ export function openExamMarksListDesigner({
                 <button type="button" class="mld-chip mld-ov-preset" data-preset="names_marks">नाम + अंक</button>
               </div>
             </div>
+            <div id="mldOverlayVisualWrap" style="background:#ffffff;border:1.5px solid #60a5fa;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:800;color:#1e3a8a;">
+                <span>👁️ लाइव ओवरप्रिंट प्रीव्यू — सिंगल सेल चुनें / अपडेट प्रिंट</span>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                <button type="button" id="mldTapModeSelectBtn" class="mld-chip active" style="flex:1;min-height:36px;font-size:11px;">चुनें / छिपाएं</button>
+                <button type="button" id="mldTapModeWhiteoutBtn" class="mld-chip" style="flex:1;min-height:36px;font-size:11px;">अपडेट / व्हाइटआउट (W)</button>
+                <button type="button" id="mldResetCellsBtn" class="mld-mini-chip" style="display:none;min-height:36px;color:#b91c1c;border-color:#fca5a5;background:#fef2f2;">रीसेट</button>
+              </div>
+              <div id="mldOverlayCellStats" style="font-size:10px;color:#334155;font-weight:600;">■ हरा = प्रिंट &nbsp;|&nbsp; W नीला = पुराना छिपाकर नया प्रिंट &nbsp;|&nbsp; □ हल्का = बंद</div>
+              <div id="mldOverlayVisualPreview" style="overflow-x:auto;"></div>
+            </div>
             <div>
-              <div style="font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:5px;">इस प्रिंट में क्या छापें (Print Layers):</div>
+              <div style="font-size:11.5px;font-weight:800;color:#1e3a8a;margin-bottom:5px;">इस प्रिंट में क्या छापें (चेकबॉक्स या ऊपर शीट पर टैप करें):</div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;font-weight:700;">
                 <label class="mld-layer-chk"><input type="checkbox" id="mldPrHdr" checked /> स्कूल हेडर / शीर्षक</label>
                 <label class="mld-layer-chk"><input type="checkbox" id="mldPrBorders" checked /> टेबल बॉर्डर / लाइनें</label>
@@ -1146,6 +1209,183 @@ export function openExamMarksListDesigner({
     overlay.querySelectorAll(".mld-op-chip").forEach((x) => x.classList.toggle("active", x === b));
   }));
 
+  const renderOverlayVisualPreview = () => {
+    const host = q("#mldOverlayVisualPreview");
+    if (!host || !state.overlayMode) return;
+    const autoMaxes = getAutoMaxes();
+    const rawTitles = state.testColumnCount === 4
+      ? [state.test1Label, state.test2Label, state.halfYearlyLabel, state.test3Label]
+      : [state.test1Label, state.test2Label, state.halfYearlyLabel, state.test3Label, state.test5Label];
+    const rawMaxes = state.testColumnCount === 4
+      ? [state.col1MaxMarks, state.col2MaxMarks, state.col3MaxMarks, state.col4MaxMarks]
+      : [state.col1MaxMarks, state.col2MaxMarks, state.col3MaxMarks, state.col4MaxMarks, state.col5MaxMarks];
+    const activeCols = [];
+    rawTitles.forEach((t, idx) => {
+      const label = String(t || "").trim();
+      if (!label) return;
+      const effMax = String(rawMaxes[idx] || "").trim() || (state.autoMaxMarksFromSubject ? String(autoMaxes[idx] || "").trim() : "");
+      activeCols.push({ label, max: effMax, slotIdx: idx });
+    });
+    const numMaxes = activeCols.map((c) => Number(c.max)).filter((n) => Number.isFinite(n) && n > 0);
+    const totalMaxStr = numMaxes.length ? formatNumVal(numMaxes.reduce((a, b) => a + b, 0)) : "";
+
+    const sampleStudents = sortStudentsNaturally(activeStudents).slice(0, 6);
+    const dupSet = buildDuplicateNameSet(sortStudentsNaturally(activeStudents));
+    const subId = Number(state.selectedSubjectId || 0);
+    const filterSet = parseSelectedRowsSet(state.selectedRowsFilter);
+    const cellMap = state.overlayCellEnabledMap || {};
+    const woSet = new Set(Array.isArray(state.overlayWhiteoutCells) ? state.overlayWhiteoutCells : []);
+    const resolveOn = (key, defOn) => (Object.prototype.hasOwnProperty.call(cellMap, key) ? Boolean(cellMap[key]) : Boolean(defOn));
+    const isWo = (key) => Boolean(state.whiteoutUpdatedCells) || woSet.has(key);
+
+    const bStyle = state.printTableBorders ? "1px solid #1e293b" : "1px dashed #cbd5e1";
+    const mkCellStyle = (on, wo, extra = "") => {
+      if (!on) return `opacity:0.22;color:#475569;background:#f8fafc;border:${bStyle};cursor:pointer;${extra}`;
+      if (wo) return `opacity:1;color:#0f172a;background:#ffffff;border:1.5px solid #1d4ed8;box-shadow:inset 0 0 0 1px #93c5fd;position:relative;cursor:pointer;${extra}`;
+      return `opacity:1;color:#0f172a;background:#f0fdf4;border:${bStyle};cursor:pointer;${extra}`;
+    };
+    const wBadge = (on, wo) => (on && wo ? `<span style="position:absolute;top:0;right:0;background:#1d4ed8;color:#fff;font-size:7px;font-weight:900;padding:0 2px;line-height:9px;">W</span>` : "");
+
+    const statsEl = q("#mldOverlayCellStats");
+    const resetBtn = q("#mldResetCellsBtn");
+    const customCount = Object.keys(cellMap).length;
+    if (statsEl) {
+      statsEl.innerHTML = `■ हरा = प्रिंट &nbsp;|&nbsp; W नीला = पुराना छिपाकर नया प्रिंट &nbsp;|&nbsp; □ हल्का = बंद` +
+        (customCount || woSet.size ? ` &nbsp;<strong>(सेल: ${customCount}, W: ${woSet.size})</strong>` : "");
+    }
+    if (resetBtn) resetBtn.style.display = (customCount || woSet.size) ? "inline-flex" : "none";
+    q("#mldTapModeSelectBtn")?.classList.toggle("active", !state.previewWhiteoutTapMode);
+    q("#mldTapModeWhiteoutBtn")?.classList.toggle("active", Boolean(state.previewWhiteoutTapMode));
+
+    const mkBtnStyle = (on) => on
+      ? "opacity:1;color:#0f172a;background:" + (state.whiteoutUpdatedCells ? "#ffffff;box-shadow:inset 0 0 0 1px #93c5fd;" : "#f0fdf4;") + "cursor:pointer;"
+      : "opacity:0.22;color:#475569;background:#f8fafc;cursor:pointer;";
+
+    const hdrHtml = `
+      <div class="mld-vp-toggle" data-layer="hdr" title="स्कूल हेडर चालू/बंद करें" style="text-align:center;padding:5px 6px;border:${state.printPageHeader ? "1.2px solid #16a34a" : "1px dashed #cbd5e1"};border-radius:6px;margin-bottom:4px;${mkBtnStyle(state.printPageHeader)}">
+        <div style="font-size:10.5px;font-weight:900;line-height:1.2;">${escapeHtml(state.schoolName || "SCHOOL NAME")}</div>
+        <div style="font-size:9px;font-weight:700;display:flex;justify-content:space-between;gap:6px;margin-top:2px;">
+          <span>${escapeHtml(state.subjectLabel || "SUBJECT")}</span>
+          <span>${escapeHtml(state.documentTitle || "EXAM MARKS LIST")}</span>
+          <span>${escapeHtml(state.classLabel || "")}</span>
+        </div>
+      </div>`;
+
+    const cellAttr = (key, on) => `class="mld-vp-cell" data-ckey="${escapeHtml(key)}" data-con="${on ? "1" : "0"}"`;
+    const thSrOn = resolveOn("hdr:sr", state.printTableHeaders);
+    const thRollOn = resolveOn("hdr:roll", state.printTableHeaders);
+    const thNameOn = resolveOn("hdr:name", state.printTableHeaders);
+    const thTotOn = resolveOn("hdr:total", state.printTableHeaders && state.printTotalColumn);
+    const thCells = `
+      <th ${cellAttr("hdr:sr", thSrOn)} style="${mkCellStyle(thSrOn, isWo("hdr:sr"), "padding:3px 4px;")}">S.N.${wBadge(thSrOn, isWo("hdr:sr"))}</th>
+      <th ${cellAttr("hdr:roll", thRollOn)} style="${mkCellStyle(thRollOn, isWo("hdr:roll"), "padding:3px 4px;")}">Roll${wBadge(thRollOn, isWo("hdr:roll"))}</th>
+      <th ${cellAttr("hdr:name", thNameOn)} style="${mkCellStyle(thNameOn, isWo("hdr:name"), "padding:3px 5px;text-align:left;")}">विद्यार्थी का नाम${wBadge(thNameOn, isWo("hdr:name"))}</th>
+      ${activeCols.map((c) => {
+        const k = `hdr:col:${c.slotIdx}`;
+        const on = resolveOn(k, state.printTableHeaders && state.printMarks && state.printExamColMask[c.slotIdx] !== false);
+        return `<th ${cellAttr(k, on)} style="${mkCellStyle(on, isWo(k), "padding:3px 4px;")}">${escapeHtml(c.label)}${wBadge(on, isWo(k))}</th>`;
+      }).join("")}
+      <th ${cellAttr("hdr:total", thTotOn)} style="${mkCellStyle(thTotOn, isWo("hdr:total"), "padding:3px 4px;")}">Total${wBadge(thTotOn, isWo("hdr:total"))}</th>`;
+
+    const maxNameOn = resolveOn("max:name", state.printTableHeaders);
+    const maxTotOn = resolveOn("max:total", state.printTableHeaders && state.printTotalColumn);
+    const maxRowHtml = `
+      <tr>
+        <th style="border:${bStyle};background:#f8fafc;opacity:0.35;"></th>
+        <th style="border:${bStyle};background:#f8fafc;opacity:0.35;"></th>
+        <th ${cellAttr("max:name", maxNameOn)} style="${mkCellStyle(maxNameOn, isWo("max:name"), "padding:2px 5px;font-size:8.5px;")}">Max${wBadge(maxNameOn, isWo("max:name"))}</th>
+        ${activeCols.map((c) => {
+          const k = `max:col:${c.slotIdx}`;
+          const on = resolveOn(k, state.printTableHeaders && state.printMarks && state.printExamColMask[c.slotIdx] !== false);
+          return `<th ${cellAttr(k, on)} style="${mkCellStyle(on, isWo(k), "padding:2px 4px;font-size:8.5px;")}">${c.max ? escapeHtml(c.max) : "—"}${wBadge(on, isWo(k))}</th>`;
+        }).join("")}
+        <th ${cellAttr("max:total", maxTotOn)} style="${mkCellStyle(maxTotOn, isWo("max:total"), "padding:2px 4px;font-size:8.5px;")}">${totalMaxStr ? escapeHtml(totalMaxStr) : "—"}${wBadge(maxTotOn, isWo("max:total"))}</th>
+      </tr>`;
+
+    const bodyRows = (sampleStudents.length ? sampleStudents : [null]).map((stu, i) => {
+      const sr = i + 1;
+      const rowOk = !filterSet || filterSet.has(sr);
+      const nameTxt = stu ? escapeHtml(formatStudentName(stu, dupSet, state.isSingleColumn)) : "कोई छात्र नहीं";
+      const rel = stu ? (isGirlStudent(stu) ? "D/o" : "S/o") : "";
+      const fSub = stu && state.isSingleColumn && stu.fatherName ? `<div style="font-size:8px;font-weight:500;">${rel} ${escapeHtml(stu.fatherName)}</div>` : "";
+      let allEntered = Boolean(stu && subId > 0 && activeCols.length > 0);
+      let sum = 0; let hasNum = false;
+      const markCells = activeCols.map((c) => {
+        const mv = (stu && subId > 0) ? resolveStudentMarkForCol(stu.id, subId, c.label, schoolClass?.id, examsList, examDefinitions, allMarks) : "";
+        if (mv === "") allEntered = false;
+        else if (mv !== "Ab") { const n = Number(mv); if (Number.isFinite(n)) { sum += n; hasNum = true; } }
+        const ck = `cell:${sr}:col:${c.slotIdx}`;
+        const on = resolveOn(ck, rowOk && state.printMarks && state.printExamColMask[c.slotIdx] !== false);
+        return `<td ${cellAttr(ck, on)} style="${mkCellStyle(on, isWo(ck), "padding:2.5px 4px;text-align:center;font-weight:700;")}">${mv !== "" ? escapeHtml(mv) : "—"}${wBadge(on, isWo(ck))}</td>`;
+      }).join("");
+      const totStr = allEntered && hasNum ? formatNumVal(sum) : "—";
+      const srK = `cell:${sr}:sr`;
+      const rollK = `cell:${sr}:roll`;
+      const nameK = `cell:${sr}:name`;
+      const totK = `cell:${sr}:total`;
+      const srOn = resolveOn(srK, rowOk && state.printSerialAndRoll);
+      const rollOn = resolveOn(rollK, rowOk && state.printSerialAndRoll);
+      const nameOn = resolveOn(nameK, rowOk && state.printStudentNames);
+      const totOn = resolveOn(totK, rowOk && state.printTotalColumn);
+      return `<tr>
+        <td ${cellAttr(srK, srOn)} style="${mkCellStyle(srOn, isWo(srK), "padding:2.5px 4px;text-align:center;")}">${sr}${wBadge(srOn, isWo(srK))}</td>
+        <td ${cellAttr(rollK, rollOn)} style="${mkCellStyle(rollOn, isWo(rollK), "padding:2.5px 4px;text-align:center;")}">${stu?.rollNo ? escapeHtml(stu.rollNo) : "—"}${wBadge(rollOn, isWo(rollK))}</td>
+        <td ${cellAttr(nameK, nameOn)} style="${mkCellStyle(nameOn, isWo(nameK), "padding:2.5px 5px;font-weight:700;min-width:110px;")}">${nameTxt}${fSub}${wBadge(nameOn, isWo(nameK))}</td>
+        ${markCells}
+        <td ${cellAttr(totK, totOn)} style="${mkCellStyle(totOn, isWo(totK), "padding:2.5px 4px;text-align:center;font-weight:800;")}">${escapeHtml(totStr)}${wBadge(totOn, isWo(totK))}</td>
+      </tr>`;
+    }).join("");
+
+    const footerHtml = `
+      <div class="mld-vp-toggle" data-layer="footer" title="फ़ुटर चालू/बंद करें" style="display:flex;justify-content:space-between;font-size:9px;font-weight:700;padding:4px 6px;margin-top:4px;border:${state.printFooter ? "1.2px solid #16a34a" : "1px dashed #cbd5e1"};border-radius:6px;${mkBtnStyle(state.printFooter)}">
+        <span>${escapeHtml(state.footerDateLabel || "Date: ___ ___ ______")}</span>
+        <span>${escapeHtml(state.footerSignLabel || "Signature")}</span>
+      </div>`;
+
+    const borderTogglePill = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-size:10px;font-weight:700;color:#334155;">
+        <span>दिखाए गए: प्रथम ${sampleStudents.length} / ${activeStudents.length} वास्तविक छात्र${subId > 0 ? "" : " (विषय चुनने पर वास्तविक अंक दिखेंगे)"}</span>
+        <button type="button" class="mld-vp-toggle mld-mini-chip" data-layer="borders" style="font-size:10px;min-height:28px;padding:2px 8px;border-color:${state.printTableBorders ? "#16a34a" : "#cbd5e1"};color:${state.printTableBorders ? "#15803d" : "#64748b"};">बॉर्डर: ${state.printTableBorders ? "ON" : "OFF"}</button>
+      </div>`;
+
+    host.innerHTML = `${hdrHtml}<table style="width:100%;border-collapse:collapse;font-size:9.5px;background:#fff;"><thead><tr>${thCells}</tr>${maxRowHtml}</thead><tbody>${bodyRows}</tbody></table>${footerHtml}${borderTogglePill}`;
+
+    host.querySelectorAll(".mld-vp-cell").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        const key = el.dataset.ckey;
+        const curOn = el.dataset.con === "1";
+        if (!key) return;
+        if (!state.overlayCellEnabledMap || typeof state.overlayCellEnabledMap !== "object") state.overlayCellEnabledMap = {};
+        const nextWoSet = new Set(Array.isArray(state.overlayWhiteoutCells) ? state.overlayWhiteoutCells : []);
+        if (state.previewWhiteoutTapMode) {
+          if (nextWoSet.has(key)) nextWoSet.delete(key);
+          else {
+            nextWoSet.add(key);
+            state.overlayCellEnabledMap[key] = true;
+          }
+        } else {
+          const nextOn = !curOn;
+          state.overlayCellEnabledMap[key] = nextOn;
+          if (!nextOn) nextWoSet.delete(key);
+        }
+        state.overlayWhiteoutCells = Array.from(nextWoSet);
+        renderOverlayVisualPreview();
+      });
+    });
+
+    host.querySelectorAll(".mld-vp-toggle").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        const layer = el.dataset.layer;
+        if (layer === "hdr") state.printPageHeader = !state.printPageHeader;
+        else if (layer === "borders") state.printTableBorders = !state.printTableBorders;
+        else if (layer === "footer") state.printFooter = !state.printFooter;
+        syncOverlayCheckboxesFromState();
+      });
+    });
+  };
+
   const renderOverlayExamMaskGrid = () => {
     const grid = q("#mldExamColMaskGrid");
     if (!grid) return;
@@ -1166,8 +1406,10 @@ export function openExamMarksListDesigner({
     grid.querySelectorAll(".mld-ec-mask").forEach((chk) => {
       chk.addEventListener("change", () => {
         state.printExamColMask[Number(chk.dataset.idx)] = chk.checked;
+        renderOverlayVisualPreview();
       });
     });
+    renderOverlayVisualPreview();
   };
 
   const syncOverlayCheckboxesFromState = () => {
@@ -1218,8 +1460,23 @@ export function openExamMarksListDesigner({
     renderOverlayExamMaskGrid();
     showToast("पिछले प्रिंट का लेआउट, पंक्ति संख्या और कॉलम सेटिंग्स लागू हो गईं ✓");
   });
+  q("#mldTapModeSelectBtn")?.addEventListener("click", () => {
+    state.previewWhiteoutTapMode = false;
+    renderOverlayVisualPreview();
+  });
+  q("#mldTapModeWhiteoutBtn")?.addEventListener("click", () => {
+    state.previewWhiteoutTapMode = true;
+    renderOverlayVisualPreview();
+  });
+  q("#mldResetCellsBtn")?.addEventListener("click", () => {
+    state.overlayCellEnabledMap = {};
+    state.overlayWhiteoutCells = [];
+    renderOverlayVisualPreview();
+  });
   overlay.querySelectorAll(".mld-ov-preset").forEach((btn) => btn.addEventListener("click", () => {
     const p = btn.dataset.preset;
+    state.overlayCellEnabledMap = {};
+    state.overlayWhiteoutCells = [];
     if (p === "all") {
       state.printPageHeader = true; state.printTableBorders = true; state.printTableHeaders = true;
       state.printSerialAndRoll = true; state.printStudentNames = true; state.printMarks = true;
@@ -1238,23 +1495,30 @@ export function openExamMarksListDesigner({
     }
     syncOverlayCheckboxesFromState();
   }));
-  q("#mldPrHdr")?.addEventListener("change", (e) => { state.printPageHeader = e.target.checked; });
-  q("#mldPrBorders")?.addEventListener("change", (e) => { state.printTableBorders = e.target.checked; });
-  q("#mldPrTh")?.addEventListener("change", (e) => { state.printTableHeaders = e.target.checked; });
-  q("#mldPrSrRoll")?.addEventListener("change", (e) => { state.printSerialAndRoll = e.target.checked; });
-  q("#mldPrNames")?.addEventListener("change", (e) => { state.printStudentNames = e.target.checked; });
-  q("#mldPrMarks")?.addEventListener("change", (e) => { state.printMarks = e.target.checked; });
-  q("#mldPrTotal")?.addEventListener("change", (e) => { state.printTotalColumn = e.target.checked; });
-  q("#mldPrFooter")?.addEventListener("change", (e) => { state.printFooter = e.target.checked; });
-  q("#mldWhiteoutChk")?.addEventListener("change", (e) => { state.whiteoutUpdatedCells = e.target.checked; });
-  q("#mldRowsFilterInp")?.addEventListener("input", (e) => { state.selectedRowsFilter = e.target.value; });
+  q("#mldPrHdr")?.addEventListener("change", (e) => { state.printPageHeader = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldPrBorders")?.addEventListener("change", (e) => { state.printTableBorders = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldPrTh")?.addEventListener("change", (e) => { state.printTableHeaders = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldPrSrRoll")?.addEventListener("change", (e) => { state.printSerialAndRoll = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldPrNames")?.addEventListener("change", (e) => { state.printStudentNames = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldPrMarks")?.addEventListener("change", (e) => { state.printMarks = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldPrTotal")?.addEventListener("change", (e) => { state.printTotalColumn = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldPrFooter")?.addEventListener("change", (e) => { state.printFooter = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldWhiteoutChk")?.addEventListener("change", (e) => { state.whiteoutUpdatedCells = e.target.checked; renderOverlayVisualPreview(); });
+  q("#mldRowsFilterInp")?.addEventListener("input", (e) => { state.selectedRowsFilter = e.target.value; renderOverlayVisualPreview(); });
   q("#mldOffXInp")?.addEventListener("input", (e) => { state.overlayOffsetXMm = Math.max(-15, Math.min(15, Number(e.target.value || 0))); });
   q("#mldOffYInp")?.addEventListener("input", (e) => { state.overlayOffsetYMm = Math.max(-15, Math.min(15, Number(e.target.value || 0))); });
 
   const generate = (blankOnly) => {
     saveLastMarksListLayout(schoolClass?.id, state);
-    const cfg = { ...state, printExamColMask: [...state.printExamColMask], autoMaxes: getAutoMaxes() };
-    close();
+    const cfg = {
+      ...state,
+      printExamColMask: [...state.printExamColMask],
+      overlayCellEnabledMap: { ...(state.overlayCellEnabledMap || {}) },
+      overlayWhiteoutCells: [...(state.overlayWhiteoutCells || [])],
+      autoMaxes: getAutoMaxes()
+    };
+    // Hide (do NOT destroy) designer popup so Back/Close from PDF preview returns directly here with all settings intact
+    overlay.style.display = "none";
     const docHtml = buildMarksListPrintableHtml({
       schoolClass,
       students: activeStudents,
@@ -1270,7 +1534,12 @@ export function openExamMarksListDesigner({
       docHtml,
       title,
       subtitle: blankOnly ? `${cfg.blankRowsCount} रिक्त पंक्तियाँ` : `${activeStudents.length} छात्र`,
-      session
+      session,
+      onClose: () => {
+        if (document.body.contains(overlay)) {
+          overlay.style.display = "flex";
+        }
+      }
     });
   };
 
