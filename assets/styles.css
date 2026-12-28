@@ -1155,4 +1155,40 @@ tr.clickable-stu-row:active {
   .toast {
     bottom: calc(50px + var(--safe-bottom));
   }
+  .nav-drawer {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .drawer-header {
+    padding: 9px 12px;
+    flex-shrink: 0;
+  }
+  .drawer-school {
+    font-size: 13.5px;
+    margin-bottom: 2px;
+  }
+  .drawer-user {
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+  .drawer-links {
+    flex: 1 0 auto;
+    overflow-y: visible;
+    padding: 6px 8px;
+    gap: 2px;
+  }
+  .drawer-link {
+    padding: 8px 10px;
+    font-size: 13px;
+    min-height: 40px;
+  }
+  .drawer-footer {
+    padding: 8px 10px;
+    flex-shrink: 0;
+  }
+  .drawer-footer .btn {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
 }
