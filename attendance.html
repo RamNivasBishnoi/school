@@ -694,11 +694,14 @@
           const title = String(h.title || h.name || h.holidayName || "अवकाश").trim();
           const isSchoolOpen = Boolean(h.isSchoolOpen);
           const isSundayOpen = Boolean(h.isSundayOpen);
+          const isRolledOver = Boolean(h.holidayRolledOver);
+          const allowStudentAttendanceOnHoliday = isSchoolOpen && !isSundayOpen && !isRolledOver && Boolean(h.allowStudentAttendanceOnHoliday);
+          const countAsWorkingDay = isSchoolOpen && !isSundayOpen && !isRolledOver && Boolean(h.countAsWorkingDay);
           if (!start) return;
           const d = new Date(`${start}T00:00:00`);
           const dEnd = end ? new Date(`${end}T00:00:00`) : d;
           for (let cur = new Date(d), guard = 0; cur <= dEnd && guard < 180; cur.setDate(cur.getDate() + 1), guard++) {
-            map.set(getLocalIsoDate(cur), { title, isSchoolOpen, isSundayOpen });
+            map.set(getLocalIsoDate(cur), { title, isSchoolOpen, isSundayOpen, isRolledOver, allowStudentAttendanceOnHoliday, countAsWorkingDay });
           }
         });
         return map;
@@ -729,6 +732,10 @@
           displayHolidayTitle: details.displayTitle,
           isSchoolOpenHoliday: details.isSchoolOpenHoliday,
           isSundayOpen: details.isSundayOpen,
+          allowStudentAttendanceOnHoliday: details.allowStudentAttendanceOnHoliday,
+          countAsWorkingDay: details.countAsWorkingDay,
+          isWorkingDayOpenHoliday: details.isWorkingDayOpenHoliday,
+          allowsStudentAttendanceOnOpenHoliday: details.allowsStudentAttendanceOnOpenHoliday,
           isOpenHolidayOrSunday: details.isOpenHolidayOrSunday,
           isClosedHolidayOrSunday: details.isClosedHolidayOrSunday,
           isToday
@@ -798,7 +805,7 @@
             dInfo
           };
         }
-        if (dInfo.isSchoolOpenHoliday && !isTeacherEntry && !dInfo.isToday) {
+        if (dInfo.isSchoolOpenHoliday && !isTeacherEntry && !dInfo.allowsStudentAttendanceOnOpenHoliday && !dInfo.isToday) {
           return {
             allowed: false,
             hideSaveActions: true,
@@ -2337,16 +2344,21 @@
           const isSun = new Date(year, month - 1, d).getDay() === 0;
           const hMeta = holidayMetaMap.get(dIso) || null;
           const holTitle = hMeta?.title || "";
-          const isOpenNonSunHol = Boolean(hMeta && hMeta.isSchoolOpen && !isSun);
+          const isOpenNonSunHol = Boolean(hMeta && hMeta.isSchoolOpen && !isSun && !hMeta.isRolledOver);
+          const isWorkingDayOpenHol = Boolean(isOpenNonSunHol && hMeta.countAsWorkingDay);
           const holDisplayLabel = holTitle
-            ? (isOpenNonSunHol && !holTitle.includes("विद्यालय खुला") ? `${holTitle} (विद्यालय खुला)` : holTitle)
+            ? (isWorkingDayOpenHol && !holTitle.includes("विद्यालय खुला")
+                ? `${holTitle} (विद्यालय खुला • कार्यदिवस)`
+                : isOpenNonSunHol && !holTitle.includes("विद्यालय खुला")
+                  ? `${holTitle} (विद्यालय खुला)`
+                  : holTitle)
             : "";
           const isHol = Boolean(holTitle);
-          if (!isSun && !isHol) calendarWorkingDays++;
+          if (!isSun && (!isHol || isWorkingDayOpenHol)) calendarWorkingDays++;
           if (isHol) {
             monthHolidayNotes.push(`${String(d).padStart(2, "0")} ${holDisplayLabel}`);
           }
-          dayMeta.push({ d, dIso, isSun, isHol, holTitle: holDisplayLabel, isOpenNonSunHol });
+          dayMeta.push({ d, dIso, isSun, isHol, holTitle: holDisplayLabel, isOpenNonSunHol, isWorkingDayOpenHol });
         }
 
         let grandP = 0, grandA = 0, grandL = 0, grandHd = 0, grandMarked = 0;
