@@ -656,14 +656,17 @@
       let currentTeacherScope = null;
 
       // View mode: CLASS | TEACHER | MATRIX | LIST
-      let currentMode = isStandardUser ? "CLASS" : "LIST";
+      let currentMode = "CLASS";
       const reqMode = String(urlParams.get("mode") || "").toUpperCase();
-      if (isStandardUser && ["CLASS", "TEACHER", "MATRIX", "LIST"].includes(reqMode)) {
+      if (["CLASS", "TEACHER", "MATRIX", "LIST"].includes(reqMode) && (isStandardUser || reqMode !== "MATRIX")) {
         currentMode = reqMode;
       }
 
-      if (isStandardUser) {
-        modeTabsBar.style.display = "flex";
+      modeTabsBar.style.display = "flex";
+      if (!isStandardUser) {
+        const matrixTab = modeTabsBar.querySelector('[data-mode="MATRIX"]');
+        if (matrixTab) matrixTab.style.display = "none";
+      } else {
         addPeriodBtn.style.display = "";
         subModalBtn.style.display = "";
         copyDayBtn.style.display = "";
@@ -817,6 +820,15 @@
         return periodsList
           .filter((p) => {
             if (!matchesDay(p.dayOfWeek, dayVal)) return false;
+            if (!isStandardUser && currentTeacherScope?.isTeacher && !clsId && !tchId) {
+              const cid = Number(p.classId || 0);
+              const mcid = Number(p.mergedWithClassId || 0);
+              const tid = Number(p.teacherId || 0);
+              const stid = Number(p.secondTeacherId || 0);
+              const inMyCls = currentTeacherScope.assignedClassIds?.has(cid) || currentTeacherScope.assignedClassIds?.has(mcid);
+              const isMe = currentTeacherScope.myTeacherId > 0 && (tid === currentTeacherScope.myTeacherId || stid === currentTeacherScope.myTeacherId);
+              if (!inMyCls && !isMe) return false;
+            }
             if (clsId && String(p.classId) !== String(clsId) && String(p.mergedWithClassId || "") !== String(clsId)) return false;
             if (tchId && String(p.teacherId) !== String(tchId) && String(p.secondTeacherId || "") !== String(tchId)) return false;
             return true;
@@ -841,18 +853,23 @@
         modeTabsBar.querySelectorAll(".tt-mode-tab").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-mode") === currentMode);
         });
-        if (!isStandardUser) return;
         if (currentMode === "CLASS") {
-          if (!clsSel.value && allClassesList.length > 0) clsSel.value = String(allClassesList[0].id);
+          if (!clsSel.value && classesList.length > 0) clsSel.value = String(classesList[0].id);
           if (daySel.value === "ALL") daySel.value = todayKey === "SUNDAY" ? "MONDAY" : todayKey;
           clsSel.style.display = "";
           tchSel.style.display = "none";
         } else if (currentMode === "TEACHER") {
-          if (!tchSel.value && activeTeachersList.length > 0) tchSel.value = String(activeTeachersList[0].id);
+          if (!tchSel.value) {
+            if (!isStandardUser && currentTeacherScope?.myTeacherId > 0) {
+              tchSel.value = String(currentTeacherScope.myTeacherId);
+            } else if (activeTeachersList.length > 0) {
+              tchSel.value = String(activeTeachersList[0].id);
+            }
+          }
           if (daySel.value === "ALL") daySel.value = todayKey === "SUNDAY" ? "MONDAY" : todayKey;
           clsSel.style.display = "none";
           tchSel.style.display = "";
-        } else if (currentMode === "MATRIX") {
+        } else if (isStandardUser && currentMode === "MATRIX") {
           if (daySel.value === "ALL") daySel.value = todayKey === "SUNDAY" ? "MONDAY" : todayKey;
           clsSel.style.display = "none";
           tchSel.style.display = "none";
@@ -897,7 +914,7 @@
                   <span class="tt-time-tag">${escapeHtml(slotTime || "समय सेट नहीं")}</span>
                 </div>
                 <div style="font-size:12.5px;color:#64748b;padding:8px 0;">यह कालांश अभी खाली है।</div>
-                <button type="button" class="btn btn-soft btn-sm quick-add-slot-btn" data-class="${cid}" data-period="${pNo}" data-day="${dayKey}">➕ कालांश सेट करें</button>
+                ${isStandardUser ? `<button type="button" class="btn btn-soft btn-sm quick-add-slot-btn" data-class="${cid}" data-period="${pNo}" data-day="${dayKey}">➕ कालांश सेट करें</button>` : ""}
               </div>
             `;
           }
@@ -917,10 +934,12 @@
                 ${t2 ? `<div style="font-size:12px;color:#0f766e;font-weight:700;">+ ${escapeHtml(t2)}${p.secondTeacherRole ? ` (${escapeHtml(p.secondTeacherRole)})` : ""}</div>` : ""}
                 ${partnerName ? `<div style="font-size:11.5px;color:#9a3412;font-weight:700;margin-top:2px;">🔗 मर्ज कक्षा: ${escapeHtml(partnerName)}</div>` : ""}
                 ${p.roomNumber ? `<div style="font-size:11.5px;color:#475569;margin-top:2px;">🚪 कक्ष: ${escapeHtml(p.roomNumber)}</div>` : ""}
-                <div class="tt-entry-actions">
-                  <button type="button" class="btn btn-soft btn-sm edit-period-btn" data-id="${p.id}">✏️ एडिट</button>
-                  <button type="button" class="btn btn-danger btn-sm del-period-btn" data-id="${p.id}">🗑️ हटाएं</button>
-                </div>
+                ${isStandardUser ? `
+                  <div class="tt-entry-actions">
+                    <button type="button" class="btn btn-soft btn-sm edit-period-btn" data-id="${p.id}">✏️ एडिट</button>
+                    <button type="button" class="btn btn-danger btn-sm del-period-btn" data-id="${p.id}">🗑️ हटाएं</button>
+                  </div>
+                ` : ""}
               </div>
             `;
           }).join("");
@@ -974,10 +993,11 @@
                   <span class="tt-time-tag">${escapeHtml(slotTime || "समय सेट नहीं")}</span>
                 </div>
                 <div style="font-size:12.5px;color:#15803d;font-weight:700;padding:8px 0;">✓ खाली कालांश (Free Period)</div>
-                ${isTeacherActiveForAssignment(tchObj)
-                  ? `<button type="button" class="btn btn-soft btn-sm quick-add-slot-btn" data-teacher="${tid}" data-period="${pNo}" data-day="${dayKey}">➕ इस अध्यापक को कालांश दें</button>`
-                  : `<div style="font-size:11.5px;color:#b91c1c;font-weight:700;">कार्यमुक्त / निष्क्रिय अध्यापक</div>`
-                }
+                ${isStandardUser ? (
+                  isTeacherActiveForAssignment(tchObj)
+                    ? `<button type="button" class="btn btn-soft btn-sm quick-add-slot-btn" data-teacher="${tid}" data-period="${pNo}" data-day="${dayKey}">➕ इस अध्यापक को कालांश दें</button>`
+                    : `<div style="font-size:11.5px;color:#b91c1c;font-weight:700;">कार्यमुक्त / निष्क्रिय अध्यापक</div>`
+                ) : ""}
               </div>
             `;
           }
@@ -993,10 +1013,12 @@
                 <div style="font-weight:800;font-size:14px;color:#123666;">🏫 ${escapeHtml(clsName)}${mergedName ? ` + ${escapeHtml(mergedName)}` : ""}</div>
                 <div style="font-size:13px;font-weight:700;color:#0f172a;margin-top:2px;">📚 ${escapeHtml(sub1)}</div>
                 <div style="font-size:11.5px;color:#475569;margin-top:2px;">भूमिका: <strong>${escapeHtml(roleTxt)}</strong>${p.roomNumber ? ` • कक्ष: ${escapeHtml(p.roomNumber)}` : ""}</div>
-                <div class="tt-entry-actions">
-                  <button type="button" class="btn btn-soft btn-sm edit-period-btn" data-id="${p.id}">✏️ एडिट</button>
-                  <button type="button" class="btn btn-danger btn-sm del-period-btn" data-id="${p.id}">🗑️ हटाएं</button>
-                </div>
+                ${isStandardUser ? `
+                  <div class="tt-entry-actions">
+                    <button type="button" class="btn btn-soft btn-sm edit-period-btn" data-id="${p.id}">✏️ एडिट</button>
+                    <button type="button" class="btn btn-danger btn-sm del-period-btn" data-id="${p.id}">🗑️ हटाएं</button>
+                  </div>
+                ` : ""}
               </div>
             `;
           }).join("");
@@ -1185,11 +1207,15 @@
         bar.style.display = "flex";
         sumLbl.textContent = `${activeTimingLabel ? `⏱️ ${activeTimingLabel} • ` : ""}कुल ${periodsList.length} कालांश प्रविष्टियाँ`;
 
-        if (isStandardUser && currentMode === "CLASS") {
-          hintLbl.textContent = "किसी भी कालांश को जोड़ने/एडिट करने के लिए कार्ड पर क्लिक करें";
+        if (currentMode === "CLASS") {
+          hintLbl.textContent = isStandardUser
+            ? "किसी भी कालांश को जोड़ने/एडिट करने के लिए कार्ड पर क्लिक करें"
+            : "चयनित कक्षा के सभी कालांश व विषय समय-सारणी";
           renderClassWiseView(mount);
-        } else if (isStandardUser && currentMode === "TEACHER") {
-          hintLbl.textContent = "केवल इस अध्यापक की आवंटित कक्षाएं व विषय ही चयन योग्य होंगे";
+        } else if (currentMode === "TEACHER") {
+          hintLbl.textContent = isStandardUser
+            ? "केवल इस अध्यापक की आवंटित कक्षाएं व विषय ही चयन योग्य होंगे"
+            : "चयनित अध्यापक का दैनिक कालांश शेड्यूल";
           renderTeacherWiseView(mount);
         } else if (isStandardUser && currentMode === "MATRIX") {
           hintLbl.textContent = "किसी भी बॉक्स पर क्लिक करके सीधे कालांश सेट या एडिट करें";
@@ -1963,12 +1989,19 @@
 
       openPrintDialogBtn.addEventListener("click", () => {
         if (!isStandardUser) {
-          // Teacher directly prints their own Portrait timetable
-          generateTimetablePdf({
-            reportType: "TEACHER",
-            tchId: currentTeacherScope?.myTeacherId || tchSel.value,
-            dayVal: daySel.value
-          });
+          if (currentMode === "CLASS" && clsSel.value) {
+            generateTimetablePdf({
+              reportType: "CLASS",
+              clsId: clsSel.value,
+              dayVal: daySel.value
+            });
+          } else {
+            generateTimetablePdf({
+              reportType: "TEACHER",
+              tchId: tchSel.value || currentTeacherScope?.myTeacherId,
+              dayVal: daySel.value
+            });
+          }
           return;
         }
         pdfClassId.innerHTML = allClassesList.map((c) => `<option value="${c.id}">${escapeHtml(classDisplayName(c))}</option>`).join("");
@@ -2357,9 +2390,7 @@
           activeTeachersList = teachersList.filter(isTeacherActiveForAssignment);
           subjectsList = subjects || [];
           assignmentsList = assignments || [];
-          periodsList = scope.isTeacher
-            ? periods.filter((p) => scope.myTeacherId > 0 && (Number(p.teacherId) === scope.myTeacherId || Number(p.secondTeacherId) === scope.myTeacherId))
-            : periods;
+          periodsList = periods;
 
           classMap = new Map(sortedClasses.map((c) => [Number(c.id), classDisplayName(c)]));
           classObjMap = new Map(sortedClasses.map((c) => [Number(c.id), c]));
@@ -2377,10 +2408,26 @@
           }
 
           if (scope.isTeacher) {
-            const myLabel = scope.myTeacher?.fullName || session.displayName || `Teacher #${scope.myTeacherId}`;
-            tchSel.innerHTML = `<option value="${scope.myTeacherId}">${escapeHtml(myLabel)} (स्वयं)</option>`;
-            tchSel.value = String(scope.myTeacherId);
-            tchSel.disabled = true;
+            const relevantTeachers = activeTeachersList.filter((t) => {
+              const tid = Number(t.id);
+              if (tid === scope.myTeacherId) return true;
+              if (assignmentsList.some((a) => Number(a.teacherId) === tid && scope.assignedClassIds.has(Number(a.classId)))) return true;
+              if (periodsList.some((p) => (Number(p.teacherId) === tid || Number(p.secondTeacherId) === tid) && (scope.assignedClassIds.has(Number(p.classId)) || scope.assignedClassIds.has(Number(p.mergedWithClassId))))) return true;
+              return classesList.some((c) => canTeacherTeachClassStrict(t, c));
+            });
+            const listToUse = relevantTeachers.length > 0 ? relevantTeachers : (scope.myTeacher ? [scope.myTeacher] : activeTeachersList);
+            const prevTch = tchSel.value || urlParams.get("teacherId") || String(scope.myTeacherId || "");
+            tchSel.innerHTML = `<option value="">सभी संबंधित अध्यापक</option>`
+              + listToUse.map((t) => {
+                const isSelf = Number(t.id) === scope.myTeacherId;
+                return `<option value="${t.id}">${escapeHtml(t.fullName || `Teacher #${t.id}`)}${isSelf ? " (स्वयं)" : ""}</option>`;
+              }).join("");
+            if (prevTch && listToUse.some((t) => String(t.id) === String(prevTch))) {
+              tchSel.value = prevTch;
+            } else if (scope.myTeacherId > 0) {
+              tchSel.value = String(scope.myTeacherId);
+            }
+            tchSel.disabled = false;
           } else {
             const prevTch = tchSel.value || urlParams.get("teacherId") || "";
             tchSel.innerHTML = `<option value="">सभी अध्यापक</option>`
