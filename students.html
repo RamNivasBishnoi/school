@@ -205,6 +205,23 @@
     </div>
   </div>
 
+  <!-- Locked Student Quick-Info Popup (Opens on photo click when profile is locked for teacher; does NOT close on outside click) -->
+  <div class="modal-overlay" id="lockedStudentQuickModal" role="dialog" aria-modal="true" aria-labelledby="lockedStuHeaderTitle">
+    <div class="modal-box" style="max-width:500px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;border-radius:20px;">
+      <div class="modal-header" style="background:linear-gradient(135deg,#dbeafe,#eff6ff);border-bottom:1px solid #bfdbfe;flex-shrink:0;padding:10px 12px 10px 16px;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+          <span id="lockedStuRollBadge" class="badge badge-primary" style="font-size:12px;font-weight:800;padding:4px 9px;flex-shrink:0;">रोल -</span>
+          <h3 id="lockedStuHeaderTitle" style="margin:0;font-size:15.5px;font-weight:800;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">विद्यार्थी</h3>
+        </div>
+        <button type="button" class="btn btn-sm btn-soft" id="closeLockedStuX" aria-label="बंद करें" style="min-width:40px;min-height:40px;flex-shrink:0;">✕</button>
+      </div>
+      <div class="modal-body" id="lockedStuQuickBody" style="overflow-y:auto;flex:1 1 auto;padding:14px 16px;"></div>
+      <div class="modal-footer" style="flex-shrink:0;padding:10px 16px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">
+        <button type="button" class="btn btn-primary btn-sm" id="closeLockedStuBtn" style="min-height:42px;padding:0 18px;font-weight:700;">बंद करें</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Add / Edit Student Modal -->
   <div class="modal-overlay" id="studentModal">
     <div class="modal-box">
@@ -460,6 +477,7 @@
       logWebActivity,
       computePreviousSessionDueForStudentWeb,
       propagateStudentDueToNextSessionWeb,
+      getWebDayHolidayDetails,
       showToast,
       escapeHtml
     } from "./assets/vidyatrack-core.js";
@@ -484,6 +502,13 @@
         canViewOrEditStudentProfile: () => session.role !== "TEACHER"
       };
       let activeProfileStudent = null;
+      let subjectsAllList = [];
+      let attendanceAllList = [];
+      let holidaysAllList = [];
+      let homeworkAllList = [];
+      let activeLockedStuId = 0;
+      let expandedLockedStuSubId = 0;
+      const LOCKED_STU_RETURN_KEY = "vt_locked_stu_popup_return_v1";
 
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
@@ -494,6 +519,8 @@
 
       const modal = document.getElementById("studentModal");
       const profileModal = document.getElementById("studentProfileModal");
+      const lockedStuModal = document.getElementById("lockedStudentQuickModal");
+      const lockedStuBody = document.getElementById("lockedStuQuickBody");
       const rollMgrModal = document.getElementById("rollManagerModal");
       const stuPermModal = document.getElementById("stuPermModal");
       const form = document.getElementById("studentForm");
@@ -505,6 +532,12 @@
 
       const closeModal = () => modal.classList.remove("open");
       const closeProfileModal = () => { profileModal.classList.remove("open"); activeProfileStudent = null; };
+      const closeLockedStuModal = () => {
+        if (lockedStuModal) lockedStuModal.classList.remove("open");
+        activeLockedStuId = 0;
+        expandedLockedStuSubId = 0;
+        try { sessionStorage.removeItem(LOCKED_STU_RETURN_KEY); } catch (_) {}
+      };
       const closeRollMgrModal = () => rollMgrModal.classList.remove("open");
       const closeStuPermModal = () => stuPermModal.classList.remove("open");
       document.getElementById("closeModalX").addEventListener("click", closeModal);
@@ -513,6 +546,9 @@
       document.getElementById("closeProfileX").addEventListener("click", closeProfileModal);
       document.getElementById("closeProfileBtn").addEventListener("click", closeProfileModal);
       profileModal.addEventListener("click", (e) => { if (e.target === profileModal) closeProfileModal(); });
+      // Locked student quick-info popup MUST NOT close on outside backdrop click
+      document.getElementById("closeLockedStuX")?.addEventListener("click", closeLockedStuModal);
+      document.getElementById("closeLockedStuBtn")?.addEventListener("click", closeLockedStuModal);
       document.getElementById("closeRollMgrX").addEventListener("click", closeRollMgrModal);
       document.getElementById("cancelRollMgrBtn").addEventListener("click", closeRollMgrModal);
       rollMgrModal.addEventListener("click", (e) => { if (e.target === rollMgrModal) closeRollMgrModal(); });
@@ -644,6 +680,262 @@
         profileModal.classList.add("open");
       };
 
+      const toIsoLocalQuick = (raw) => {
+        const s = String(raw || "").trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+        const m = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
+        return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
+      };
+      const fmtIsoToDdMmYyyy = (iso) => {
+        const clean = toIsoLocalQuick(iso);
+        if (!clean) return "";
+        const [y, m, d] = clean.split("-");
+        return `${d}/${m}/${y}`;
+      };
+      const getLocalTodayIsoQuick = () => {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
+      const computeRecentWorkingDatesWeb = (count) => {
+        const out = [];
+        const d = new Date();
+        d.setHours(12, 0, 0, 0);
+        const sessId = Number(session.activeSessionId || 0) || null;
+        let guard = 0;
+        while (out.length < count && guard < 400) {
+          const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          const det = getWebDayHolidayDetails(iso, holidaysAllList, sessId);
+          if (!det.isClosedHolidayOrSunday) out.push(iso);
+          d.setDate(d.getDate() - 1);
+          guard++;
+        }
+        return out;
+      };
+      const isClass1To5BlockedWeb = (classObj) => {
+        const raw = String(classObj?.className || "").trim()
+          .replace(/^(class|cls|std|standard|grade|कक्षा)\s*[:\-]?\s*/i, "").trim();
+        const tok = (raw.split(/[\s\-_/()]+/)[0] || "").trim().toLowerCase().replace(/(st|nd|rd|th)$/, "");
+        const n = parseInt(tok, 10);
+        if (!Number.isNaN(n)) return n >= 1 && n <= 5;
+        const map = { first:1, second:2, third:3, fourth:4, fifth:5, i:1, ii:2, iii:3, iv:4, v:5, "1":1, "2":2, "3":3, "4":4, "5":5, "पहली":1, "दूसरी":2, "तीसरी":3, "चौथी":4, "पांचवीं":5, "पाँचवीं":5 };
+        return Boolean(map[tok]);
+      };
+
+      const renderLockedStudentQuickBody = (student) => {
+        if (!lockedStuBody || !student) return;
+        const stuId = Number(student.id);
+        const clsId = Number(student.classId);
+        const clsObj = classesList.find((c) => Number(c.id) === clsId) || null;
+        const isCls15Blocked = isClass1To5BlockedWeb(clsObj);
+        const sessId = Number(session.activeSessionId || 0);
+
+        const stuPhotoSrc = resolveEntityPhotoSrc(student, studentPhotosMap);
+        const stuInit = String(student.fullName || "S").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "S";
+        const photoHtml = stuPhotoSrc
+          ? `<img src="${escapeHtml(stuPhotoSrc)}" alt="${escapeHtml(student.fullName || "")}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none';this.parentElement.textContent='${escapeHtml(stuInit)}';" />`
+          : escapeHtml(stuInit);
+
+        // Attendance calculations (Average + Last 10 working days)
+        const stuAttRecs = (attendanceAllList || []).filter((a) =>
+          String(a.targetType || "").toUpperCase() === "STUDENT" &&
+          Number(a.targetId || a.studentId || 0) === stuId &&
+          (!sessId || Number(a.sessionId || 0) === 0 || Number(a.sessionId || 0) === sessId)
+        );
+        const attByIso = new Map();
+        let fullP = 0, halfP = 0, validAttDays = 0;
+        stuAttRecs.forEach((a) => {
+          const iso = toIsoLocalQuick(a.date);
+          if (!iso) return;
+          attByIso.set(iso, a);
+          const m1 = String(a.meeting1Status || a.status || "").trim().toUpperCase();
+          const m2 = String(a.meeting2Status || m1).trim().toUpperCase();
+          if (m1 === "HOLIDAY" && m2 === "HOLIDAY") return;
+          const det = getWebDayHolidayDetails(iso, holidaysAllList, sessId || null);
+          if (det.isSunday || (det.isHoliday && !det.isWorkingDayOpenHoliday)) return;
+          validAttDays++;
+          if (m1 === "PRESENT" && m2 === "PRESENT") fullP++;
+          else if (m1 === "PRESENT" || m2 === "PRESENT" || m1 === "HALF_DAY" || m2 === "HALF_DAY") halfP++;
+        });
+        const effPresent = fullP + halfP * 0.5;
+        const avgPct = validAttDays > 0 ? Math.min(100, (effPresent / validAttDays) * 100) : 0;
+        const effPresentStr = effPresent % 1 === 0 ? String(effPresent) : effPresent.toFixed(1);
+
+        const last10IsoDesc = computeRecentWorkingDatesWeb(10);
+        const last10IsoAsc = [...last10IsoDesc].reverse();
+        let p10 = 0;
+        const pills10Html = last10IsoAsc.map((iso) => {
+          const rec = attByIso.get(iso);
+          const dayNum = String(Number(iso.slice(8, 10)) || iso.slice(8, 10));
+          let code = "-", bg = "#e2e8f0", fg = "#334155";
+          if (rec) {
+            const m1 = String(rec.meeting1Status || rec.status || "").trim().toUpperCase();
+            const m2 = String(rec.meeting2Status || m1).trim().toUpperCase();
+            if (m1 === "PRESENT" && m2 === "PRESENT") { code = "P"; bg = "#dcfce7"; fg = "#14532d"; p10 += 1; }
+            else if (m1 === "PRESENT" || m2 === "PRESENT" || m1 === "HALF_DAY" || m2 === "HALF_DAY") { code = "H"; bg = "#fef3c7"; fg = "#78350f"; p10 += 0.5; }
+            else if (m1 === "ABSENT" || m2 === "ABSENT") { code = "A"; bg = "#fee2e2"; fg = "#7f1d1d"; }
+          }
+          return `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;" title="${escapeHtml(fmtIsoToDdMmYyyy(iso))}">
+            <span style="width:28px;height:28px;border-radius:8px;background:${bg};color:${fg};display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;">${code}</span>
+            <span style="font-size:9.5px;color:#475569;font-weight:600;">${escapeHtml(dayNum)}</span>
+          </div>`;
+        }).join("");
+        const p10Str = p10 % 1 === 0 ? String(p10) : p10.toFixed(1);
+
+        // Subject homework stats (Assigned subjects first, then all others in order)
+        const last30Set = new Set(computeRecentWorkingDatesWeb(30));
+        const clsSubjects = (subjectsAllList || [])
+          .filter((s) => Number(s.classId) === clsId)
+          .sort((a, b) => Number(a.id) - Number(b.id));
+        const assignedSubIds = (teacherScope.assignedSubjectIdsByClass && teacherScope.assignedSubjectIdsByClass.get(clsId)) || new Set();
+        const assignedSubjects = clsSubjects.filter((s) => assignedSubIds.has(Number(s.id)));
+        const otherSubjects = clsSubjects.filter((s) => !assignedSubIds.has(Number(s.id)));
+
+        const stuHwChecks = (homeworkAllList || []).filter((h) =>
+          Number(h.studentId) === stuId &&
+          (!sessId || Number(h.sessionId || h.currentSessionId || 0) === 0 || Number(h.sessionId || h.currentSessionId || 0) === sessId)
+        );
+
+        const buildSubCardHtml = (sub, isMine) => {
+          const sid = Number(sub.id);
+          const recs = stuHwChecks.filter((h) => Number(h.subjectId || 0) === sid);
+          const latest = [...recs].sort((a, b) => {
+            const ta = Number(a.checkTimestamp || 0) || (toIsoLocalQuick(a.checkDate) ? new Date(`${toIsoLocalQuick(a.checkDate)}T00:00:00`).getTime() : 0);
+            const tb = Number(b.checkTimestamp || 0) || (toIsoLocalQuick(b.checkDate) ? new Date(`${toIsoLocalQuick(b.checkDate)}T00:00:00`).getTime() : 0);
+            return tb - ta;
+          })[0] || null;
+          const lastDateDisp = latest ? (fmtIsoToDdMmYyyy(latest.checkDate) || (Number(latest.checkTimestamp || 0) > 0 ? fmtIsoToDdMmYyyy(new Date(Number(latest.checkTimestamp)).toISOString()) : "")) : "";
+          const count30 = recs.filter((h) => {
+            const iso = toIsoLocalQuick(h.checkDate);
+            return iso && last30Set.has(iso);
+          }).length;
+          const notesCount = recs.filter((h) => String(h.remarks || "").trim().length > 0).length;
+          const isExp = isMine && expandedLockedStuSubId === sid;
+          return `
+            <div class="locked-sub-hw-card" ${isMine ? `data-assigned-sub-id="${sid}"` : ""} style="border-radius:12px;padding:10px 12px;border:${isMine ? "1.5px solid #2563eb" : "1px solid var(--border)"};background:${isMine ? "#eff6ff" : "var(--surface-alt)"};${isMine ? "cursor:pointer;" : ""}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;">
+                <strong style="font-size:13.5px;color:${isMine ? "#1d4ed8" : "#0f172a"};">${escapeHtml(sub.subjectName || `Subject ${sid}`)}</strong>
+                ${isMine ? `<span class="badge badge-primary" style="font-size:9.5px;font-weight:800;">आपका विषय</span>` : ""}
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:11.5px;font-weight:600;color:#0f172a;">लास्ट चेक: ${escapeHtml(lastDateDisp || "नहीं हुआ")}</span>
+                <span class="badge" style="font-size:11px;font-weight:800;background:${count30 > 0 ? "#dcfce7" : "#fef3c7"};color:${count30 > 0 ? "#14532d" : "#78350f"};">30 दिन: ${count30} बार</span>
+              </div>
+              ${notesCount >= 1 ? `<div style="margin-top:5px;"><span class="badge" style="font-size:11px;font-weight:700;background:#e0f2fe;color:#0c4a6e;">📝 कुल नोट्स: ${notesCount}</span></div>` : ""}
+              ${isMine ? `
+                <div style="margin-top:5px;font-size:10.5px;font-weight:600;color:${isCls15Blocked ? "#b91c1c" : "#1d4ed8"};">
+                  ${isCls15Blocked ? "कक्षा 1 से 5 के लिए होमवर्क चेक बंद है।" : (isExp ? "नीचे बटन दबाकर आज का होमवर्क चेक सेव करें:" : "टैप करें → आज होमवर्क चेक सेव करें")}
+                </div>
+                ${isExp && !isCls15Blocked ? `
+                  <button type="button" class="btn btn-primary btn-sm locked-stu-save-hw-btn" data-sub-id="${sid}" style="margin-top:8px;width:100%;min-height:42px;font-weight:700;">
+                    ✏️ आज होमवर्क चेक सेव करें (रोल ${escapeHtml(student.rollNo || "-")})
+                  </button>
+                ` : ""}
+              ` : ""}
+            </div>
+          `;
+        };
+
+        lockedStuBody.innerHTML = `
+          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:12px;">
+            <div style="width:112px;height:112px;border-radius:50%;overflow:hidden;border:2.5px solid #2563eb;background:#eff6ff;color:#1e3a8a;font-weight:800;font-size:32px;display:flex;align-items:center;justify-content:center;">
+              ${photoHtml}
+            </div>
+            <div style="text-align:center;">
+              <div style="font-size:11px;font-weight:700;color:#475569;">पिता का नाम</div>
+              <div style="font-size:15px;font-weight:800;color:#0f172a;">${escapeHtml(student.fatherName || "-")}</div>
+            </div>
+          </div>
+
+          <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:9px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:12.5px;color:#0f172a;">औसत हाजिरी</strong>
+              <span class="badge" style="background:#dcfce7;color:#14532d;font-size:11.5px;font-weight:800;">${effPresentStr} / ${validAttDays} Days (${avgPct.toFixed(1)}%)</span>
+            </div>
+            <div style="border-top:1px solid var(--border);padding-top:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;">
+                <strong style="font-size:12px;color:#0f172a;">पिछले 10 कार्य दिवस की हाजिरी</strong>
+                <strong style="font-size:12px;color:#1d4ed8;">${p10Str} / ${last10IsoAsc.length}</strong>
+              </div>
+              <div style="display:flex;gap:5px;overflow-x:auto;padding-bottom:2px;">${pills10Html}</div>
+              <div style="font-size:10px;color:#475569;margin-top:4px;">P: उपस्थित • H: हाफ डे • A: अनुपस्थित • -: दर्ज नहीं</div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+            <div style="font-size:13px;font-weight:800;color:#1d4ed8;">📘 आपका असाइन विषय (होमवर्क स्थिति)</div>
+            ${assignedSubjects.length > 0
+              ? assignedSubjects.map((s) => buildSubCardHtml(s, true)).join("")
+              : `<div style="font-size:12px;color:#475569;padding:10px;border-radius:10px;background:var(--surface-alt);">इस कक्षा में आपको कोई विषय असाइन नहीं है।</div>`}
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:13px;font-weight:800;color:#0f172a;">अन्य सभी विषय (होमवर्क स्थिति)</div>
+            ${otherSubjects.length > 0
+              ? otherSubjects.map((s) => buildSubCardHtml(s, false)).join("")
+              : `<div style="font-size:12px;color:#475569;padding:10px;border-radius:10px;background:var(--surface-alt);">अन्य कोई विषय उपलब्ध नहीं है।</div>`}
+          </div>
+        `;
+
+        lockedStuBody.querySelectorAll("[data-assigned-sub-id]").forEach((card) => {
+          card.addEventListener("click", (e) => {
+            if (e.target.closest(".locked-stu-save-hw-btn")) return;
+            const clickedId = Number(card.getAttribute("data-assigned-sub-id"));
+            const keepScroll = lockedStuBody.scrollTop;
+            expandedLockedStuSubId = expandedLockedStuSubId === clickedId ? 0 : clickedId;
+            renderLockedStudentQuickBody(student);
+            lockedStuBody.scrollTop = keepScroll;
+          });
+        });
+
+        lockedStuBody.querySelectorAll(".locked-stu-save-hw-btn").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const subId = Number(btn.getAttribute("data-sub-id"));
+            const saveScroll = lockedStuBody.scrollTop;
+            try {
+              sessionStorage.setItem(LOCKED_STU_RETURN_KEY, JSON.stringify({
+                studentId: stuId,
+                scrollTop: saveScroll
+              }));
+            } catch (_) {}
+            const searchTok = String(student.rollNo || student.fullName || "").trim();
+            window.location.href = `./homework.html?classId=${encodeURIComponent(clsId)}&subjectId=${encodeURIComponent(subId)}&time=ALL&status=ALL&search=${encodeURIComponent(searchTok)}`;
+          });
+        });
+      };
+
+      const openLockedStudentQuickModal = (student, restoreScrollTop = 0) => {
+        if (!student || !lockedStuModal) return;
+        activeLockedStuId = Number(student.id);
+        expandedLockedStuSubId = 0;
+        document.getElementById("lockedStuRollBadge").textContent = `रोल ${student.rollNo || "-"}`;
+        document.getElementById("lockedStuHeaderTitle").textContent = student.fullName || "विद्यार्थी";
+        renderLockedStudentQuickBody(student);
+        lockedStuModal.classList.add("open");
+        requestAnimationFrame(() => {
+          lockedStuBody.scrollTop = Number(restoreScrollTop || 0);
+        });
+      };
+
+      const restoreLockedStudentPopupIfPending = () => {
+        if (!teacherScope.isTeacher) return;
+        let raw = null;
+        try { raw = sessionStorage.getItem(LOCKED_STU_RETURN_KEY); } catch (_) {}
+        if (!raw) return;
+        try {
+          const parsed = JSON.parse(raw);
+          const stu = studentsList.find((x) => Number(x.id) === Number(parsed?.studentId));
+          if (stu && !canTeacherOpenProfile(stu.classId)) {
+            sessionStorage.removeItem(LOCKED_STU_RETURN_KEY);
+            openLockedStudentQuickModal(stu, Number(parsed?.scrollTop || 0));
+          } else {
+            sessionStorage.removeItem(LOCKED_STU_RETURN_KEY);
+          }
+        } catch (_) {
+          try { sessionStorage.removeItem(LOCKED_STU_RETURN_KEY); } catch (__) {}
+        }
+      };
+
       const openStudentModal = (student = null) => {
         if (!canEditOrAddStudents()) {
           showToast("विद्यार्थी विवरण जोड़ने या एडिट करने की अनुमति केवल स्कूल कार्यालय (Standard User) को है।");
@@ -768,7 +1060,7 @@
                     <td><strong>${escapeHtml(s.admissionNo || "-")}</strong>${s.rollNo ? `<br><small style="color:var(--text-muted);">Roll: ${escapeHtml(s.rollNo)}</small>` : ""}</td>
                     <td>
                       <div style="display:flex;align-items:center;gap:9px;">
-                        <div style="width:40px;height:40px;border-radius:10px;overflow:hidden;border:1.5px solid #cbd5e1;background:#eff6ff;color:#1e3a8a;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                        <div ${!canViewProfile && teacherScope.isTeacher ? `class="locked-stu-photo-trigger" data-locked-stu-id="${s.id}" title="संक्षिप्त जानकारी देखें" role="button" tabindex="0"` : ""} style="width:40px;height:40px;border-radius:10px;overflow:hidden;border:1.5px solid #cbd5e1;background:#eff6ff;color:#1e3a8a;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;${!canViewProfile && teacherScope.isTeacher ? "cursor:pointer;" : ""}">
                           ${avatarHtml}
                         </div>
                         <div style="min-width:0;">
@@ -793,9 +1085,18 @@
           </div>
         `;
 
+        mount.querySelectorAll(".locked-stu-photo-trigger").forEach((el) => {
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const id = Number(el.getAttribute("data-locked-stu-id"));
+            const target = studentsList.find((x) => Number(x.id) === id);
+            if (target) openLockedStudentQuickModal(target, 0);
+          });
+        });
+
         mount.querySelectorAll("tr.clickable-stu-row").forEach((tr) => {
           tr.addEventListener("click", (e) => {
-            if (e.target.closest(".edit-stu-btn")) return;
+            if (e.target.closest(".edit-stu-btn") || e.target.closest(".locked-stu-photo-trigger")) return;
             const id = Number(tr.getAttribute("data-id"));
             const target = studentsList.find((x) => Number(x.id) === id);
             if (!target) return;
@@ -1492,22 +1793,31 @@
 
       const loadStudents = async (force = false) => {
         try {
-          const [students, classes, teachers, periods, assignments, stuPhotos, loadedPerms] = await Promise.all([
+          const [students, classes, teachers, periods, assignments, stuPhotos, loadedPerms, subjects, attendance, holidays, hwChecks] = await Promise.all([
             fetchSchoolEntity(session, "students", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teachers", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "time_table", force).catch(() => []) : Promise.resolve([]),
             session.role === "TEACHER" ? fetchSchoolEntity(session, "teacher_subject_assignments", force).catch(() => []) : Promise.resolve([]),
             fetchStudentPhotosMap(session, force).catch(() => new Map()),
-            fetchStudentProfilePermissions(session, null, force).catch(() => ({ classes: {} }))
+            fetchStudentProfilePermissions(session, null, force).catch(() => ({ classes: {} })),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "subjects", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "attendance", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "holidays", force).catch(() => []) : Promise.resolve([]),
+            session.role === "TEACHER" ? fetchSchoolEntity(session, "homework_checks", force).catch(() => []) : Promise.resolve([])
           ]);
           studentsList = students;
           classesList = classes;
+          subjectsAllList = Array.isArray(subjects) ? subjects : [];
+          attendanceAllList = Array.isArray(attendance) ? attendance : [];
+          holidaysAllList = Array.isArray(holidays) ? holidays : [];
+          homeworkAllList = Array.isArray(hwChecks) ? hwChecks : [];
           studentPhotosMap = stuPhotos instanceof Map ? stuPhotos : new Map();
           studentProfilePerms = loadedPerms || { classes: {} };
           teacherScope = resolveTeacherScope(session, { teachers, classes, periods, assignments });
           populateClassDropdowns();
           renderTable();
+          restoreLockedStudentPopupIfPending();
           if (shouldAutoOpenRollMgr && !autoOpenedRollMgrOnce && canEditOrAddStudents()) {
             autoOpenedRollMgrOnce = true;
             openRollManagerModal(initialClassId);
@@ -1519,6 +1829,10 @@
           document.getElementById("studentsTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
         }
       };
+
+      window.addEventListener("pageshow", (ev) => {
+        if (ev.persisted) restoreLockedStudentPopupIfPending();
+      });
 
       initAppShell(session, "students", "विद्यार्थी", () => loadStudents(true));
       await loadStudents(false);
