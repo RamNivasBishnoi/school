@@ -49,17 +49,50 @@
     .fellow-track:active { cursor: grabbing; }
     .fellow-track::-webkit-scrollbar { display: none; }
     .fellow-card {
-      flex: 0 0 116px;
-      width: 116px;
+      position: relative;
+      flex: 0 0 124px;
+      width: 124px;
       background: var(--surface-alt, #f8fafc);
       border: 1px solid var(--border, #e2e8f0);
       border-radius: 13px;
-      padding: 8px 7px 9px 7px;
+      padding: 10px 7px 22px 7px;
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
       gap: 4px;
+    }
+    .fellow-platform-badge {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 18px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      pointer-events: none;
+      z-index: 4;
+    }
+    .fellow-platform-badge svg {
+      width: 15px;
+      height: 15px;
+      display: block;
+    }
+    .fellow-version-label {
+      position: absolute;
+      left: 7px;
+      bottom: 4px;
+      font-size: 9.5px;
+      font-weight: 800;
+      color: var(--text, #0f172a);
+      opacity: 0.82;
+      line-height: 1;
+      white-space: nowrap;
+      letter-spacing: 0.1px;
     }
     .fellow-photo-box {
       position: relative;
@@ -433,6 +466,8 @@
       rtdbGet,
       resolveTeacherScope,
       fetchTeacherPresenceMap,
+      fetchAllUserPresenceMap,
+      safeUserPresenceKey,
       isWebTeacherOnline,
       formatWebTeacherLastSeen,
       startWebTeacherPresence,
@@ -707,8 +742,132 @@
       let fellowResumeTimer = null;
       let latestFellowTeachersData = [];
       let latestPresenceMap = new Map();
+      let latestUserPresenceMap = new Map();
+      let latestTeachersAll = [];
+      let latestUsersAll = [];
       let latestSchoolTimingNode = null;
       let teacherPhotosMap = new Map();
+
+      const formatCompactWebVersion = (rawVersion) => {
+        const raw = String(rawVersion || "").trim();
+        if (!raw) return "";
+        const m3 = raw.match(/(\d+\.\d+\.\d+)/);
+        if (m3) return `v${m3[1]}`;
+        const m2 = raw.match(/(\d+\.\d+)/);
+        if (m2) return `v${m2[1]}`;
+        const cleaned = raw.replace(/^(web|app)\s+/i, "").trim();
+        if (!cleaned) return "";
+        return /^v/i.test(cleaned) ? `v${cleaned.slice(1)}` : `v${cleaned}`;
+      };
+
+      const parseWebClientType = (platform, deviceName) => {
+        const p = String(platform || "").trim().toUpperCase();
+        if (p === "WEB") {
+          const d = String(deviceName || "").trim().toLowerCase();
+          if (d.includes("edge") || d.includes("edg/")) return "EDGE";
+          if (d.includes("opera") || d.includes("opr/")) return "OPERA";
+          if (d.includes("chrome")) return "CHROME";
+          if (d.includes("firefox")) return "FIREFOX";
+          if (d.includes("safari")) return "SAFARI";
+          return "WEB";
+        }
+        return "ANDROID";
+      };
+
+      const getTransparentClientSvg = (clientType) => {
+        switch (clientType) {
+          case "ANDROID":
+            return `<svg viewBox="0 0 24 24" aria-label="Android"><path d="M7.6 8.2L5.2 4.6M16.4 8.2l2.4-3.6" stroke="#3DDC84" stroke-width="2" stroke-linecap="round"/><path d="M4.5 16.5A7.5 7.5 0 0 1 19.5 16.5Z" fill="#3DDC84"/><rect x="4.5" y="16" width="15" height="2.4" rx="1" fill="#3DDC84"/><circle cx="9.2" cy="12.8" r="1.15" fill="#fff"/><circle cx="14.8" cy="12.8" r="1.15" fill="#fff"/></svg>`;
+          case "CHROME":
+            return `<svg viewBox="0 0 24 24" aria-label="Chrome"><path d="M12 2a10 10 0 0 1 8.66 5H12a5 5 0 0 0-4.33 2.5L4.3 3.7A9.96 9.96 0 0 1 12 2z" fill="#EA4335"/><path d="M20.66 7A10 10 0 0 1 12 22l4.33-7.5A5 5 0 0 0 12 7h8.66z" fill="#FBBC05"/><path d="M12 22A10 10 0 0 1 4.3 3.7l4.33 7.5A5 5 0 0 0 16.33 14.5L12 22z" fill="#34A853"/><circle cx="12" cy="12" r="4.6" fill="#fff"/><circle cx="12" cy="12" r="3.6" fill="#4285F4"/></svg>`;
+          case "SAFARI":
+            return `<svg viewBox="0 0 24 24" aria-label="Safari"><circle cx="12" cy="12" r="10" fill="#1D8AF5"/><circle cx="12" cy="12" r="8.2" fill="none" stroke="rgba(255,255,255,0.8)" stroke-width="1.2"/><polygon points="17.2,6.8 9.8,9.8 14.2,14.2" fill="#FF3B30"/><polygon points="6.8,17.2 9.8,9.8 14.2,14.2" fill="#fff"/></svg>`;
+          case "EDGE":
+            return `<svg viewBox="0 0 24 24" aria-label="Edge"><path d="M12 2a10 10 0 0 1 9.5 13.1c-2.5 1.8-6.4 1.6-8.4-.7-2.2-2.4-.5-6 2.1-6.2C14.1 5.4 9.5 5 6.8 7.5A10 10 0 0 1 12 2z" fill="#2CE2C3"/><path d="M21.5 15.1A10 10 0 0 1 3.4 17.2a7 7 0 0 0 9.6-2.1c1.7 1.6 5.6 1.9 8.5 0z" fill="#0078D4"/><circle cx="12.5" cy="12.8" r="3.3" fill="#fff"/></svg>`;
+          case "FIREFOX":
+            return `<svg viewBox="0 0 24 24" aria-label="Firefox"><circle cx="12.5" cy="12.5" r="7.5" fill="#592ACB"/><path d="M18.6 6.4A9.2 9.2 0 1 1 5.4 8.2" fill="none" stroke="#FF7139" stroke-width="4" stroke-linecap="round"/><circle cx="8.6" cy="7.2" r="2.1" fill="#FFB800"/></svg>`;
+          case "OPERA":
+            return `<svg viewBox="0 0 24 24" aria-label="Opera"><circle cx="12" cy="12" r="8" fill="none" stroke="#FF1B2D" stroke-width="4"/></svg>`;
+          default:
+            return `<svg viewBox="0 0 24 24" aria-label="Web"><circle cx="12" cy="12" r="9" fill="none" stroke="#0284C7" stroke-width="2"/><ellipse cx="12" cy="12" rx="4.2" ry="9" fill="none" stroke="#0284C7" stroke-width="1.6"/><line x1="3" y1="12" x2="21" y2="12" stroke="#0284C7" stroke-width="1.6"/></svg>`;
+        }
+      };
+
+      const resolveFellowLoginStatus = (f, presenceMap, userPresenceMap, nowMs) => {
+        const cleanSchool = String(session.schoolCodeNumber || "").trim();
+        const emp = String(f.employeeCode || "").trim();
+        const mob = String(f.mobileNumber || "").trim();
+        const tObj = latestTeachersAll.find((x) => Number(x.id) === Number(f.id)) || f;
+        const candidateKeys = new Set();
+        (latestUsersAll || []).forEach((u) => {
+          const matches = (Number(u.teacherId || 0) === Number(f.id)) ||
+            (emp && String(u.username || "").trim().toLowerCase() === emp.toLowerCase()) ||
+            (mob && (String(u.username || "").trim() === mob || String(u.mobileNumber || "").trim() === mob));
+          if (matches) {
+            const k = safeUserPresenceKey(u.username);
+            if (k) candidateKeys.add(k);
+          }
+        });
+        if (emp) candidateKeys.add(safeUserPresenceKey(emp));
+        if (mob) candidateKeys.add(safeUserPresenceKey(mob));
+        candidateKeys.add(safeUserPresenceKey(`TCH${f.id}`));
+
+        const sessionsArr = [];
+        candidateKeys.forEach((k) => {
+          if (!k) return;
+          const devs = userPresenceMap.get(k) || [];
+          devs.forEach((d) => {
+            const ds = String(d.schoolCode || "").trim();
+            if (!cleanSchool || !ds || ds.toLowerCase() === cleanSchool.toLowerCase()) {
+              sessionsArr.push(d);
+            }
+          });
+        });
+        if (sessionsArr.length === 0 && cleanSchool && tObj.fullName) {
+          const tName = String(tObj.fullName).trim().toLowerCase();
+          const unique = latestTeachersAll.filter((x) => String(x.fullName || "").trim().toLowerCase() === tName).length === 1;
+          if (unique) {
+            userPresenceMap.forEach((devs) => {
+              devs.forEach((d) => {
+                if (String(d.schoolCode || "").trim().toLowerCase() === cleanSchool.toLowerCase() &&
+                    (!d.role || d.role === "TEACHER") &&
+                    String(d.displayName || "").trim().toLowerCase() === tName) {
+                  sessionsArr.push(d);
+                }
+              });
+            });
+          }
+        }
+        const pInfo = presenceMap.get(Number(f.id)) || null;
+        if (pInfo && (pInfo.platform || pInfo.appVersion || Number(pInfo.lastSeenMs || 0) > 0)) {
+          sessionsArr.push({
+            platform: pInfo.platform || "APP",
+            deviceName: pInfo.deviceName || "",
+            appVersion: pInfo.appVersion || "",
+            isOnline: Boolean(pInfo.isOnline),
+            lastSeenMs: Number(pInfo.lastSeenMs || 0),
+            lastLoginMs: Number(pInfo.lastLoginMs || 0)
+          });
+        }
+        const isDevOnline = (d) => Boolean(d.isOnline) && (nowMs - Number(d.lastSeenMs || 0) < 120000);
+        const isOnline = isWebTeacherOnline(pInfo, nowMs) || sessionsArr.some(isDevOnline);
+        const latest = sessionsArr
+          .filter((d) => Number(d.lastSeenMs || 0) > 0 || Number(d.lastLoginMs || 0) > 0 || d.appVersion || d.platform)
+          .sort((a, b) => {
+            const oDiff = (isDevOnline(b) ? 1 : 0) - (isDevOnline(a) ? 1 : 0);
+            if (oDiff !== 0) return oDiff;
+            const tA = Math.max(Number(a.lastSeenMs || 0), Number(a.lastLoginMs || 0));
+            const tB = Math.max(Number(b.lastSeenMs || 0), Number(b.lastLoginMs || 0));
+            if (tB !== tA) return tB - tA;
+            return (Number(b.lastLoginMs || 0)) - (Number(a.lastLoginMs || 0));
+          })[0] || null;
+        return {
+          isOnline,
+          clientType: latest ? parseWebClientType(latest.platform, latest.deviceName) : null,
+          versionText: latest ? formatCompactWebVersion(latest.appVersion) : "",
+          pInfo
+        };
+      };
 
       const stopFellowCarousel = () => {
         if (fellowCarouselRaf) {
@@ -717,7 +876,7 @@
         }
       };
 
-      const renderFellowTeachersStrip = (fellows, presenceMap) => {
+      const renderFellowTeachersStrip = (fellows, presenceMap, userPresenceMap = latestUserPresenceMap) => {
         const sec = document.getElementById("fellowTeachersSection");
         const track = document.getElementById("fellowTeachersTrack");
         if (!sec || !track) return;
@@ -732,8 +891,9 @@
         const canViewLastSeen = loginEmail === "ramnivas29@gmail.com";
 
         const buildCardHtml = (f) => {
-          const pInfo = presenceMap.get(Number(f.id)) || null;
-          const isOnline = isWebTeacherOnline(pInfo, nowMs);
+          const st = resolveFellowLoginStatus(f, presenceMap, userPresenceMap || new Map(), nowMs);
+          const pInfo = st.pInfo;
+          const isOnline = st.isOnline;
           const lastSeenText = (canViewLastSeen && !isOnline && pInfo && Number(pInfo.lastSeenMs || 0) > 0)
             ? formatWebTeacherLastSeen(pInfo.lastSeenMs, nowMs)
             : "";
@@ -744,6 +904,7 @@
             : escapeHtml(initials);
           return `
             <div class="fellow-card" title="${escapeHtml(f.fullName)}${f.subjectLabel ? ` • ${escapeHtml(f.subjectLabel)}` : ""}${f.classTeacherLabel ? ` • कक्षाध्यापक: ${escapeHtml(f.classTeacherLabel)}` : ""}">
+              ${st.clientType ? `<span class="fellow-platform-badge" title="${escapeHtml(st.clientType)}">${getTransparentClientSvg(st.clientType)}</span>` : ""}
               <div class="fellow-photo-box">
                 <div class="fellow-photo-inner">${imgHtml}</div>
                 ${isOnline ? `<span class="fellow-online-dot" title="ऑनलाइन"></span>` : ""}
@@ -752,6 +913,7 @@
               <div class="fellow-name">${escapeHtml(f.fullName)}</div>
               <div class="fellow-sub">${escapeHtml(f.subjectLabel || "अध्यापक")}</div>
               ${f.classTeacherLabel ? `<div class="fellow-cls">${escapeHtml(f.classTeacherLabel)}</div>` : ""}
+              ${st.versionText ? `<span class="fellow-version-label">${escapeHtml(st.versionText)}</span>` : ""}
             </div>
           `;
         };
@@ -866,6 +1028,8 @@
           .map((t) => ({
             id: Number(t.id),
             fullName: String(t.fullName || t.name || `Teacher #${t.id}`).trim(),
+            employeeCode: String(t.employeeCode || "").trim(),
+            mobileNumber: String(t.mobileNumber || t.phone || "").trim(),
             photoUri: t.photoUri || "",
             subjectLabel: String(t.teachingSubjects || "").trim(),
             classTeacherLabel: classTeacherNameByTeacher.get(Number(t.id)) || ""
@@ -887,7 +1051,8 @@
           const [
             teachers, classes, subjects, periods,
             holidays, teacherAssignments, sessionsList, schoolTimingNode,
-            quickSelfAttRec, initialPresenceMap, loadedTeacherPhotosMap
+            quickSelfAttRec, initialPresenceMap, loadedTeacherPhotosMap,
+            initialUserPresenceMap, allUsersRaw
           ] = await Promise.all([
             fetchSchoolEntity(session, "teachers", force).catch(() => []),
             fetchSchoolEntity(session, "classes", force).catch(() => []),
@@ -899,7 +1064,9 @@
             fetchSchoolEntity(session, "School_Timing", force).catch(() => null),
             quickSelfAttPath ? rtdbGet(session.dataUrl, quickSelfAttPath, session.webApiKey).catch(() => null) : Promise.resolve(null),
             fetchTeacherPresenceMap(session).catch(() => new Map()),
-            fetchTeacherPhotosMap(session, force).catch(() => new Map())
+            fetchTeacherPhotosMap(session, force).catch(() => new Map()),
+            fetchAllUserPresenceMap(session).catch(() => new Map()),
+            fetchSchoolEntity(session, "users", force).catch(() => [])
           ]);
           if (myLoadSeq !== portalLoadSeq) return;
           latestSchoolTimingNode = schoolTimingNode;
@@ -907,6 +1074,9 @@
           todayIso = getWebTrustedTodayIso(schoolTimingNode);
           allClassesCache = classes;
           latestPresenceMap = initialPresenceMap;
+          latestUserPresenceMap = initialUserPresenceMap instanceof Map ? initialUserPresenceMap : new Map();
+          latestTeachersAll = Array.isArray(teachers) ? teachers : [];
+          latestUsersAll = Array.isArray(allUsersRaw) ? allUsersRaw : [];
           teacherPhotosMap = loadedTeacherPhotosMap instanceof Map ? loadedTeacherPhotosMap : new Map();
           const periodTimingResolved = resolvePeriodTimingsFromSchoolTiming(schoolTimingNode);
           const dbPeriodTimingMap = periodTimingResolved.periodMap;
@@ -1057,15 +1227,19 @@
 
           // Render Fellow Teachers immediately in Stage 1 + start 25s presence polling
           latestFellowTeachersData = computeFellowTeachersList(myTeacherId, teachers, classes, periods, teacherAssignments, classMap);
-          renderFellowTeachersStrip(latestFellowTeachersData, latestPresenceMap);
+          renderFellowTeachersStrip(latestFellowTeachersData, latestPresenceMap, latestUserPresenceMap);
           if (fellowPresencePollTimer) clearInterval(fellowPresencePollTimer);
           if (latestFellowTeachersData.length > 0) {
             fellowPresencePollTimer = setInterval(async () => {
               if (document.visibilityState === "hidden") return;
-              const freshP = await fetchTeacherPresenceMap(session).catch(() => null);
-              if (freshP) {
-                latestPresenceMap = freshP;
-                renderFellowTeachersStrip(latestFellowTeachersData, latestPresenceMap);
+              const [freshP, freshU] = await Promise.all([
+                fetchTeacherPresenceMap(session).catch(() => null),
+                fetchAllUserPresenceMap(session).catch(() => null)
+              ]);
+              if (freshP) latestPresenceMap = freshP;
+              if (freshU) latestUserPresenceMap = freshU;
+              if (freshP || freshU) {
+                renderFellowTeachersStrip(latestFellowTeachersData, latestPresenceMap, latestUserPresenceMap);
               }
             }, 25000);
           }
