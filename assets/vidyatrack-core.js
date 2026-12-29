@@ -2803,18 +2803,168 @@ export async function allocateNextEntityId(session, counterKey, existingList = [
   return nextId;
 }
 
+const CHANGE_HISTORY_MAX_REV = 5;
+const CHANGE_HISTORY_SKIP_ENTITIES = new Set([
+  "change_history", "meta_versions", "recycle_bin", "teacher_logs", "activity_logs",
+  "live_notifications", "teacher_live_notifications", "parent_live_notifications", "app_notifications"
+]);
+
+export function mapEntityToChangeSection(entityName) {
+  const e = String(entityName || "").trim().toLowerCase();
+  const map = {
+    attendance: "ATTENDANCE",
+    homework_checks: "HOMEWORK",
+    students: "STUDENT",
+    teachers: "TEACHER",
+    users: "USER",
+    classes: "CLASS",
+    subjects: "SUBJECT",
+    books: "BOOK",
+    chapters: "CHAPTER",
+    questions: "QUESTION",
+    exams: "EXAM",
+    exam_definitions: "EXAM_DEFINITION",
+    examdefinitions: "EXAM_DEFINITION",
+    exam_marks: "EXAM_MARK",
+    weekly_test_records: "WEEKLY_TEST",
+    fee_payments: "FEE_PAYMENT",
+    salary_payments: "SALARY_PAYMENT",
+    bus_routes: "BUS_ROUTE",
+    time_table: "TIME_TABLE",
+    timetable_periods: "TIME_TABLE",
+    certificates: "CERTIFICATE",
+    holidays: "HOLIDAY"
+  };
+  return map[e] || "";
+}
+
+export async function recordWebChangeHistory(session, {
+  section,
+  recordId,
+  recordTitle = "",
+  actionType = "UPDATE",
+  beforeObj = null,
+  afterObj = null,
+  summary = "",
+  revertedFromHistoryId = ""
+} = {}) {
+  try {
+    if (!session || !session.dataUrl || !section || !recordId) return null;
+    const nowMs = Date.now();
+    const schoolCode = String(session.schoolCodeNumber || session.schoolCode || "").trim();
+    const schoolName = String(session.schoolName || "").trim();
+    const entityKey = `${schoolCode || "default"}_${String(section).toUpperCase()}_${recordId}`;
+    const rand = Math.random().toString(36).slice(2, 10);
+    const id = `chg_${nowMs}_${rand}`;
+    const dateObj = new Date(nowMs);
+    const dateYmd = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, "0")}-${String(dateObj.getDate()).padStart(2, "0")}`;
+    const safeClone = (obj) => {
+      if (!obj || typeof obj !== "object") return null;
+      const copy = { ...obj };
+      if (String(section).toUpperCase() === "USER") {
+        delete copy.password;
+        delete copy.previousPassword;
+        delete copy.securityAnswer;
+      }
+      return copy;
+    };
+    const bSafe = safeClone(beforeObj);
+    const aSafe = safeClone(afterObj);
+    const beforeJson = bSafe ? JSON.stringify(bSafe) : "";
+    const afterJson = aSafe ? JSON.stringify(aSafe) : "";
+    const derivedTitle = recordTitle ||
+      aSafe?.fullName || aSafe?.name || aSafe?.className || aSafe?.subjectName ||
+      aSafe?.bookTitle || aSafe?.chapterTitle || aSafe?.examName || aSafe?.title ||
+      aSafe?.routeName || aSafe?.username ||
+      bSafe?.fullName || bSafe?.name || bSafe?.className || bSafe?.subjectName ||
+      bSafe?.bookTitle || bSafe?.chapterTitle || bSafe?.examName || bSafe?.title ||
+      bSafe?.routeName || bSafe?.username || `#${recordId}`;
+    const rec = {
+      id,
+      entityKey,
+      schoolCode,
+      schoolName,
+      section: String(section).toUpperCase(),
+      recordId: String(recordId),
+      recordTitle: String(derivedTitle).slice(0, 120),
+      actionType: String(actionType).toUpperCase(),
+      summary: summary || `${String(section).toUpperCase()} ${String(actionType).toUpperCase()}: ${derivedTitle}`,
+      beforeJson,
+      afterJson,
+      changedByUsername: String(session.username || "user").trim(),
+      changedByName: String(session.displayName || session.teacherName || session.username || "User").trim(),
+      changedByRole: String(session.role || "STANDARD_USER").trim(),
+      dateYmd,
+      timestampMs: nowMs,
+      isReverted: false,
+      revertedFromHistoryId: String(revertedFromHistoryId || ""),
+      currentSessionId: Number(session.sessionId || 0),
+      sourceProjectUrl: String(session.dataUrl || "").trim().replace(/\/+$/, "")
+    };
+    const histPath = resolveSchoolPath(session, `change_history/${id}`);
+    await rtdbPut(session.dataUrl, histPath, rec, session.webApiKey);
+    try {
+      const allRaw = await rtdbGet(session.dataUrl, resolveSchoolPath(session, "change_history"), session.webApiKey);
+      if (allRaw && typeof allRaw === "object") {
+        const siblings = Object.values(allRaw)
+          .filter((x) => x && x.entityKey === entityKey)
+          .sort((a, b) => (Number(b.timestampMs || 0) - Number(a.timestampMs || 0)));
+        const overflow = siblings.slice(CHANGE_HISTORY_MAX_REV);
+        for (const old of overflow) {
+          if (old?.id && old.id !== id) {
+            await rtdbDelete(session.dataUrl, resolveSchoolPath(session, `change_history/${old.id}`), session.webApiKey).catch(() => {});
+          }
+        }
+      }
+    } catch (_) {}
+    return rec;
+  } catch (_) {
+    return null;
+  }
+}
+
 export async function saveSchoolEntityItem(session, entityName, id, payloadObj) {
   const path = resolveSchoolPath(session, `${entityName}/${id}`);
+  const cleanEntity = String(entityName || "").trim().toLowerCase();
+  const mappedSec = !CHANGE_HISTORY_SKIP_ENTITIES.has(cleanEntity) ? mapEntityToChangeSection(cleanEntity) : "";
+  let beforeObj = null;
+  if (mappedSec) {
+    try { beforeObj = await rtdbGet(session.dataUrl, path, session.webApiKey); } catch (_) {}
+  }
   await rtdbPut(session.dataUrl, path, payloadObj, session.webApiKey);
   clearEntityCache(session, entityName);
   await emitLiveSignal(session, entityName, `${session.sessionKey}/${entityName}/${id}`);
+  if (mappedSec) {
+    void recordWebChangeHistory(session, {
+      section: mappedSec,
+      recordId: String(id),
+      actionType: beforeObj ? "UPDATE" : "CREATE",
+      beforeObj,
+      afterObj: payloadObj
+    });
+  }
 }
 
 export async function deleteSchoolEntityItem(session, entityName, id) {
   const path = resolveSchoolPath(session, `${entityName}/${id}`);
+  const cleanEntity = String(entityName || "").trim().toLowerCase();
+  const mappedSec = !CHANGE_HISTORY_SKIP_ENTITIES.has(cleanEntity) ? mapEntityToChangeSection(cleanEntity) : "";
+  let beforeObj = null;
+  if (mappedSec) {
+    try { beforeObj = await rtdbGet(session.dataUrl, path, session.webApiKey); } catch (_) {}
+  }
   await rtdbDelete(session.dataUrl, path, session.webApiKey);
   clearEntityCache(session, entityName);
   await emitLiveSignal(session, entityName, `${session.sessionKey}/${entityName}/${id}`);
+  if (mappedSec && beforeObj) {
+    void recordWebChangeHistory(session, {
+      section: mappedSec,
+      recordId: String(id),
+      actionType: "DELETE",
+      beforeObj,
+      afterObj: null
+    });
+  }
 }
 
 export function normalizeRollKeyWeb(raw) {
@@ -5550,7 +5700,7 @@ export function buildNavigationItems(role) {
       { key: "help", href: "./help.html", icon: "❓", label: isEn ? "Help & Guide (FAQ)" : "सहायता एवं गाइड (FAQ)" }
     ];
   }
-  return [
+  const items = [
     { key: "dashBoard", href: "./dashBoard.html", icon: "🏠", label: isEn ? "Dashboard" : "डैशबोर्ड" },
     { key: "students", href: "./students.html", icon: "🎓", label: isEn ? "Students" : "विद्यार्थी" },
     { key: "teachers", href: "./teachers.html", icon: "👩‍🏫", label: isEn ? "Teachers" : "अध्यापक" },
@@ -5561,10 +5711,16 @@ export function buildNavigationItems(role) {
     { key: "exams", href: "./exams.html", icon: "📝", label: isEn ? "Exams & Board" : "परीक्षा व बोर्ड" },
     { key: "rbseMap", href: "./rbseMap.html", icon: "🗺️", label: isEn ? "RBSE 2011 Map & Villages" : "RBSE 2011 नक्शा व गाँव" },
     { key: "periods", href: "./periods.html", icon: "🕒", label: isEn ? "Periods" : "कालांश" },
-    { key: "holidays", href: "./holidays.html", icon: "📅", label: isEn ? "Holidays" : "अवकाश" },
+    { key: "holidays", href: "./holidays.html", icon: "📅", label: isEn ? "Holidays" : "अवकाश" }
+  ];
+  if (role === "STANDARD_USER") {
+    items.push({ key: "changes", href: "./changes.html", icon: "🕘", label: isEn ? "Changes" : "Changes (बदलाव)" });
+  }
+  items.push(
     { key: "userProfile", href: "./userProfile.html", icon: "👤", label: isEn ? "My Profile & Password" : "मेरी प्रोफ़ाइल व पासवर्ड" },
     { key: "help", href: "./help.html", icon: "❓", label: isEn ? "Help & Guide (FAQ)" : "सहायता एवं गाइड (FAQ)" }
-  ];
+  );
+  return items;
 }
 
 export function parseTimeToMinutesOfDay(raw) {
