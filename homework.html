@@ -137,6 +137,11 @@
       dateInput.value = getLocalIsoDate();
       const params = new URLSearchParams(window.location.search);
       const initialClassId = params.get("classId") || "";
+      const initialSubjectId = params.get("subjectId") || "";
+      const initialSearch = params.get("search") || "";
+      const initialTimeFilter = params.get("time") || "";
+      const initialStatusFilter = params.get("status") || "";
+      let appliedInitialQueryOnce = false;
 
       let classesList = [];
       let subjectsList = [];
@@ -1104,6 +1109,31 @@
           if (prev && classesList.some((c) => String(c.id) === String(prev))) clsSel.value = prev;
 
           populateSubjectsForClass();
+          if (!appliedInitialQueryOnce) {
+            appliedInitialQueryOnce = true;
+            if (initialSubjectId) {
+              const subSel = document.getElementById("subjectSelect");
+              if (subSel && Array.from(subSel.options).some((o) => String(o.value) === String(initialSubjectId))) {
+                subSel.value = String(initialSubjectId);
+              }
+            }
+            if (initialTimeFilter) {
+              const tfSel = document.getElementById("hwTimeFilter");
+              if (tfSel && Array.from(tfSel.options).some((o) => o.value === initialTimeFilter)) {
+                tfSel.value = initialTimeFilter;
+              }
+            }
+            if (initialStatusFilter && ["ALL", "CHECKED", "DOUBLE_CHECKED", "NOT_CHECKED", "HAS_NOTES"].includes(initialStatusFilter)) {
+              activeStatusFilter = initialStatusFilter;
+              document.querySelectorAll("#hwStatusChipBar .hw-chip").forEach((c) => {
+                c.classList.toggle("active", (c.getAttribute("data-st") || "ALL") === activeStatusFilter);
+              });
+            }
+            if (initialSearch) {
+              const sInp = document.getElementById("hwSearchInput");
+              if (sInp) sInp.value = initialSearch;
+            }
+          }
           renderHomeworkTable(false);
         } catch (err) {
           document.getElementById("hwTableMount").innerHTML = `<div class="alert-box alert-danger">${escapeHtml(err.message)}</div>`;
