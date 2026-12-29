@@ -9063,7 +9063,15 @@ export async function pushWebTeacherPresence(session, teacherId, isOnline, useKe
   }
   const nowMs = getWebTrustedNowMsAlways();
   if (isOnline) _webPresenceState.lastOwnWriteMs = nowMs;
-  const payload = { teacherId: tid, isOnline: Boolean(isOnline), lastSeenMs: { ".sv": "timestamp" } };
+  const payload = {
+    teacherId: tid,
+    isOnline: Boolean(isOnline),
+    platform: "WEB",
+    deviceName: getWebDeviceLabel(),
+    appVersion: `Web v${WEB_PORTAL_VERSION}`,
+    lastLoginMs: Number(session.loggedInAt || nowMs),
+    lastSeenMs: { ".sv": "timestamp" }
+  };
   const cleanPath = `${String(session.nodeName).replace(/^\/+|\/+$/g, "")}/teacher_presence/${tid}`;
   const bases = _resolvePresenceTargetBases(session.dataUrl);
   const bodyStr = JSON.stringify(payload);
@@ -9123,6 +9131,10 @@ export async function fetchTeacherPresenceMap(session) {
       const incoming = {
         teacherId: tid,
         isOnline: Boolean(v.isOnline),
+        platform: String(v.platform || "").trim().toUpperCase(),
+        deviceName: String(v.deviceName || "").trim(),
+        appVersion: String(v.appVersion || "").trim(),
+        lastLoginMs: Number(v.lastLoginMs || 0),
         lastSeenMs: Number(v.lastSeenMs || 0)
       };
       const existing = map.get(tid);
@@ -9351,6 +9363,62 @@ export async function stopWebUserPresence(session = null) {
   if (targetSession) {
     await pushWebUserPresence(targetSession, false, true).catch(() => {});
   }
+}
+
+export async function fetchAllUserPresenceMap(session) {
+  const map = new Map();
+  if (!session) return map;
+  await refreshDualFirebaseActiveConfig(false).catch(() => {});
+  const bases = _resolvePresenceTargetBases(session.dataUrl || "");
+  const results = await Promise.all(bases.map(async (cleanBase) => {
+    try {
+      const matchedProj = _findManagedProjectByUrl(cleanBase);
+      const apiKey = cleanBase === SECONDARY_RTDB_URL ? (SECONDARY_FIREBASE_CONFIG?.apiKey || "") : (matchedProj?.webApiKey || "");
+      const token = await getAuthTokenForUrl(cleanBase, apiKey);
+      const url = `${cleanBase}/User_Presence.json?auth=${encodeURIComponent(token)}`;
+      const res = await fetch(url, { method: "GET" });
+      _anchorWebEpochFromResponse(res);
+      if (!res.ok) return null;
+      return await res.json().catch(() => null);
+    } catch (_) {
+      return null;
+    }
+  }));
+  results.forEach((root) => {
+    if (!root || typeof root !== "object") return;
+    Object.entries(root).forEach(([uKey, devices]) => {
+      if (!devices || typeof devices !== "object") return;
+      const cleanUKey = String(uKey).trim().toLowerCase();
+      if (!map.has(cleanUKey)) map.set(cleanUKey, new Map());
+      const devMap = map.get(cleanUKey);
+      Object.entries(devices).forEach(([devId, raw]) => {
+        if (!raw || typeof raw !== "object") return;
+        const incoming = {
+          username: String(raw.username || cleanUKey).trim(),
+          displayName: String(raw.displayName || "").trim(),
+          role: String(raw.role || "").trim().toUpperCase(),
+          schoolCode: String(raw.schoolCode || "").trim(),
+          platform: String(raw.platform || "APP").trim().toUpperCase(),
+          deviceId: String(raw.deviceId || devId).trim(),
+          deviceName: String(raw.deviceName || "").trim(),
+          appVersion: String(raw.appVersion || "").trim(),
+          isOnline: Boolean(raw.isOnline),
+          lastSeenMs: Number(raw.lastSeenMs || 0),
+          lastLoginMs: Number(raw.lastLoginMs || 0)
+        };
+        const existing = devMap.get(incoming.deviceId);
+        if (!existing || incoming.lastSeenMs > existing.lastSeenMs ||
+            (incoming.lastSeenMs === existing.lastSeenMs && incoming.isOnline && !existing.isOnline)) {
+          devMap.set(incoming.deviceId, incoming);
+        }
+      });
+    });
+  });
+  const out = new Map();
+  map.forEach((devMap, uKey) => {
+    out.set(uKey, Array.from(devMap.values()));
+  });
+  return out;
 }
 
 export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
