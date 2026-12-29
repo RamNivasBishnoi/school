@@ -503,6 +503,9 @@
       };
       let activeProfileStudent = null;
       let subjectsAllList = [];
+      let teachersAllList = [];
+      let periodsAllList = [];
+      let assignmentsAllList = [];
       let attendanceAllList = [];
       let holidaysAllList = [];
       let homeworkAllList = [];
@@ -781,8 +784,62 @@
         }).join("");
         const p10Str = p10 % 1 === 0 ? String(p10) : p10.toFixed(1);
 
-        // Subject homework stats (Assigned subjects first, then all others in order)
-        const last30Set = new Set(computeRecentWorkingDatesWeb(30));
+        // Check if student is marked Absent today (matching HomeworkTrackerScreen logic)
+        const nowLocal = new Date();
+        const todayIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, "0")}-${String(nowLocal.getDate()).padStart(2, "0")}`;
+        const todayAttRec = attByIso.get(todayIso) || null;
+        const isStudentAbsentToday = (() => {
+          if (!todayAttRec) return false;
+          const m1 = String(todayAttRec.meeting1Status || todayAttRec.status || "").trim().toUpperCase();
+          const m2 = String(todayAttRec.meeting2Status || "").trim().toUpperCase();
+          return m1 === "ABSENT" || m1 === "अनुपस्थित" || (!m1 && (m2 === "ABSENT" || m2 === "अनुपस्थित"));
+        })();
+        const isSaveBlocked = isCls15Blocked || isStudentAbsentToday;
+
+        // Exact last 30 calendar days range (inclusive: today - 29 days through today)
+        const cutoffDate = new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 29, 12, 0, 0, 0);
+        const cutoff30Iso = `${cutoffDate.getFullYear()}-${String(cutoffDate.getMonth() + 1).padStart(2, "0")}-${String(cutoffDate.getDate()).padStart(2, "0")}`;
+
+        const teachersById = new Map((teachersAllList || []).map((t) => [Number(t.id), t]));
+        const resolveSubTeacherNameWeb = (subId) => {
+          const orderedIds = [];
+          const seen = new Set();
+          const pushId = (raw) => {
+            const id = Number(raw || 0);
+            if (id > 0 && teachersById.has(id) && !seen.has(id)) {
+              seen.add(id);
+              orderedIds.push(id);
+            }
+          };
+          (assignmentsAllList || []).forEach((a) => {
+            if (Number(a.classId) === clsId && Number(a.subjectId) === subId) pushId(a.teacherId);
+          });
+          if (orderedIds.length === 0) {
+            const hwRole = [];
+            const otherRole = [];
+            (periodsAllList || []).forEach((p) => {
+              const matchesCls = Number(p.classId) === clsId || Number(p.mergedWithClassId || 0) === clsId;
+              if (!matchesCls) return;
+              if (Number(p.subjectId) === subId && Number(p.teacherId || 0) > 0) {
+                if (String(p.primaryTeacherRole || "").toUpperCase() === "HOMEWORK") hwRole.push(p.teacherId);
+                else otherRole.push(p.teacherId);
+              }
+              const secSub = Number(p.secondSubjectId || p.subjectId || 0);
+              const secTid = Number(p.secondTeacherId || 0);
+              if (secSub === subId && secTid > 0) {
+                if (String(p.secondTeacherRole || "").toUpperCase() === "HOMEWORK") hwRole.push(secTid);
+                else otherRole.push(secTid);
+              }
+            });
+            hwRole.forEach(pushId);
+            otherRole.forEach(pushId);
+          }
+          return orderedIds
+            .map((id) => String(teachersById.get(id)?.fullName || teachersById.get(id)?.name || "").trim())
+            .filter(Boolean)
+            .join(", ");
+        };
+
         const clsSubjects = (subjectsAllList || [])
           .filter((s) => Number(s.classId) === clsId)
           .sort((a, b) => Number(a.id) - Number(b.id));
@@ -794,40 +851,65 @@
           Number(h.studentId) === stuId &&
           (!sessId || Number(h.sessionId || h.currentSessionId || 0) === 0 || Number(h.sessionId || h.currentSessionId || 0) === sessId)
         );
+        const recSortMs = (rec) => {
+          const dIso = toIsoLocalQuick(rec.checkDate);
+          const dMs = dIso ? new Date(`${dIso}T00:00:00`).getTime() : 0;
+          return Math.max(Number(rec.checkTimestamp || 0), dMs);
+        };
 
         const buildSubCardHtml = (sub, isMine) => {
           const sid = Number(sub.id);
-          const recs = stuHwChecks.filter((h) => Number(h.subjectId || 0) === sid);
-          const latest = [...recs].sort((a, b) => {
-            const ta = Number(a.checkTimestamp || 0) || (toIsoLocalQuick(a.checkDate) ? new Date(`${toIsoLocalQuick(a.checkDate)}T00:00:00`).getTime() : 0);
-            const tb = Number(b.checkTimestamp || 0) || (toIsoLocalQuick(b.checkDate) ? new Date(`${toIsoLocalQuick(b.checkDate)}T00:00:00`).getTime() : 0);
-            return tb - ta;
-          })[0] || null;
+          const rawRecs = stuHwChecks.filter((h) => Number(h.subjectId || 0) === sid);
+          const slotMap = new Map();
+          rawRecs
+            .filter((h) => {
+              const idx = Number(h.checkSlotIndex || 0);
+              return idx >= 1 && idx <= 20;
+            })
+            .sort((a, b) => recSortMs(b) - recSortMs(a))
+            .forEach((h) => {
+              const idx = Number(h.checkSlotIndex);
+              if (!slotMap.has(idx)) slotMap.set(idx, h);
+            });
+          const recs = slotMap.size > 0 ? Array.from(slotMap.values()) : rawRecs;
+          const latest = [...recs].sort((a, b) => recSortMs(b) - recSortMs(a))[0] || null;
           const lastDateDisp = latest ? (fmtIsoToDdMmYyyy(latest.checkDate) || (Number(latest.checkTimestamp || 0) > 0 ? fmtIsoToDdMmYyyy(new Date(Number(latest.checkTimestamp)).toISOString()) : "")) : "";
           const count30 = recs.filter((h) => {
-            const iso = toIsoLocalQuick(h.checkDate);
-            return iso && last30Set.has(iso);
+            const iso = toIsoLocalQuick(h.checkDate) || (Number(h.checkTimestamp || 0) > 0 ? new Date(Number(h.checkTimestamp)).toISOString().slice(0, 10) : "");
+            return iso && iso >= cutoff30Iso && iso <= todayIso;
           }).length;
           const notesCount = recs.filter((h) => String(h.remarks || "").trim().length > 0).length;
+          const teacherName = isMine ? "" : (resolveSubTeacherNameWeb(sid) || "असाइन नहीं");
+          const dotsHtml = Array.from({ length: 20 }, (_, i) => {
+            const rec = slotMap.get(i + 1) || null;
+            const isDouble = Boolean(rec && rec.isDoubleChecked);
+            const hasNote = Boolean(rec && String(rec.remarks || "").trim().length > 0);
+            const bg = isDouble ? "#6a1b9a" : (hasNote ? "#ef6c00" : (rec ? "#2e7d32" : "#e2e8f0"));
+            const bdr = rec ? "none" : "1px solid #cbd5e1";
+            return `<span style="width:10px;height:10px;border-radius:50%;background:${bg};border:${bdr};display:inline-block;flex-shrink:0;" title="स्लॉट ${i + 1}${rec ? `: ${escapeHtml(fmtIsoToDdMmYyyy(rec.checkDate) || "")}` : " (रिक्त)"}"></span>`;
+          }).join("");
           const isExp = isMine && expandedLockedStuSubId === sid;
           return `
             <div class="locked-sub-hw-card" ${isMine ? `data-assigned-sub-id="${sid}"` : ""} style="border-radius:12px;padding:10px 12px;border:${isMine ? "1.5px solid #2563eb" : "1px solid var(--border)"};background:${isMine ? "#eff6ff" : "var(--surface-alt)"};${isMine ? "cursor:pointer;" : ""}">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;">
                 <strong style="font-size:13.5px;color:${isMine ? "#1d4ed8" : "#0f172a"};">${escapeHtml(sub.subjectName || `Subject ${sid}`)}</strong>
-                ${isMine ? `<span class="badge badge-primary" style="font-size:9.5px;font-weight:800;">आपका विषय</span>` : ""}
+                ${isMine
+                  ? `<span class="badge badge-primary" style="font-size:9.5px;font-weight:800;">आपका विषय</span>`
+                  : `<span class="badge" style="font-size:10px;font-weight:700;background:#e2e8f0;color:#0f172a;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(teacherName)}">${escapeHtml(teacherName)}</span>`}
               </div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span style="font-size:11.5px;font-weight:600;color:#0f172a;">लास्ट चेक: ${escapeHtml(lastDateDisp || "नहीं हुआ")}</span>
                 <span class="badge" style="font-size:11px;font-weight:800;background:${count30 > 0 ? "#dcfce7" : "#fef3c7"};color:${count30 > 0 ? "#14532d" : "#78350f"};">30 दिन: ${count30} बार</span>
               </div>
               ${notesCount >= 1 ? `<div style="margin-top:5px;"><span class="badge" style="font-size:11px;font-weight:700;background:#e0f2fe;color:#0c4a6e;">📝 कुल नोट्स: ${notesCount}</span></div>` : ""}
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:2px;margin-top:8px;">${dotsHtml}</div>
               ${isMine ? `
-                <div style="margin-top:5px;font-size:10.5px;font-weight:600;color:${isCls15Blocked ? "#b91c1c" : "#1d4ed8"};">
-                  ${isCls15Blocked ? "कक्षा 1 से 5 के लिए होमवर्क चेक बंद है।" : (isExp ? "नीचे बटन दबाकर आज का होमवर्क चेक सेव करें:" : "टैप करें → आज होमवर्क चेक सेव करें")}
+                <div style="margin-top:6px;font-size:10.5px;font-weight:600;color:${isSaveBlocked ? "#b91c1c" : "#1d4ed8"};">
+                  ${isCls15Blocked ? "कक्षा 1 से 5 के लिए होमवर्क चेक बंद है।" : (isStudentAbsentToday ? "आज विद्यार्थी अनुपस्थित (Absent) है, होमवर्क चेक सेव बंद है।" : (isExp ? "नीचे बटन दबाकर आज का होमवर्क चेक सेव करें:" : "टैप करें → आज होमवर्क चेक सेव करें"))}
                 </div>
-                ${isExp && !isCls15Blocked ? `
-                  <button type="button" class="btn btn-primary btn-sm locked-stu-save-hw-btn" data-sub-id="${sid}" style="margin-top:8px;width:100%;min-height:42px;font-weight:700;">
-                    ✏️ आज होमवर्क चेक सेव करें (रोल ${escapeHtml(student.rollNo || "-")})
+                ${isExp ? `
+                  <button type="button" class="btn btn-primary btn-sm locked-stu-save-hw-btn" data-sub-id="${sid}" ${isSaveBlocked ? "disabled" : ""} style="margin-top:8px;width:100%;min-height:42px;font-weight:700;${isSaveBlocked ? "opacity:0.55;cursor:not-allowed;" : ""}">
+                    ✏️ ${isStudentAbsentToday ? "आज अनुपस्थित — होमवर्क चेक बंद" : `आज होमवर्क चेक सेव करें (रोल ${escapeHtml(student.rollNo || "-")})`}
                   </button>
                 ` : ""}
               ` : ""}
@@ -1809,6 +1891,9 @@
           studentsList = students;
           classesList = classes;
           subjectsAllList = Array.isArray(subjects) ? subjects : [];
+          teachersAllList = Array.isArray(teachers) ? teachers : [];
+          periodsAllList = Array.isArray(periods) ? periods : [];
+          assignmentsAllList = Array.isArray(assignments) ? assignments : [];
           attendanceAllList = Array.isArray(attendance) ? attendance : [];
           holidaysAllList = Array.isArray(holidays) ? holidays : [];
           homeworkAllList = Array.isArray(hwChecks) ? hwChecks : [];
