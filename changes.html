@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a4d8f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <title>Changes (बदलाव इतिहास) — VidyaTrack Web</title>
+  <style>
+    .chg-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    .chg-filters input, .chg-filters select { min-height: 40px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff; color: #0f172a; font-size: 13px; }
+    .chg-filters input[type="search"] { flex: 1 1 220px; }
+    .chg-chips { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; -webkit-overflow-scrolling: touch; }
+    .chg-chip { flex: 0 0 auto; min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; color: #1e293b; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .chg-chip.active { background: #1a4d8f; color: #ffffff; border-color: #1a4d8f; }
+    .chg-list { display: flex; flex-direction: column; gap: 10px; }
+    .chg-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.05); }
+    .chg-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .chg-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .chg-badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; }
+    .b-sec { background: #e0e7ff; color: #1e3a8a; }
+    .b-create { background: #dcfce7; color: #166534; }
+    .b-update { background: #dbeafe; color: #1d4ed8; }
+    .b-delete { background: #fee2e2; color: #991b1b; }
+    .b-revert { background: #f3e8ff; color: #6b21a8; }
+    .b-reverted { background: #ffedd5; color: #c2410c; }
+    .b-proj { background: #ede9fe; color: #5b21b6; }
+    .chg-time { font-size: 11.5px; color: #475569; font-weight: 500; }
+    .chg-title { font-size: 14.5px; font-weight: 800; color: #0f172a; margin-bottom: 3px; }
+    .chg-summary { font-size: 13px; color: #334155; margin-bottom: 6px; line-height: 1.45; }
+    .chg-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #475569; }
+    .chg-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .chg-chain { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1; display: flex; flex-direction: column; gap: 8px; }
+    .chg-rev { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; }
+    .chg-empty { text-align: center; padding: 28px 12px; color: #475569; }
+  </style>
+</head>
+<body>
+  <main class="page-container">
+    <section class="card" id="accessRestrictedCard" style="display:none;">
+      <div class="alert-box alert-danger">
+        यह पेज केवल Standard User (विद्यालय प्रबंधन) के लिए उपलब्ध है।
+      </div>
+    </section>
+
+    <section class="card" id="changesMainCard">
+      <div class="card-title">
+        <span>🕘 बदलाव इतिहास व रिवर्ट (<span id="changesCount">0</span>)</span>
+        <button type="button" class="btn btn-soft btn-sm" id="refreshChangesBtn">🔄 ताज़ा करें</button>
+      </div>
+      <div style="font-size:12px;color:#475569;margin-bottom:10px;">
+        केवल आपके विद्यालय के बदलाव • प्रत्येक रिकॉर्ड के अधिकतम 5 पिछले संस्करण सुरक्षित • दूसरे प्रोजेक्ट के बदलाव भी यहाँ से सुरक्षित रिवर्ट हो सकते हैं।
+      </div>
+
+      <div class="chg-filters">
+        <input type="search" id="searchInput" placeholder="रिकॉर्ड, नाम, बदलाव या यूज़र खोजें..." />
+        <select id="userFilter"><option value="ALL">सभी यूज़र</option></select>
+        <input type="date" id="dateFilter" title="तारीख फ़िल्टर" />
+        <button type="button" class="btn btn-outline btn-sm" id="clearFiltersBtn">रीसेट</button>
+      </div>
+
+      <div class="chg-chips" id="sectionChips"></div>
+      <div class="chg-chips" id="actionChips"></div>
+
+      <div id="statusMsg" class="alert-box" style="display:none;margin-bottom:10px;"></div>
+      <div id="changesMount" class="loader-wrap">बदलाव इतिहास लोड हो रहा है...</div>
+    </section>
+  </main>
+
+  <div class="modal-overlay" id="revertModal">
+    <div class="modal-box" style="max-width:460px;">
+      <div class="modal-header">
+        <h3>↺ बदलाव रिवर्ट करें</h3>
+        <button type="button" class="btn btn-sm btn-soft" id="closeRevertX">✕</button>
+      </div>
+      <div class="modal-body" id="revertModalBody" style="font-size:13.5px;color:#1e293b;line-height:1.5;"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="cancelRevertBtn">रद्द करें</button>
+        <button type="button" class="btn btn-primary btn-sm" id="confirmRevertBtn">हाँ, रिवर्ट करें</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      requireWebAuth,
+      initAppShell,
+      rtdbGet,
+      rtdbPut,
+      rtdbDelete,
+      resolveSchoolPath,
+      escapeHtml,
+      recordWebChangeHistory
+    } from "./assets/vidyatrack-core.js";
+
+    const SECTION_LABELS = {
+      ALL: "सभी सेक्शन",
+      ATTENDANCE: "हाजिरी",
+      HOMEWORK: "होमवर्क",
+      STUDENT: "विद्यार्थी",
+      TEACHER: "अध्यापक",
+      USER: "यूज़र",
+      CLASS: "कक्षा",
+      SUBJECT: "विषय",
+      BOOK: "पुस्तक",
+      CHAPTER: "पाठ्यक्रम / अध्याय",
+      QUESTION: "प्रश्न बैंक",
+      EXAM: "परीक्षा",
+      EXAM_DEFINITION: "परीक्षा परिभाषा",
+      EXAM_MARK: "परीक्षा अंक",
+      WEEKLY_TEST: "साप्ताहिक टेस्ट",
+      FEE_PAYMENT: "फीस रसीद",
+      SALARY_PAYMENT: "वेतन भुगतान",
+      BUS_ROUTE: "बस रूट",
+      TIME_TABLE: "टाइम टेबल",
+      CERTIFICATE: "प्रमाण-पत्र",
+      HOLIDAY: "अवकाश"
+    };
+
+    const SECTION_TO_ENTITY = {
+      ATTENDANCE: "attendance",
+      HOMEWORK: "homework_checks",
+      STUDENT: "students",
+      TEACHER: "teachers",
+      USER: "users",
+      CLASS: "classes",
+      SUBJECT: "subjects",
+      BOOK: "books",
+      CHAPTER: "chapters",
+      QUESTION: "questions",
+      EXAM: "exams",
+      EXAM_DEFINITION: "exam_definitions",
+      EXAM_MARK: "exam_marks",
+      WEEKLY_TEST: "weekly_test_records",
+      FEE_PAYMENT: "fee_payments",
+      SALARY_PAYMENT: "salary_payments",
+      BUS_ROUTE: "bus_routes",
+      TIME_TABLE: "time_table",
+      CERTIFICATE: "certificates",
+      HOLIDAY: "holidays"
+    };
+
+    const ACTION_LABELS = { ALL: "सभी क्रियाएँ", CREATE: "नया जोड़ा", UPDATE: "बदलाव", DELETE: "हटाया", REVERT: "रिवर्ट" };
+
+    function isAdminRole(role) {
+      const r = String(role || "").trim().toUpperCase();
+      return r === "ADMIN" || r === "SUPER_ADMIN" || r === "SUPERADMIN";
+    }
+    function displayActor(rec) {
+      if (isAdminRole(rec.changedByRole)) return "System";
+      return String(rec.changedByName || rec.changedByUsername || "User").trim();
+    }
+    function actorKey(rec) {
+      if (isAdminRole(rec.changedByRole)) return "__SYSTEM__";
+      return String(rec.changedByUsername || rec.changedByName || "unknown").trim();
+    }
+    function formatTime(ms) {
+      const n = Number(ms || 0);
+      if (!n) return "—";
+      try {
+        return new Date(n).toLocaleString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
+      } catch (_) { return String(n); }
+    }
+    function projLabel(url) {
+      const clean = String(url || "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+      return clean ? clean.split(".")[0].slice(0, 24) : "";
+    }
+    function actionBadgeClass(act) {
+      const a = String(act || "").toUpperCase();
+      if (a === "CREATE") return "b-create";
+      if (a === "DELETE") return "b-delete";
+      if (a === "REVERT") return "b-revert";
+      return "b-update";
+    }
+    function normalizeDateYmd(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+      return s;
+    }
+
+    let session = null;
+    let allRecords = [];
+    let selectedSection = "ALL";
+    let selectedAction = "ALL";
+    let expandedKeys = new Set();
+    let pendingRevert = null;
+
+    function showBanner(msg, type = "success") {
+      const el = document.getElementById("statusMsg");
+      el.className = `alert-box ${type === "error" ? "alert-danger" : "alert-success"}`;
+      el.textContent = msg;
+      el.style.display = "block";
+      setTimeout(() => { el.style.display = "none"; }, 5000);
+    }
+
+    function renderChips() {
+      const secWrap = document.getElementById("sectionChips");
+      secWrap.innerHTML = Object.entries(SECTION_LABELS).map(([k, lbl]) =>
+        `<button type="button" class="chg-chip ${selectedSection === k ? "active" : ""}" data-sec="${k}">${escapeHtml(lbl)}</button>`
+      ).join("");
+      secWrap.querySelectorAll("button").forEach((btn) => {
+        btn.onclick = () => { selectedSection = btn.dataset.sec; renderChips(); renderList(); };
+      });
+      const actWrap = document.getElementById("actionChips");
+      actWrap.innerHTML = Object.entries(ACTION_LABELS).map(([k, lbl]) =>
+        `<button type="button" class="chg-chip ${selectedAction === k ? "active" : ""}" data-act="${k}">${escapeHtml(lbl)}</button>`
+      ).join("");
+      actWrap.querySelectorAll("button").forEach((btn) => {
+        btn.onclick = () => { selectedAction = btn.dataset.act; renderChips(); renderList(); };
+      });
+    }
+
+    function populateUsers(visibleRecs) {
+      const sel = document.getElementById("userFilter");
+      const prev = sel.value || "ALL";
+      const map = new Map();
+      for (const r of visibleRecs) {
+        const k = actorKey(r);
+        if (!map.has(k)) map.set(k, displayActor(r));
+      }
+      sel.innerHTML = `<option value="ALL">सभी यूज़र</option>` +
+        Array.from(map.entries()).map(([k, lbl]) =>
+          `<option value="${escapeHtml(k)}" ${prev === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`
+        ).join("");
+    }
+
+    function computeVisibleData() {
+      const byEntity = new Map();
+      for (const r of allRecords) {
+        if (!r || !r.entityKey) continue;
+        if (!byEntity.has(r.entityKey)) byEntity.set(r.entityKey, []);
+        byEntity.get(r.entityKey).push(r);
+      }
+      const allowedChains = new Map();
+      for (const [ek, arr] of byEntity.entries()) {
+        const sorted = arr.sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0)).slice(0, 5);
+        if (sorted.some((x) => !isAdminRole(x.changedByRole))) allowedChains.set(ek, sorted);
+      }
+      return allowedChains;
+    }
+
+    function renderList() {
+      const mount = document.getElementById("changesMount");
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const userVal = document.getElementById("userFilter").value || "ALL";
+      const dateVal = document.getElementById("dateFilter").value || "";
+      const activeUrl = String(session?.dataUrl || "").trim().replace(/\/+$/, "").toLowerCase();
+
+      const chainsMap = computeVisibleData();
+      const allVisibleFlat = [];
+      chainsMap.forEach((arr) => arr.forEach((x) => allVisibleFlat.push(x)));
+      populateUsers(allVisibleFlat);
+
+      const latestCards = [];
+      for (const [ek, chain] of chainsMap.entries()) {
+        const head = chain[0];
+        if (!head) continue;
+        if (selectedSection !== "ALL" && String(head.section || "").toUpperCase() !== selectedSection) continue;
+        if (selectedAction !== "ALL" && !chain.some((x) => String(x.actionType || "").toUpperCase() === selectedAction)) continue;
+        if (dateVal && !chain.some((x) => String(x.dateYmd || "") === dateVal)) continue;
+        if (userVal !== "ALL" && !chain.some((x) => actorKey(x) === userVal)) continue;
+        if (q) {
+          const hay = chain.map((x) => `${x.recordTitle} ${x.summary} ${displayActor(x)} ${SECTION_LABELS[x.section] || x.section}`).join(" ").toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
+        latestCards.push({ head, chain });
+      }
+      latestCards.sort((a, b) => Number(b.head.timestampMs || 0) - Number(a.head.timestampMs || 0));
+      document.getElementById("changesCount").textContent = String(latestCards.length);
+
+      if (latestCards.length === 0) {
+        mount.className = "chg-empty";
+        mount.innerHTML = "कोई मिलान वाला बदलाव नहीं मिला।";
+        return;
+      }
+
+      mount.className = "chg-list";
+      mount.innerHTML = latestCards.map(({ head, chain }) => {
+        const isExp = expandedKeys.has(head.entityKey);
+        const canRevert = (rec) => !rec.isReverted &&
+          String(rec.actionType || "").toUpperCase() !== "REVERT" &&
+          (Boolean(rec.beforeJson) || String(rec.actionType || "").toUpperCase() === "CREATE");
+        const rProj = String(head.sourceProjectUrl || "").trim().replace(/\/+$/, "").toLowerCase();
+        const showProj = rProj && activeUrl && rProj !== activeUrl;
+        const projHtml = showProj ? `<span class="chg-badge b-proj">प्रोजेक्ट: ${escapeHtml(projLabel(head.sourceProjectUrl))}</span>` : "";
+
+        const chainHtml = isExp ? `<div class="chg-chain">` + chain.map((rev, idx) => `
+          <div class="chg-rev">
+            <div class="chg-top">
+              <div class="chg-badges">
+                <span class="chg-badge ${actionBadgeClass(rev.actionType)}">#${idx + 1} ${escapeHtml(ACTION_LABELS[rev.actionType] || rev.actionType)}</span>
+                ${rev.isReverted ? `<span class="chg-badge b-reverted">रिवर्टेड</span>` : ""}
+              </div>
+              <span class="chg-time">${escapeHtml(formatTime(rev.timestampMs))}</span>
+            </div>
+            <div class="chg-summary">${escapeHtml(rev.summary || "")}</div>
+            <div class="chg-meta">
+              <span>द्वारा: <strong>${escapeHtml(displayActor(rev))}</strong></span>
+              ${canRevert(rev) ? `<button type="button" class="btn btn-outline btn-sm" data-rev-id="${escapeHtml(rev.id)}">↺ इस संस्करण पर रिवर्ट</button>` : ""}
+            </div>
+          </div>
+        `).join("") + `</div>` : "";
+
+        return `
+          <div class="chg-card">
+            <div class="chg-top">
+              <div class="chg-badges">
+                <span class="chg-badge b-sec">${escapeHtml(SECTION_LABELS[head.section] || head.section)}</span>
+                <span class="chg-badge ${actionBadgeClass(head.actionType)}">${escapeHtml(ACTION_LABELS[head.actionType] || head.actionType)}</span>
+                ${head.isReverted ? `<span class="chg-badge b-reverted">रिवर्टेड</span>` : ""}
+                ${projHtml}
+              </div>
+              <span class="chg-time">${escapeHtml(formatTime(head.timestampMs))}</span>
+            </div>
+            <div class="chg-title">${escapeHtml(head.recordTitle || `#${head.recordId}`)}</div>
+            <div class="chg-summary">${escapeHtml(head.summary || "")}</div>
+            <div class="chg-meta">
+              <span>द्वारा: <strong>${escapeHtml(displayActor(head))}</strong> • कुल ${chain.length} संस्करण</span>
+              <div class="chg-actions">
+                <button type="button" class="btn btn-soft btn-sm" data-toggle="${escapeHtml(head.entityKey)}">${isExp ? "▲ इतिहास छुपाएं" : "▼ इतिहास देखें"}</button>
+                ${canRevert(head) ? `<button type="button" class="btn btn-primary btn-sm" data-rev-id="${escapeHtml(head.id)}">↺ रिवर्ट करें</button>` : ""}
+              </div>
+            </div>
+            ${chainHtml}
+          </div>
+        `;
+      }).join("");
+
+      mount.querySelectorAll("[data-toggle]").forEach((btn) => {
+        btn.onclick = () => {
+          const k = btn.dataset.toggle;
+          if (expandedKeys.has(k)) expandedKeys.delete(k); else expandedKeys.add(k);
+          renderList();
+        };
+      });
+      mount.querySelectorAll("[data-rev-id]").forEach((btn) => {
+        btn.onclick = () => {
+          const rec = allRecords.find((x) => x.id === btn.dataset.revId);
+          if (rec) openRevertModal(rec);
+        };
+      });
+    }
+
+    function openRevertModal(rec) {
+      pendingRevert = rec;
+      const isCreate = String(rec.actionType || "").toUpperCase() === "CREATE";
+      document.getElementById("revertModalBody").innerHTML = `
+        <p style="margin:0 0 8px;">क्या आप वाकई <strong>${escapeHtml(rec.recordTitle || `#${rec.recordId}`)}</strong> (${escapeHtml(SECTION_LABELS[rec.section] || rec.section)}) को रिवर्ट करना चाहते हैं?</p>
+        <p style="margin:0;color:#475569;font-size:12.5px;">${isCreate ? "यह नया जोड़ा गया रिकॉर्ड हटा दिया जाएगा (होमवर्क चेक होने पर संबंधित हाजिरी सुरक्षित रूप से जाँची जाएगी)।" : "पिछला स्नैपशॉट वर्तमान सक्रिय प्रोजेक्ट में पुनर्स्थापित व सिंक कर दिया जाएगा।"}</p>
+      `;
+      document.getElementById("revertModal").classList.add("open");
+    }
+    function closeRevertModal() {
+      pendingRevert = null;
+      document.getElementById("revertModal").classList.remove("open");
+    }
+
+    async function handleAttendanceOnHwDeletedWeb(hwRec) {
+      try {
+        const targetYmd = normalizeDateYmd(hwRec.checkDate);
+        if (!targetYmd || !hwRec.studentId) return;
+        const allHw = (await rtdbGet(session.dataUrl, resolveSchoolPath(session, "homework_checks"), session.webApiKey)) || {};
+        const hasOther = Object.values(allHw).some((hw) =>
+          hw && String(hw.id) !== String(hwRec.id) &&
+          String(hw.studentId) === String(hwRec.studentId) &&
+          hw.isChecked !== false &&
+          normalizeDateYmd(hw.checkDate) === targetYmd
+        );
+        if (hasOther) return;
+
+        const allAtt = (await rtdbGet(session.dataUrl, resolveSchoolPath(session, "attendance"), session.webApiKey)) || {};
+        const attEntry = Object.entries(allAtt).find(([, a]) =>
+          a && normalizeDateYmd(a.date) === targetYmd &&
+          String(a.targetType || "STUDENT").toUpperCase() === "STUDENT" &&
+          String(a.targetId) === String(hwRec.studentId)
+        );
+        if (!attEntry) return;
+        const [attId, attObj] = attEntry;
+        if (String(attObj.remarks || "").trim().toLowerCase() !== "hw checked") return;
+
+        const attHist = allRecords
+          .filter((x) => x.section === "ATTENDANCE" && String(x.recordId) === String(attObj.id || attId))
+          .sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
+
+        const hwTs = Number(hwRec.checkTimestamp || 0);
+        const hadLaterManagerSave = attHist.some((h) => {
+          if (Number(h.timestampMs || 0) <= hwTs) return false;
+          if (!["CREATE", "UPDATE"].includes(String(h.actionType || "").toUpperCase())) return false;
+          try {
+            const aObj = h.afterJson ? JSON.parse(h.afterJson) : null;
+            return aObj && String(aObj.remarks || "").trim().toLowerCase() !== "hw checked";
+          } catch (_) { return false; }
+        });
+        if (hadLaterManagerSave) return;
+
+        const hwWrites = attHist.filter((h) => {
+          if (!["CREATE", "UPDATE"].includes(String(h.actionType || "").toUpperCase())) return false;
+          try {
+            const aObj = h.afterJson ? JSON.parse(h.afterJson) : null;
+            return aObj && String(aObj.remarks || "").trim().toLowerCase() === "hw checked";
+          } catch (_) { return false; }
+        });
+        const matched = hwWrites.sort((a, b) => Math.abs(Number(a.timestampMs || 0) - hwTs) - Math.abs(Number(b.timestampMs || 0) - hwTs))[0];
+        const priorJson = (matched?.beforeJson || hwWrites.find((x) => x.beforeJson)?.beforeJson || "").trim();
+
+        const attPath = resolveSchoolPath(session, `attendance/${attId}`);
+        if (priorJson) {
+          const restored = { ...JSON.parse(priorJson), id: attObj.id || attId };
+          await rtdbPut(session.dataUrl, attPath, restored, session.webApiKey);
+          await recordWebChangeHistory(session, {
+            section: "ATTENDANCE",
+            recordId: String(restored.id),
+            recordTitle: `विद्यार्थी #${hwRec.studentId} (${targetYmd})`,
+            actionType: "REVERT",
+            beforeObj: attObj,
+            afterObj: restored,
+            summary: "होमवर्क चेक हटने पर पूर्व हाजिरी स्वतः पुनर्स्थापित की गई",
+            revertedFromHistoryId: matched?.id || ""
+          });
+        } else {
+          await rtdbDelete(session.dataUrl, attPath, session.webApiKey);
+          await recordWebChangeHistory(session, {
+            section: "ATTENDANCE",
+            recordId: String(attObj.id || attId),
+            recordTitle: `विद्यार्थी #${hwRec.studentId} (${targetYmd})`,
+            actionType: "DELETE",
+            beforeObj: attObj,
+            afterObj: null,
+            summary: "होमवर्क चेक हटने पर अनाथ (HW checked) हाजिरी हटाई गई"
+          });
+        }
+      } catch (e) {
+        console.warn("handleAttendanceOnHwDeletedWeb skipped:", e);
+      }
+    }
+
+    async function executeRevert() {
+      const rec = pendingRevert;
+      if (!rec) return;
+      const btn = document.getElementById("confirmRevertBtn");
+      btn.disabled = true;
+      btn.textContent = "रिवर्ट हो रहा है...";
+      try {
+        const entity = SECTION_TO_ENTITY[String(rec.section || "").toUpperCase()];
+        if (!entity) throw new Error("यह सेक्शन रिवर्ट के लिए समर्थित नहीं है।");
+        const isCreate = String(rec.actionType || "").toUpperCase() === "CREATE";
+        const path = resolveSchoolPath(session, `${entity}/${rec.recordId}`);
+        const curObj = await rtdbGet(session.dataUrl, path, session.webApiKey).catch(() => null);
+
+        if (isCreate && curObj) {
+          await rtdbDelete(session.dataUrl, path, session.webApiKey);
+          if (String(rec.section).toUpperCase() === "HOMEWORK") {
+            await handleAttendanceOnHwDeletedWeb(curObj);
+          }
+        } else if (rec.beforeJson) {
+          let restored = JSON.parse(rec.beforeJson);
+          if (String(rec.section).toUpperCase() === "USER" && curObj) {
+            restored = { ...curObj, ...restored, password: curObj.password, previousPassword: curObj.previousPassword };
+          }
+          await rtdbPut(session.dataUrl, path, restored, session.webApiKey);
+        } else {
+          throw new Error("रिवर्ट के लिए पिछला स्नैपशॉट उपलब्ध नहीं है।");
+        }
+
+        await rtdbPut(session.dataUrl, resolveSchoolPath(session, `change_history/${rec.id}/isReverted`), true, session.webApiKey);
+        await recordWebChangeHistory(session, {
+          section: rec.section,
+          recordId: rec.recordId,
+          recordTitle: rec.recordTitle,
+          actionType: "REVERT",
+          beforeObj: curObj,
+          afterObj: isCreate ? null : JSON.parse(rec.beforeJson),
+          summary: `${SECTION_LABELS[rec.section] || rec.section} को पिछले संस्करण पर रिवर्ट किया गया`,
+          revertedFromHistoryId: rec.id
+        });
+        closeRevertModal();
+        showBanner("बदलाव सफलतापूर्वक रिवर्ट व सिंक हो गया!");
+        await loadChanges();
+      } catch (e) {
+        showBanner(`रिवर्ट विफल: ${e.message || e}`, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "हाँ, रिवर्ट करें";
+      }
+    }
+
+    async function loadChanges() {
+      const mount = document.getElementById("changesMount");
+      try {
+        const raw = await rtdbGet(session.dataUrl, resolveSchoolPath(session, "change_history"), session.webApiKey);
+        allRecords = raw && typeof raw === "object" ? Object.values(raw).filter((x) => x && x.id && x.entityKey) : [];
+        renderList();
+      } catch (e) {
+        mount.className = "chg-empty";
+        mount.innerHTML = `लोड त्रुटि: ${escapeHtml(e.message || String(e))}`;
+      }
+    }
+
+    async function boot() {
+      session = await requireWebAuth(["STANDARD_USER"]);
+      if (!session) return;
+      if (String(session.role || "").toUpperCase() !== "STANDARD_USER") {
+        document.getElementById("changesMainCard").style.display = "none";
+        document.getElementById("accessRestrictedCard").style.display = "block";
+        return;
+      }
+      initAppShell(session, "changes", "Changes (बदलाव)", loadChanges);
+      renderChips();
+      document.getElementById("refreshChangesBtn").onclick = loadChanges;
+      document.getElementById("searchInput").oninput = renderList;
+      document.getElementById("userFilter").onchange = renderList;
+      document.getElementById("dateFilter").onchange = renderList;
+      document.getElementById("clearFiltersBtn").onclick = () => {
+        selectedSection = "ALL";
+        selectedAction = "ALL";
+        document.getElementById("searchInput").value = "";
+        document.getElementById("userFilter").value = "ALL";
+        document.getElementById("dateFilter").value = "";
+        renderChips();
+        renderList();
+      };
+      document.getElementById("closeRevertX").onclick = closeRevertModal;
+      document.getElementById("cancelRevertBtn").onclick = closeRevertModal;
+      document.getElementById("confirmRevertBtn").onclick = executeRevert;
+      await loadChanges();
+      setInterval(() => {
+        if (!document.hidden && !pendingRevert) loadChanges();
+      }, 20000);
+    }
+
+    boot();
+  </script>
+</body>
+</html>
