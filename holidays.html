@@ -221,6 +221,7 @@
       addBtn.addEventListener("click", openAddHolidayModal);
 
       let holidaysList = [];
+      let didInitialAutoScroll = false;
 
       const renderHolidays = () => {
         const todayIso = getWebTrustedTodayIso();
@@ -233,6 +234,18 @@
           return;
         }
 
+        let targetScrollIdx = sorted.findIndex((h) => {
+          const st = String(h.startDate || h.date || "");
+          const en = String(h.endDate || st);
+          return st <= todayIso && en >= todayIso;
+        });
+        if (targetScrollIdx < 0) {
+          targetScrollIdx = sorted.findIndex((h) => String(h.startDate || h.date || "") >= todayIso);
+        }
+        if (targetScrollIdx < 0) {
+          targetScrollIdx = Math.max(0, sorted.length - 1);
+        }
+
         const canEdit = session.role === "STANDARD_USER";
         mount.innerHTML = `
           <div class="table-wrap">
@@ -241,10 +254,11 @@
                 <tr><th>दिनांक</th><th>अवकाश का नाम</th><th>विवरण</th><th>स्थिति</th>${canEdit ? `<th>कार्रवाई</th>` : ""}</tr>
               </thead>
               <tbody>
-                ${sorted.map((h) => {
+                ${sorted.map((h, idx) => {
                   const st = String(h.startDate || h.date || "");
                   const en = String(h.endDate || st);
                   const isUpcoming = en >= todayIso;
+                  const isFocusRow = idx === targetScrollIdx;
                   const modeBadge = h.holidayRolledOver
                     ? `<span class="badge badge-warn" style="margin-left:6px;">अवकाश लागू</span>`
                     : h.isSundayOpen
@@ -259,7 +273,7 @@
                     ? `<span class="badge" style="margin-left:6px;background:#ede7f6;color:#4527a0;">Working Day ✓</span>`
                     : "";
                   return `
-                    <tr>
+                    <tr data-hol-idx="${idx}" ${isFocusRow ? `style="background:#eff6ff;"` : ""}>
                       <td><strong>${escapeHtml(st)}</strong>${en && en !== st ? ` से ${escapeHtml(en)}` : ""}</td>
                       <td><strong>${escapeHtml(h.title || h.name || "-")}</strong>${modeBadge}${stuBadge}${wdBadge}</td>
                       <td>${escapeHtml(h.description || "-")}</td>
@@ -272,6 +286,13 @@
             </table>
           </div>
         `;
+        if (!didInitialAutoScroll && targetScrollIdx >= 0) {
+          didInitialAutoScroll = true;
+          requestAnimationFrame(() => {
+            const focusRow = mount.querySelector(`tr[data-hol-idx="${targetScrollIdx}"]`);
+            focusRow?.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        }
         if (canEdit) {
           mount.querySelectorAll(".edit-holiday-btn").forEach((btn) => {
             btn.addEventListener("click", () => {
