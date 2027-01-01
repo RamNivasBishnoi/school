@@ -34,7 +34,12 @@
     .chg-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #475569; }
     .chg-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .chg-chain { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1; display: flex; flex-direction: column; gap: 8px; }
-    .chg-rev { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; }
+    .chg-rev-row { display: flex; gap: 8px; align-items: flex-start; }
+    .chg-step-col { display: flex; flex-direction: column; align-items: center; padding-top: 6px; }
+    .chg-step-dot { width: 22px; height: 22px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #334155; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .chg-step-line { width: 2px; flex: 1; min-height: 22px; background: #cbd5e1; margin-top: 4px; }
+    .chg-rev { flex: 1; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; }
+    .chg-sys-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; font-size: 11.5px; font-weight: 600; }
     .chg-empty { text-align: center; padding: 28px 12px; color: #475569; }
   </style>
 </head>
@@ -149,13 +154,50 @@
       const r = String(role || "").trim().toUpperCase();
       return r === "ADMIN" || r === "SUPER_ADMIN" || r === "SUPERADMIN";
     }
+    function systemActionLabel(act) {
+      const a = String(act || "").toUpperCase();
+      if (a === "CREATE") return "System द्वारा जोड़ा गया";
+      if (a === "UPDATE") return "System द्वारा संशोधित किया गया";
+      if (a === "DELETE") return "System द्वारा हटाया गया";
+      if (a === "REVERT") return "System द्वारा रिवर्ट किया गया";
+      return "System द्वारा अपडेट किया गया";
+    }
     function displayActor(rec) {
       if (isAdminRole(rec.changedByRole)) return "System";
       return String(rec.changedByName || rec.changedByUsername || "User").trim();
     }
+    function actorBadgeHtml(rec) {
+      if (isAdminRole(rec.changedByRole)) {
+        return `<span class="chg-sys-pill">⚙️ ${escapeHtml(systemActionLabel(rec.actionType))}</span>`;
+      }
+      const name = escapeHtml(displayActor(rec));
+      const isRev = String(rec.actionType || "").toUpperCase() === "REVERT";
+      return `<span>${isRev ? `<strong>${name}</strong> ने रिवर्ट किया` : `द्वारा: <strong>${name}</strong>`}</span>`;
+    }
     function actorKey(rec) {
       if (isAdminRole(rec.changedByRole)) return "__SYSTEM__";
       return String(rec.changedByUsername || rec.changedByName || "unknown").trim();
+    }
+    function threadKeyOf(rec) {
+      const sc = String(rec.schoolCode || "default").trim() || "default";
+      const sec = String(rec.section || "").trim().toUpperCase();
+      let obj = null;
+      try {
+        if (rec.afterJson) obj = JSON.parse(rec.afterJson);
+        else if (rec.beforeJson) obj = JSON.parse(rec.beforeJson);
+      } catch (_) {}
+      if (obj && typeof obj === "object") {
+        if (sec === "EXAM_MARK" && obj.examId && obj.studentId) {
+          return `${sc}_EXAM_MARK_EX_${obj.examId}_ST_${obj.studentId}`;
+        }
+        if (sec === "HOMEWORK" && obj.studentId && obj.subjectId && obj.checkSlotIndex) {
+          return `${sc}_HOMEWORK_ST_${obj.studentId}_SB_${obj.subjectId}_SL_${obj.checkSlotIndex}`;
+        }
+        if (sec === "ATTENDANCE" && obj.targetId && obj.date) {
+          return `${sc}_ATTENDANCE_${String(obj.targetType || "STUDENT").toUpperCase()}_${obj.targetId}_${obj.date}`;
+        }
+      }
+      return String(rec.entityKey || `${sc}_${sec}_${rec.recordId}`);
     }
     function formatTime(ms) {
       const n = Number(ms || 0);
@@ -221,26 +263,36 @@
       const prev = sel.value || "ALL";
       const map = new Map();
       for (const r of visibleRecs) {
+        if (isAdminRole(r.changedByRole)) continue;
         const k = actorKey(r);
-        if (!map.has(k)) map.set(k, displayActor(r));
+        const lbl = displayActor(r);
+        if (k === "__SYSTEM__" || lbl.toLowerCase() === "system") continue;
+        if (!map.has(k)) map.set(k, lbl);
       }
+      const safePrev = (prev !== "ALL" && map.has(prev)) ? prev : "ALL";
       sel.innerHTML = `<option value="ALL">सभी यूज़र</option>` +
         Array.from(map.entries()).map(([k, lbl]) =>
-          `<option value="${escapeHtml(k)}" ${prev === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`
+          `<option value="${escapeHtml(k)}" ${safePrev === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`
         ).join("");
     }
 
     function computeVisibleData() {
-      const byEntity = new Map();
+      const byThread = new Map();
       for (const r of allRecords) {
         if (!r || !r.entityKey) continue;
-        if (!byEntity.has(r.entityKey)) byEntity.set(r.entityKey, []);
-        byEntity.get(r.entityKey).push(r);
+        const tk = threadKeyOf(r);
+        if (!byThread.has(tk)) byThread.set(tk, []);
+        byThread.get(tk).push(r);
       }
       const allowedChains = new Map();
-      for (const [ek, arr] of byEntity.entries()) {
-        const sorted = arr.sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0)).slice(0, 5);
-        if (sorted.some((x) => !isAdminRole(x.changedByRole))) allowedChains.set(ek, sorted);
+      for (const [tk, arr] of byThread.entries()) {
+        const recentFiveChron = arr
+          .sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0))
+          .slice(0, 5)
+          .sort((a, b) => Number(a.timestampMs || 0) - Number(b.timestampMs || 0));
+        if (recentFiveChron.some((x) => !isAdminRole(x.changedByRole))) {
+          allowedChains.set(tk, recentFiveChron);
+        }
       }
       return allowedChains;
     }
@@ -258,18 +310,18 @@
       populateUsers(allVisibleFlat);
 
       const latestCards = [];
-      for (const [ek, chain] of chainsMap.entries()) {
-        const head = chain[0];
+      for (const [tk, chain] of chainsMap.entries()) {
+        const head = chain[chain.length - 1];
         if (!head) continue;
         if (selectedSection !== "ALL" && String(head.section || "").toUpperCase() !== selectedSection) continue;
         if (selectedAction !== "ALL" && !chain.some((x) => String(x.actionType || "").toUpperCase() === selectedAction)) continue;
         if (dateVal && !chain.some((x) => String(x.dateYmd || "") === dateVal)) continue;
-        if (userVal !== "ALL" && !chain.some((x) => actorKey(x) === userVal)) continue;
+        if (userVal !== "ALL" && !chain.some((x) => !isAdminRole(x.changedByRole) && actorKey(x) === userVal)) continue;
         if (q) {
-          const hay = chain.map((x) => `${x.recordTitle} ${x.summary} ${displayActor(x)} ${SECTION_LABELS[x.section] || x.section}`).join(" ").toLowerCase();
+          const hay = chain.map((x) => `${x.recordTitle} ${x.summary} ${isAdminRole(x.changedByRole) ? systemActionLabel(x.actionType) : displayActor(x)} ${SECTION_LABELS[x.section] || x.section}`).join(" ").toLowerCase();
           if (!hay.includes(q)) continue;
         }
-        latestCards.push({ head, chain });
+        latestCards.push({ tk, head, chain });
       }
       latestCards.sort((a, b) => Number(b.head.timestampMs || 0) - Number(a.head.timestampMs || 0));
       document.getElementById("changesCount").textContent = String(latestCards.length);
@@ -281,8 +333,8 @@
       }
 
       mount.className = "chg-list";
-      mount.innerHTML = latestCards.map(({ head, chain }) => {
-        const isExp = expandedKeys.has(head.entityKey);
+      mount.innerHTML = latestCards.map(({ tk, head, chain }) => {
+        const isExp = expandedKeys.has(tk);
         const canRevert = (rec) => !rec.isReverted &&
           String(rec.actionType || "").toUpperCase() !== "REVERT" &&
           (Boolean(rec.beforeJson) || String(rec.actionType || "").toUpperCase() === "CREATE");
@@ -291,18 +343,25 @@
         const projHtml = showProj ? `<span class="chg-badge b-proj">प्रोजेक्ट: ${escapeHtml(projLabel(head.sourceProjectUrl))}</span>` : "";
 
         const chainHtml = isExp ? `<div class="chg-chain">` + chain.map((rev, idx) => `
-          <div class="chg-rev">
-            <div class="chg-top">
-              <div class="chg-badges">
-                <span class="chg-badge ${actionBadgeClass(rev.actionType)}">#${idx + 1} ${escapeHtml(ACTION_LABELS[rev.actionType] || rev.actionType)}</span>
-                ${rev.isReverted ? `<span class="chg-badge b-reverted">रिवर्टेड</span>` : ""}
-              </div>
-              <span class="chg-time">${escapeHtml(formatTime(rev.timestampMs))}</span>
+          <div class="chg-rev-row">
+            <div class="chg-step-col">
+              <div class="chg-step-dot">${idx + 1}</div>
+              ${idx < chain.length - 1 ? `<div class="chg-step-line"></div>` : ""}
             </div>
-            <div class="chg-summary">${escapeHtml(rev.summary || "")}</div>
-            <div class="chg-meta">
-              <span>द्वारा: <strong>${escapeHtml(displayActor(rev))}</strong></span>
-              ${canRevert(rev) ? `<button type="button" class="btn btn-outline btn-sm" data-rev-id="${escapeHtml(rev.id)}">↺ इस संस्करण पर रिवर्ट</button>` : ""}
+            <div class="chg-rev">
+              <div class="chg-top">
+                <div class="chg-badges">
+                  <span class="chg-badge ${actionBadgeClass(rev.actionType)}">${escapeHtml(ACTION_LABELS[rev.actionType] || rev.actionType)}</span>
+                  ${rev.isReverted ? `<span class="chg-badge b-reverted">रिवर्टेड</span>` : ""}
+                  ${idx === chain.length - 1 ? `<span class="chg-badge b-sec">नवीनतम</span>` : ""}
+                </div>
+                <span class="chg-time">${escapeHtml(formatTime(rev.timestampMs))}</span>
+              </div>
+              <div class="chg-summary">${escapeHtml(rev.summary || "")}</div>
+              <div class="chg-meta">
+                ${actorBadgeHtml(rev)}
+                ${canRevert(rev) ? `<button type="button" class="btn btn-outline btn-sm" data-rev-id="${escapeHtml(rev.id)}">↺ इस संस्करण पर रिवर्ट</button>` : ""}
+              </div>
             </div>
           </div>
         `).join("") + `</div>` : "";
@@ -313,7 +372,7 @@
               <div class="chg-badges">
                 <span class="chg-badge b-sec">${escapeHtml(SECTION_LABELS[head.section] || head.section)}</span>
                 <span class="chg-badge ${actionBadgeClass(head.actionType)}">${escapeHtml(ACTION_LABELS[head.actionType] || head.actionType)}</span>
-                ${head.isReverted ? `<span class="chg-badge b-reverted">रिवर्टेड</span>` : ""}
+                ${chain.length > 1 ? `<span class="chg-badge b-sec">${chain.length} गतिविधि</span>` : (head.isReverted ? `<span class="chg-badge b-reverted">रिवर्टेड</span>` : "")}
                 ${projHtml}
               </div>
               <span class="chg-time">${escapeHtml(formatTime(head.timestampMs))}</span>
@@ -321,9 +380,9 @@
             <div class="chg-title">${escapeHtml(head.recordTitle || `#${head.recordId}`)}</div>
             <div class="chg-summary">${escapeHtml(head.summary || "")}</div>
             <div class="chg-meta">
-              <span>द्वारा: <strong>${escapeHtml(displayActor(head))}</strong> • कुल ${chain.length} संस्करण</span>
+              ${actorBadgeHtml(head)}
               <div class="chg-actions">
-                <button type="button" class="btn btn-soft btn-sm" data-toggle="${escapeHtml(head.entityKey)}">${isExp ? "▲ इतिहास छुपाएं" : "▼ इतिहास देखें"}</button>
+                <button type="button" class="btn btn-soft btn-sm" data-toggle="${escapeHtml(tk)}">${isExp ? "▲ इतिहास छुपाएं" : `▼ थ्रेड इतिहास (${chain.length}/5)`}</button>
                 ${canRevert(head) ? `<button type="button" class="btn btn-primary btn-sm" data-rev-id="${escapeHtml(head.id)}">↺ रिवर्ट करें</button>` : ""}
               </div>
             </div>
