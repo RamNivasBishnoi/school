@@ -1246,8 +1246,8 @@ export function getDisplayRoleLabel(role) {
   const norm = normalizeRole(role);
   if (norm === "TEACHER") return "Teacher";
   if (norm === "PARENTS") return "Parents";
-  if (norm === "STANDARD_USER") return "Admin";
-  return norm;
+  if (norm === "STANDARD_USER") return "Standard User";
+  return "Standard User";
 }
 
 export function getHomeUrlForRole(role) {
@@ -1257,13 +1257,13 @@ export function getHomeUrlForRole(role) {
   return "./dashBoard.html";
 }
 
-// ==================== PASSWORD POLICY & SHOW/HIDE HELPERS (Exact Android PasswordPolicyUtils Parity) ====================
+// ==================== PASSWORD POLICY & SHOW/HIDE HELPERS ====================
 export const PASSWORD_RULES_HINT_HI =
   "नियम: कम से कम 8 अक्षर, 1 बड़ा अक्षर (A-Z), 1 छोटा अक्षर (a-z), 1 अंक (0-9), 1 विशेष चिह्न (@!*$~), तथा वर्तमान या पिछले पासवर्ड से अलग होना चाहिए।";
 
 export function computeRegularDefaultPassword(schoolCode) {
   const digits = String(schoolCode || "").trim().replace(/\D/g, "");
-  if (digits.length < 2) return "9828405629";
+  if (digits.length < 2) return "";
   const arr = digits.split("");
   for (let i = 0; i < arr.length - 1; i++) {
     const tmp = arr[i];
@@ -1275,7 +1275,7 @@ export function computeRegularDefaultPassword(schoolCode) {
 
 export function computeStandardUserDefaultPassword(schoolCode) {
   const digits = String(schoolCode || "").trim().replace(/\D/g, "");
-  if (digits.length < 2) return "9799085769";
+  if (digits.length < 2) return "";
   const arr = digits.split("");
   for (let i = arr.length - 2; i >= 0; i--) {
     const tmp = arr[i];
@@ -1290,16 +1290,12 @@ export function isComputedOrLegacyDefaultPassword(password, schoolCode = "", use
   if (!clean) return false;
   const lower = clean.toLowerCase();
   const uLower = String(username || "").trim().toLowerCase();
-  const staticDefaults = new Set([
-    "admin123", "8982046592", "9799085769", "user123", "userone123", "usertwo123",
-    "userthree123", "userfour123", "pass123", "9828405629", "teacher123", "bus123",
-    "driver123", "123456", "password"
-  ]);
-  if (staticDefaults.has(lower)) return true;
   if (uLower && lower === `${uLower}123`) return true;
   const digits = String(schoolCode || "").trim().replace(/\D/g, "");
   if (digits.length >= 2) {
-    if (clean === computeRegularDefaultPassword(digits) || clean === computeStandardUserDefaultPassword(digits)) {
+    const regDef = computeRegularDefaultPassword(digits);
+    const stdDef = computeStandardUserDefaultPassword(digits);
+    if ((regDef && clean === regDef) || (stdDef && clean === stdDef)) {
       return true;
     }
   }
@@ -5630,10 +5626,24 @@ export async function requireWebAuth(allowedRoles = null) {
     window.location.href = "./index.html";
     return null;
   }
-  if (!session.baseRole) {
-    session.baseRole = session.isAdminModeOn ? "TEACHER" : normalizeRole(session.role);
+  // Web portal strictly permits ONLY STANDARD_USER, TEACHER, and PARENTS
+  const WEB_ALLOWED_ROLES = new Set(["STANDARD_USER", "TEACHER", "PARENTS"]);
+  const sessionRoleNorm = normalizeRole(session.role);
+  const sessionBaseNorm = normalizeRole(session.baseRole || session.role);
+  if (
+    isWebAdminRole(session.role, session.username) ||
+    isWebAdminRole(session.baseRole, session.username) ||
+    !WEB_ALLOWED_ROLES.has(sessionRoleNorm) ||
+    !WEB_ALLOWED_ROLES.has(sessionBaseNorm)
+  ) {
+    clearWebSession();
+    window.location.href = "./index.html";
+    return null;
   }
-  // Keep delegated Teacher Admin Mode eligibility strictly verified against latest school_info
+  if (!session.baseRole) {
+    session.baseRole = session.isAdminModeOn ? "TEACHER" : sessionRoleNorm;
+  }
+  // Keep delegated Teacher management toggle eligibility strictly verified against latest school_info
   if (session.baseRole === "TEACHER") {
     try {
       const freshInfo = await fetchSchoolEntity(session, "school_info", Boolean(session.isAdminModeOn));
@@ -5660,10 +5670,10 @@ export async function requireWebAuth(allowedRoles = null) {
       }
     } catch (_) {}
   }
-  const isAdminEffective = isWebAdminRole(session.role, session.username) || Boolean(session.isAdminModeOn);
+  const isDelegatedStandard = Boolean(session.isAdminModeOn) && session.isTeacherAdminEligible;
   const isRoleAllowed = !allowedRoles
     || allowedRoles.includes(session.role)
-    || (isAdminEffective && allowedRoles.includes("STANDARD_USER"));
+    || (isDelegatedStandard && allowedRoles.includes("STANDARD_USER"));
   if (!isRoleAllowed) {
     window.location.href = getHomeUrlForRole(session.role);
     return null;
@@ -8009,14 +8019,12 @@ function vtParseSubRolesList(raw) {
 
 function vtDefaultSubPlans() {
   return [
-    { id: "plan_full_school", planCode: "FULL_SCHOOL", titleHi: "Full School Plan", titleEn: "Full School Plan", description: "Standard User, Teacher, Driver और Parents सभी मॉड्यूल क्लाउड सिंक सहित।", amount: 1499, validityDays: 30, includedRoles: ["STANDARD_USER", "TEACHER", "BUS", "PARENTS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "TEACHER", "BUS", "PARENTS"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 1 },
-    { id: "plan_admin_only", planCode: "ADMIN_ONLY", titleHi: "Standard User Plan", titleEn: "Standard User Plan", description: "विद्यालय प्रबंधन एवं कार्यालय उपयोग (Standard User) के सभी फ़ीचर्स।", amount: 499, validityDays: 30, includedRoles: ["STANDARD_USER"], visibleToRoles: ["ADMIN", "STANDARD_USER"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 2 },
-    { id: "plan_standard_teacher", planCode: "STANDARD_PLUS_TEACHER", titleHi: "Standard User + Teacher Plan", titleEn: "Standard User + Teacher Plan", description: "Standard User तथा सभी अध्यापकों के लिए हाजिरी, गृहकार्य व अंक प्रविष्टि।", amount: 999, validityDays: 30, includedRoles: ["STANDARD_USER", "TEACHER"], visibleToRoles: ["ADMIN", "STANDARD_USER", "TEACHER"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 3 },
-    { id: "plan_standard_driver", planCode: "STANDARD_PLUS_DRIVER", titleHi: "Standard User + Driver Plan", titleEn: "Standard User + Driver Plan", description: "Standard User तथा स्कूल बस ड्राइवर लाइव ट्रैकिंग पोर्टल।", amount: 799, validityDays: 30, includedRoles: ["STANDARD_USER", "BUS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "BUS"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 4 },
-    { id: "plan_standard_parents", planCode: "STANDARD_PLUS_PARENTS", titleHi: "Standard User + Parents Plan", titleEn: "Standard User + Parents Plan", description: "Standard User तथा सभी अभिभावकों के लिए फीस रसीद, रिपोर्ट कार्ड व सूचनाएं।", amount: 899, validityDays: 30, includedRoles: ["STANDARD_USER", "PARENTS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "PARENTS"], purchasableByRoles: ["ADMIN", "STANDARD_USER"], isActive: true, sortOrder: 5 },
-    { id: "plan_teacher_only", planCode: "TEACHER_ONLY", titleHi: "Teacher Only Plan", titleEn: "Teacher Only Plan", description: "अध्यापक लॉगिन हेतु हाजिरी, गृहकार्य, कालांश एवं परीक्षा अंक प्रविष्टि।", amount: 199, validityDays: 30, includedRoles: ["TEACHER"], visibleToRoles: ["ADMIN", "STANDARD_USER", "TEACHER"], purchasableByRoles: ["ADMIN", "STANDARD_USER", "TEACHER"], isActive: true, sortOrder: 6 },
-    { id: "plan_driver_only", planCode: "DRIVER_ONLY", titleHi: "Driver Only Plan", titleEn: "Driver Only Plan", description: "बस ड्राइवर पोर्टल हेतु रूट उपस्थिति व लाइव लोकेशन।", amount: 149, validityDays: 30, includedRoles: ["BUS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "BUS"], purchasableByRoles: ["ADMIN", "STANDARD_USER", "BUS"], isActive: true, sortOrder: 7 },
-    { id: "plan_parents_only", planCode: "PARENTS_ONLY", titleHi: "Parents Only Plan", titleEn: "Parents Only Plan", description: "अभिभावक पोर्टल हेतु विद्यार्थी उपस्थिति, गृहकार्य, परिणाम व फीस रसीद।", amount: 99, validityDays: 30, includedRoles: ["PARENTS"], visibleToRoles: ["ADMIN", "STANDARD_USER", "PARENTS"], purchasableByRoles: ["ADMIN", "STANDARD_USER", "PARENTS"], isActive: true, sortOrder: 8 }
+    { id: "plan_full_school", planCode: "FULL_SCHOOL", titleHi: "Full School Plan", titleEn: "Full School Plan", description: "Standard User, Teacher और Parents सभी वेब मॉड्यूल क्लाउड सिंक सहित।", amount: 1499, validityDays: 30, includedRoles: ["STANDARD_USER", "TEACHER", "PARENTS"], visibleToRoles: ["STANDARD_USER", "TEACHER", "PARENTS"], purchasableByRoles: ["STANDARD_USER"], isActive: true, sortOrder: 1 },
+    { id: "plan_standard_only", planCode: "ADMIN_ONLY", titleHi: "Standard User Plan", titleEn: "Standard User Plan", description: "विद्यालय प्रबंधन एवं कार्यालय उपयोग (Standard User) के सभी फ़ीचर्स।", amount: 499, validityDays: 30, includedRoles: ["STANDARD_USER"], visibleToRoles: ["STANDARD_USER"], purchasableByRoles: ["STANDARD_USER"], isActive: true, sortOrder: 2 },
+    { id: "plan_standard_teacher", planCode: "STANDARD_PLUS_TEACHER", titleHi: "Standard User + Teacher Plan", titleEn: "Standard User + Teacher Plan", description: "Standard User तथा सभी अध्यापकों के लिए हाजिरी, गृहकार्य व अंक प्रविष्टि।", amount: 999, validityDays: 30, includedRoles: ["STANDARD_USER", "TEACHER"], visibleToRoles: ["STANDARD_USER", "TEACHER"], purchasableByRoles: ["STANDARD_USER"], isActive: true, sortOrder: 3 },
+    { id: "plan_standard_parents", planCode: "STANDARD_PLUS_PARENTS", titleHi: "Standard User + Parents Plan", titleEn: "Standard User + Parents Plan", description: "Standard User तथा सभी अभिभावकों के लिए फीस रसीद, रिपोर्ट कार्ड व सूचनाएं।", amount: 899, validityDays: 30, includedRoles: ["STANDARD_USER", "PARENTS"], visibleToRoles: ["STANDARD_USER", "PARENTS"], purchasableByRoles: ["STANDARD_USER"], isActive: true, sortOrder: 4 },
+    { id: "plan_teacher_only", planCode: "TEACHER_ONLY", titleHi: "Teacher Only Plan", titleEn: "Teacher Only Plan", description: "अध्यापक लॉगिन हेतु हाजिरी, गृहकार्य, कालांश एवं परीक्षा अंक प्रविष्टि।", amount: 199, validityDays: 30, includedRoles: ["TEACHER"], visibleToRoles: ["STANDARD_USER", "TEACHER"], purchasableByRoles: ["STANDARD_USER", "TEACHER"], isActive: true, sortOrder: 5 },
+    { id: "plan_parents_only", planCode: "PARENTS_ONLY", titleHi: "Parents Only Plan", titleEn: "Parents Only Plan", description: "अभिभावक पोर्टल हेतु विद्यार्थी उपस्थिति, गृहकार्य, परिणाम व फीस रसीद।", amount: 99, validityDays: 30, includedRoles: ["PARENTS"], visibleToRoles: ["STANDARD_USER", "PARENTS"], purchasableByRoles: ["STANDARD_USER", "PARENTS"], isActive: true, sortOrder: 6 }
   ];
 }
 
@@ -10006,6 +10014,9 @@ export function initAppShell(session, activeKey, pageTitle, onRefresh = null) {
       .catch(() => {});
     import("./web-experience-hub.js")
       .then((m) => m.initWebExperienceHub(session, activeKey, onRefresh))
+      .catch(() => {});
+    import("./web-smart-alerts.js")
+      .then((m) => m.initWebSmartAlerts(session))
       .catch(() => {});
   }
 }
