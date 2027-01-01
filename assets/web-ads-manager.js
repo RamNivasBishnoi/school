@@ -4,7 +4,7 @@
 // minimum cooldown interval (minutes), global & per-role ad-type controls, and Super Admin UI.
 
 import { PRIMARY_RTDB_URL } from "./firebase-config.js";
-import { rtdbGet, rtdbPut, escapeHtml, showToast, isWebAdminRole, isMandatoryPasswordChangeActive } from "./vidyatrack-core.js";
+import { rtdbGet, escapeHtml, showToast, isMandatoryPasswordChangeActive } from "./vidyatrack-core.js";
 
 const STORAGE_CFG_KEY = "vt_admob_config_cache_v1";
 const STORAGE_IMP_KEY = "vt_admob_web_impressions_v1";
@@ -12,11 +12,9 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 const ORDERED_ROLES = [
-  { key: "ADMIN", label: "Admin (सुपर एडमिन)" },
   { key: "STANDARD_USER", label: "Standard User (विद्यालय प्रभारी)" },
   { key: "TEACHER", label: "Teacher (अध्यापक)" },
-  { key: "PARENTS", label: "Parents (अभिभावक)" },
-  { key: "BUS", label: "Bus / Driver (बस स्टाफ)" }
+  { key: "PARENTS", label: "Parents (अभिभावक)" }
 ];
 
 const DEFAULT_CONFIG = {
@@ -40,11 +38,9 @@ const DEFAULT_CONFIG = {
   allowInterstitialAds: false,
   allowNativeCardAds: true,
   roleRules: {
-    ADMIN: { enabled: false, maxPerHour: 2, maxPer24Hours: 8, allowBanner: true, allowInterstitial: false, allowNativeCard: true },
     STANDARD_USER: { enabled: true, maxPerHour: 4, maxPer24Hours: 16, allowBanner: true, allowInterstitial: false, allowNativeCard: true },
     TEACHER: { enabled: true, maxPerHour: 6, maxPer24Hours: 24, allowBanner: true, allowInterstitial: true, allowNativeCard: true },
-    PARENTS: { enabled: true, maxPerHour: 6, maxPer24Hours: 24, allowBanner: true, allowInterstitial: true, allowNativeCard: true },
-    BUS: { enabled: true, maxPerHour: 4, maxPer24Hours: 16, allowBanner: true, allowInterstitial: false, allowNativeCard: false }
+    PARENTS: { enabled: true, maxPerHour: 6, maxPer24Hours: 24, allowBanner: true, allowInterstitial: true, allowNativeCard: true }
   },
   updatedAt: 0,
   updatedBy: ""
@@ -100,13 +96,9 @@ function normalizeConfig(raw) {
 
 function resolveSessionAdRole(session) {
   if (!session) return "STANDARD_USER";
-  if (isWebAdminRole(session.role, session.username) || isWebAdminRole(session.baseRole, session.username)) {
-    return "ADMIN";
-  }
   const r = String(session.role || "").trim().toUpperCase();
   if (r === "TEACHER") return "TEACHER";
   if (r === "PARENTS" || r === "PARENT") return "PARENTS";
-  if (r === "BUS") return "BUS";
   return "STANDARD_USER";
 }
 
@@ -384,230 +376,8 @@ function maybeShowWebInterstitialModal(cfg, roleKey, activeKey) {
   });
 }
 
-// ==================== SUPER ADMIN WEB ADS SETTINGS MODAL ====================
-
-function injectSuperAdminDrawerControl(session) {
-  const isSuperAdmin = isWebAdminRole(session?.role, session?.username) || isWebAdminRole(session?.baseRole, session?.username);
-  if (!isSuperAdmin) return;
-  const navLinks = document.querySelector("#navDrawer .drawer-links");
-  if (!navLinks || document.getElementById("vtSuperAdminAdsDrawerBtn")) return;
-
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.id = "vtSuperAdminAdsDrawerBtn";
-  btn.className = "drawer-link";
-  btn.style.cssText = "width:100%;text-align:left;background:#fffbeb;border:1.5px solid #f59e0b;color:#92400e;font-weight:800;margin-top:6px;cursor:pointer;";
-  btn.innerHTML = `<span>👑</span><span>Super Admin: AdMob व विज्ञापन सेटअप</span>`;
-  navLinks.appendChild(btn);
-
-  btn.addEventListener("click", () => {
-    document.getElementById("navDrawer")?.classList.remove("open");
-    document.getElementById("drawerBackdrop")?.classList.remove("open");
-    openSuperAdminAdsModal(session);
-  });
-}
-
-async function openSuperAdminAdsModal(session) {
-  document.getElementById("vtSuperAdminAdsModal")?.remove();
-  const cfg = await fetchAdMobConfig();
-
-  const overlay = document.createElement("div");
-  overlay.id = "vtSuperAdminAdsModal";
-  overlay.style.cssText = "position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,0.68);display:flex;align-items:center;justify-content:center;padding:12px;";
-
-  const rolesHtml = ORDERED_ROLES.map(({ key, label }) => {
-    const r = cfg.roleRules[key] || DEFAULT_CONFIG.roleRules[key];
-    return `
-      <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#ffffff;margin-bottom:8px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-          <strong style="font-size:12.5px;color:#0f172a;">${escapeHtml(label)}</strong>
-          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;cursor:pointer;">
-            <input type="checkbox" id="vtAdRoleEn_${key}" ${r.enabled ? "checked" : ""} /> चालू
-          </label>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;">
-          <label style="font-size:11px;color:#334155;">अधिकतम / घंटा
-            <input type="number" min="0" max="60" id="vtAdRoleHr_${key}" value="${r.maxPerHour}" style="width:100%;padding:6px;border:1px solid #94a3b8;border-radius:7px;margin-top:2px;" />
-          </label>
-          <label style="font-size:11px;color:#334155;">अधिकतम / 24 घंटे
-            <input type="number" min="0" max="300" id="vtAdRole24_${key}" value="${r.maxPer24Hours}" style="width:100%;padding:6px;border:1px solid #94a3b8;border-radius:7px;margin-top:2px;" />
-          </label>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:#1e293b;">
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdRoleBan_${key}" ${r.allowBanner ? "checked" : ""} /> Banner</label>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdRoleNat_${key}" ${r.allowNativeCard ? "checked" : ""} /> Native Card</label>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdRoleInt_${key}" ${r.allowInterstitial ? "checked" : ""} /> Popup</label>
-        </div>
-      </div>
-    `;
-  }).join("");
-
-  overlay.innerHTML = `
-    <div style="width:100%;max-width:640px;max-height:90vh;display:flex;flex-direction:column;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.35);">
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px;background:linear-gradient(135deg,#1e3a8a,#1e40af);color:#ffffff;">
-        <div>
-          <div style="font-size:15.5px;font-weight:800;">👑 Super Admin: AdMob व Web विज्ञापन सेटअप</div>
-          <div style="font-size:11.5px;opacity:0.9;">Android App + Web Portal दोनों में एक साथ लागू (Firebase सिंक)</div>
-        </div>
-        <button type="button" id="vtAdsModalCloseX" style="border:none;background:rgba(255,255,255,0.2);color:#ffffff;border-radius:8px;min-width:34px;min-height:34px;font-weight:800;cursor:pointer;">✕</button>
-      </div>
-
-      <div style="padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;">
-        <div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;">
-          <strong style="color:#92400e;">1️⃣ मुख्य नियंत्रण (ON / OFF)</strong>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdMaster" ${cfg.masterEnabled ? "checked" : ""} /> <strong>समस्त विज्ञापन चालू (Master Switch)</strong></label>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdApp" ${cfg.appAdsEnabled ? "checked" : ""} /> Android App में विज्ञापन चालू</label>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdWeb" ${cfg.webAdsEnabled ? "checked" : ""} /> Web Version में विज्ञापन चालू</label>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdDummy" ${cfg.dummyModeEnabled ? "checked" : ""} /> <strong>Dummy / Demo मोड</strong> (बंद करने पर नीचे की लाइव IDs से असली विज्ञापन चलेंगे)</label>
-        </div>
-
-        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;font-size:12.5px;">
-          <strong style="color:#1e3a8a;display:block;margin-bottom:8px;">2️⃣ समय अंतराल व सीमा (Interval & Caps)</strong>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <label style="font-size:11.5px;">अधिकतम Ads / घंटा
-              <input type="number" min="0" max="60" id="vtAdMaxHr" value="${cfg.maxAdsPerHour}" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-            </label>
-            <label style="font-size:11.5px;">अधिकतम Ads / 24 घंटे
-              <input type="number" min="0" max="300" id="vtAdMax24" value="${cfg.maxAdsPer24Hours}" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-            </label>
-            <label style="font-size:11.5px;">न्यूनतम अंतराल (मिनट)
-              <input type="number" min="0" max="240" id="vtAdMinInt" value="${cfg.minIntervalMinutes}" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-            </label>
-            <label style="font-size:11.5px;">बैनर रिफ्रेश (सेकंड)
-              <input type="number" min="20" max="600" id="vtAdBanRef" value="${cfg.bannerRefreshSeconds}" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-            </label>
-          </div>
-        </div>
-
-        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;">
-          <strong style="color:#166534;">3️⃣ विज्ञापन प्रकार (Allow / Block)</strong>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdAllowBan" ${cfg.allowBannerAds ? "checked" : ""} /> Banner Ads (बॉटम पट्टी)</label>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdAllowNat" ${cfg.allowNativeCardAds ? "checked" : ""} /> Native Card Ads (डैशबोर्ड कार्ड)</label>
-          <label style="cursor:pointer;"><input type="checkbox" id="vtAdAllowInt" ${cfg.allowInterstitialAds ? "checked" : ""} /> Interstitial / Popup Ads (पूर्ण-स्क्रीन पॉपअप)</label>
-        </div>
-
-        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;">
-          <strong style="color:#0f172a;font-size:12.5px;display:block;margin-bottom:8px;">4️⃣ यूज़र-वार विज्ञापन नियम (Role-Wise Control)</strong>
-          ${rolesHtml}
-        </div>
-
-        <div style="background:#faf5ff;border:1px solid #d8b4fe;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12px;">
-          <strong style="color:#581c87;">5️⃣ AdMob व Web Google AdSense IDs</strong>
-          <label>Android AdMob App ID
-            <input type="text" id="vtAdAndApp" value="${escapeHtml(cfg.androidAppId)}" placeholder="ca-app-pub-XXXX~YYYY" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-          </label>
-          <label>Android Banner Unit ID
-            <input type="text" id="vtAdAndBan" value="${escapeHtml(cfg.androidBannerUnitId)}" placeholder="ca-app-pub-XXXX/YYYY" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-          </label>
-          <label>Android Interstitial (Popup) Unit ID
-            <input type="text" id="vtAdAndInt" value="${escapeHtml(cfg.androidInterstitialUnitId)}" placeholder="ca-app-pub-XXXX/YYYY" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-          </label>
-          <label>Android Native Card Unit ID
-            <input type="text" id="vtAdAndNat" value="${escapeHtml(cfg.androidNativeUnitId)}" placeholder="ca-app-pub-XXXX/YYYY" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-          </label>
-          <hr style="border:none;border-top:1px solid #e9d5ff;margin:2px 0;" />
-          <label>Web Google AdSense Client ID
-            <input type="text" id="vtAdWebClient" value="${escapeHtml(cfg.webAdSenseClientId)}" placeholder="ca-pub-XXXXXXXXXXXXXXXX" style="width:100%;padding:7px;border:1px solid #94a3b8;border-radius:8px;margin-top:2px;" />
-          </label>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
-            <label>Web Banner Slot
-              <input type="text" id="vtAdWebBan" value="${escapeHtml(cfg.webBannerSlotId)}" style="width:100%;padding:6px;border:1px solid #94a3b8;border-radius:7px;margin-top:2px;" />
-            </label>
-            <label>Web Popup Slot
-              <input type="text" id="vtAdWebInt" value="${escapeHtml(cfg.webInterstitialSlotId)}" style="width:100%;padding:6px;border:1px solid #94a3b8;border-radius:7px;margin-top:2px;" />
-            </label>
-            <label>Web Native Slot
-              <input type="text" id="vtAdWebNat" value="${escapeHtml(cfg.webNativeSlotId)}" style="width:100%;padding:6px;border:1px solid #94a3b8;border-radius:7px;margin-top:2px;" />
-            </label>
-          </div>
-        </div>
-
-        <div id="vtAdsSaveMsg" style="display:none;padding:9px 11px;border-radius:8px;font-size:12.5px;font-weight:700;"></div>
-      </div>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:12px 16px;border-top:1px solid #e2e8f0;background:#f8fafc;">
-        <button type="button" id="vtAdsResetCntBtn" class="btn btn-outline btn-sm" style="min-height:42px;">🔄 लोकल काउंटर रीसेट</button>
-        <button type="button" id="vtAdsSaveBtn" class="btn btn-primary btn-sm" style="min-height:42px;min-width:170px;">💾 सेव व क्लाउड सिंक</button>
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
-  document.getElementById("vtAdsModalCloseX")?.addEventListener("click", () => overlay.remove());
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.remove(); });
-
-  document.getElementById("vtAdsResetCntBtn")?.addEventListener("click", () => {
-    resetWebImpressions();
-    showToast("ब्राउज़र का लोकल एड काउंटर रीसेट हो गया ✓");
-  });
-
-  document.getElementById("vtAdsSaveBtn")?.addEventListener("click", async () => {
-    const btn = document.getElementById("vtAdsSaveBtn");
-    const msgEl = document.getElementById("vtAdsSaveMsg");
-    btn.disabled = true;
-    btn.textContent = "⏳ सेव हो रहा है...";
-    msgEl.style.display = "none";
-
-    const roleRules = {};
-    ORDERED_ROLES.forEach(({ key }) => {
-      roleRules[key] = {
-        enabled: Boolean(document.getElementById(`vtAdRoleEn_${key}`)?.checked),
-        maxPerHour: clampInt(document.getElementById(`vtAdRoleHr_${key}`)?.value, 0, 60, 4),
-        maxPer24Hours: clampInt(document.getElementById(`vtAdRole24_${key}`)?.value, 0, 300, 16),
-        allowBanner: Boolean(document.getElementById(`vtAdRoleBan_${key}`)?.checked),
-        allowNativeCard: Boolean(document.getElementById(`vtAdRoleNat_${key}`)?.checked),
-        allowInterstitial: Boolean(document.getElementById(`vtAdRoleInt_${key}`)?.checked)
-      };
-    });
-
-    const payload = normalizeConfig({
-      masterEnabled: Boolean(document.getElementById("vtAdMaster")?.checked),
-      appAdsEnabled: Boolean(document.getElementById("vtAdApp")?.checked),
-      webAdsEnabled: Boolean(document.getElementById("vtAdWeb")?.checked),
-      dummyModeEnabled: Boolean(document.getElementById("vtAdDummy")?.checked),
-      maxAdsPerHour: document.getElementById("vtAdMaxHr")?.value,
-      maxAdsPer24Hours: document.getElementById("vtAdMax24")?.value,
-      minIntervalMinutes: document.getElementById("vtAdMinInt")?.value,
-      bannerRefreshSeconds: document.getElementById("vtAdBanRef")?.value,
-      allowBannerAds: Boolean(document.getElementById("vtAdAllowBan")?.checked),
-      allowNativeCardAds: Boolean(document.getElementById("vtAdAllowNat")?.checked),
-      allowInterstitialAds: Boolean(document.getElementById("vtAdAllowInt")?.checked),
-      androidAppId: document.getElementById("vtAdAndApp")?.value,
-      androidBannerUnitId: document.getElementById("vtAdAndBan")?.value,
-      androidInterstitialUnitId: document.getElementById("vtAdAndInt")?.value,
-      androidNativeUnitId: document.getElementById("vtAdAndNat")?.value,
-      webAdSenseClientId: document.getElementById("vtAdWebClient")?.value,
-      webBannerSlotId: document.getElementById("vtAdWebBan")?.value,
-      webInterstitialSlotId: document.getElementById("vtAdWebInt")?.value,
-      webNativeSlotId: document.getElementById("vtAdWebNat")?.value,
-      roleRules,
-      updatedAt: Date.now(),
-      updatedBy: session?.username || "admin"
-    });
-
-    try {
-      await rtdbPut(PRIMARY_RTDB_URL, "Admin_Settings/AdMob_Config", payload);
-      try { localStorage.setItem(STORAGE_CFG_KEY, JSON.stringify(payload)); } catch (_) {}
-      msgEl.style.display = "block";
-      msgEl.style.background = "#dcfce7";
-      msgEl.style.color = "#166534";
-      msgEl.textContent = "✅ AdMob व Web विज्ञापन सेटिंग्स सेव व क्लाउड सिंक हो गईं (App व Web दोनों में तुरंत लागू)!";
-      showToast("विज्ञापन सेटिंग्स क्लाउड पर सेव हो गईं ✓");
-    } catch (err) {
-      msgEl.style.display = "block";
-      msgEl.style.background = "#fee2e2";
-      msgEl.style.color = "#991b1b";
-      msgEl.textContent = `❌ सेव त्रुटि: ${err?.message || "नेटवर्क समस्या"}`;
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "💾 सेव व क्लाउड सिंक";
-    }
-  });
-}
-
 export async function initWebAdsForSession(session, activeKey) {
   if (!session) return;
-  injectSuperAdminDrawerControl(session);
   if (isMandatoryPasswordChangeActive(session)) return;
 
   const cfg = await fetchAdMobConfig();
